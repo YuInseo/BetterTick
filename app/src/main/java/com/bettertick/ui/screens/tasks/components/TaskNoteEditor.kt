@@ -65,6 +65,7 @@ internal fun TaskNoteEditor(
     showBlockActions: Boolean,
     pagePath: List<String> = emptyList(),
     pageChoices: (suspend () -> List<Pair<String, String>>)? = null,
+    workspace: NoteWorkspace? = null,
     onAdd: (kind: String, day: String) -> Unit,
     onAttach: (String) -> Unit,
     onFocusBlock: (String) -> Unit,
@@ -112,7 +113,7 @@ internal fun TaskNoteEditor(
                 NoteBlockRow(block, focusId == block.id, showBlockActions,
                     number = if (block.kind == NoteBlockKind.NUMBERED) noteListNumber(visible, index) else 0,
                     headings = if (block.kind == NoteBlockKind.TOC) headings else emptyList(),
-                    sources = onPage, pagePath = pagePath, pageChoices = pageChoices,
+                    sources = onPage, pagePath = pagePath, pageChoices = pageChoices, workspace = workspace,
                     onJump = onFocusBlock,
                     formatRequest = formatRequest?.takeIf { it.first == block.id }?.second,
                     formatTick = formatTick,
@@ -198,7 +199,7 @@ private fun blockTextStyle(kind: String): Triple<Int, Int, FontWeight> = when (N
 @Composable
 private fun NoteBlockRow(
     block: TaskMemo, focus: Boolean, showBlockActions: Boolean,
-    sources: List<TaskMemo>, pagePath: List<String>, pageChoices: (suspend () -> List<Pair<String, String>>)? ,
+    sources: List<TaskMemo>, pagePath: List<String>, pageChoices: (suspend () -> List<Pair<String, String>>)?, workspace: NoteWorkspace?,
     number: Int, headings: List<TaskMemo>, onJump: (String) -> Unit,
     formatRequest: InlineMark?, formatTick: Int,
     onCreatePage: ((Boolean) -> Unit)?, onOpenPage: (String) -> Unit,
@@ -308,8 +309,8 @@ private fun NoteBlockRow(
             else -> Modifier
         })) {
             when {
-                NoteBlockKind.isGrid(block.kind) -> NoteDataBlock(block, sources, onChange)
-                NoteBlockKind.isRich(block.kind) -> RichDocumentBlock(block, sources, pagePath, pageChoices,
+                NoteBlockKind.isGrid(block.kind) -> NoteDataBlock(block, sources, onChange, workspace, onOpenPage)
+                NoteBlockKind.isRich(block.kind) -> RichDocumentBlock(block, sources, pagePath, pageChoices, workspace,
                     onOpenPage, onChange, canInsert) { kind, value -> onInsertAfter(kind, value, block.indent) }
                 media -> NoteMediaBlock(block)
                 block.kind == NoteBlockKind.DIVIDER -> HorizontalDivider(
@@ -436,8 +437,9 @@ private fun NoteBlockRow(
                                 }
                                 onChange(block.copy(kind = item.kind, text = "", checked = NoteBlockKind.isToggle(item.kind)))
                                 dismissedSlash = block.text
-                                if (NoteBlockKind.isStatic(item.kind) && canInsert) onInsertAfter(NoteBlockKind.TEXT, "", block.indent)
-                                else focusRequester.requestFocus()
+                                if (NoteBlockKind.isStatic(item.kind)) {
+                                    if (canInsert) onInsertAfter(NoteBlockKind.TEXT, "", block.indent)
+                                } else focusRequester.requestFocus()
                             })
                         }
                     }

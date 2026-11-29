@@ -22,7 +22,7 @@ import java.time.YearMonth
 import kotlin.math.abs
 
 @Composable
-internal fun RecordLayout(layout: String, grid: NoteGrid, rows: List<NoteRecord>, view: NoteView, open: (NoteRecord) -> Unit, update: (NoteRecord) -> Unit) {
+internal fun RecordLayout(layout: String, grid: NoteGrid, rows: List<NoteRecord>, view: NoteView, open: (NoteRecord) -> Unit, update: ((NoteRecord) -> Unit)?) {
     val title = grid.columns.firstOrNull()?.id.orEmpty()
     val group = grid.columns.find { it.id == view.group } ?: grid.columns.firstOrNull { it.type == "select" }
     val date = grid.columns.find { it.id == view.group && it.type == "date" } ?: grid.columns.firstOrNull { it.type == "date" }
@@ -39,7 +39,7 @@ internal fun RecordLayout(layout: String, grid: NoteGrid, rows: List<NoteRecord>
                     Text(name + "  " + items.size, color = TextSecondary, fontWeight = FontWeight.Medium)
                     items.forEach { row ->
                         record(row)
-                        if (group != null) {
+                        if (group != null && update != null) {
                             val options = rows.map { it.value(group.id) }.distinct().filter { it != row.value(group.id) }
                             if (options.isNotEmpty()) NoteChoice("그룹 이동", options.map { it to it.ifBlank { "미지정" } }) {
                                 update(row.copy(values = row.values + (group.id to it)))

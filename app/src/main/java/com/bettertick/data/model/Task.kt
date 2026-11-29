@@ -81,6 +81,7 @@ data class TaskMemo(
     val grid: NoteGrid? = null,
     val view: NoteView? = null,
     val sourceId: String = "",
+    val sourcePageId: String = "",
     val option: String = ""
 )
 

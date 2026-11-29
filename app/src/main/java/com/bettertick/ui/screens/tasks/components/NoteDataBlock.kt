@@ -55,24 +55,39 @@ internal fun NotePrompt(title: String, initial: String, onClose: () -> Unit, onS
 }
 
 @Composable
-internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (TaskMemo) -> Unit) {
+internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (TaskMemo) -> Unit,
+                          workspace: NoteWorkspace?, openPage: (String) -> Unit) {
     val linked = block.kind == NoteBlockKind.LINKED || block.kind == NoteBlockKind.CHART
     val standalone = block.kind == NoteBlockKind.CHART
     val candidates = sources.filter { it.kind == NoteBlockKind.DATABASE }
-    val source = if (!linked || (standalone && block.sourceId.isEmpty())) block else candidates.find { it.id == block.sourceId }
+    var browsePages by remember { mutableStateOf(false) }
+    val external = linked && block.sourcePageId.isNotBlank()
+    val pages = sourcePages(workspace, external || browsePages)
+    val source = if (external) pages.firstOrNull { it.id == block.sourcePageId }?.memos
+        ?.find { it.id == block.sourceId && it.kind == NoteBlockKind.DATABASE && it.day.isBlank() }
+        else if (!linked || (standalone && block.sourceId.isEmpty())) block else candidates.find { it.id == block.sourceId }
     val simple = block.kind == NoteBlockKind.TABLE || block.kind == NoteBlockKind.COLUMNS
     val columnsOnly = block.kind == NoteBlockKind.COLUMNS
     var selectSource by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         if (linked && (source == null || selectSource)) {
             Text(if (block.sourceId.isBlank()) "데이터 원본" else "연결할 데이터베이스", color = TextSecondary, fontSize = 13.sp)
-            if (standalone) TextButton({ update(block.copy(sourceId = "", view = null)); selectSource = false }) { Text("직접 데이터 입력") }
+            if (standalone) TextButton({ update(block.copy(sourceId = "", sourcePageId = "", view = null)); selectSource = false }) { Text("직접 데이터 입력") }
             candidates.forEach { candidate ->
-                TextButton({ update(block.copy(sourceId = candidate.id, view = null)); selectSource = false }) {
+                TextButton({ update(block.copy(sourceId = candidate.id, sourcePageId = "", view = null)); selectSource = false }) {
                     Text(candidate.text.ifBlank { "데이터베이스" })
                 }
             }
-            if (candidates.isEmpty()) Text("이 페이지에 데이터베이스를 추가하면 연결할 수 있어요.", color = TextSecondary, fontSize = 13.sp)
+            if (workspace != null) {
+                TextButton({ browsePages = !browsePages }) { Text(if (browsePages) "다른 페이지 닫기" else "다른 페이지에서 찾기") }
+                if (browsePages) PageSourceList(pages, NoteBlockKind.DATABASE) { page, memo ->
+                    update(block.copy(sourcePageId = page.id, sourceId = memo.id, view = null))
+                    selectSource = false
+                    browsePages = false
+                }
+            }
+            if (external && source == null) Text("원본이 보이지 않으면 다른 데이터베이스를 선택하세요.", color = TextSecondary, fontSize = 13.sp)
+            if (candidates.isEmpty() && !external) Text("이 페이지에 데이터베이스를 추가하면 연결할 수 있어요.", color = TextSecondary, fontSize = 13.sp)
             if (selectSource && source != null) TextButton({ selectSource = false }) { Text("닫기") }
             return@Column
         }
@@ -87,7 +102,10 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
         var settings by remember { mutableStateOf(false) }
         var searching by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
-        fun saveGrid(value: NoteGrid) = update(source.copy(grid = value))
+        fun saveGrid(value: NoteGrid) {
+            if (!external) update(source.copy(grid = value))
+        }
+        fun openRecord(row: NoteRecord) { editRow = row }
         fun saveView(value: NoteView) = update(block.copy(view = value))
         fun newRow() {
             val row = NoteRecord(newNoteKey())
@@ -101,12 +119,13 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                 NoteAction(Icons.Outlined.Search, "레코드 검색") { searching = !searching; query = "" }
                 NoteAction(Icons.Outlined.Tune, "보기 설정") { settings = !settings }
                 if (linked) NoteAction(Icons.Outlined.Link, "원본 변경") { selectSource = true }
-                NoteAction(Icons.Outlined.Add, "레코드 추가", ::newRow)
+                if (external) NoteAction(Icons.Outlined.OpenInNew, "원본 페이지 열기") { openPage(block.sourcePageId) }
+                else NoteAction(Icons.Outlined.Add, "레코드 추가", ::newRow)
             }
             if (!standalone) NoteChoice(layouts[layout] ?: "표", layouts.toList()) { saveView(view.copy(layout = it)) }
             if (searching) OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("검색") },
                 modifier = Modifier.fillMaxWidth())
-            if (settings) DataViewSettings(grid, view, ::saveView, { schema = NoteProperty(newNoteKey()) })
+            if (settings) DataViewSettings(grid, view, ::saveView, if (external) null else ({ schema = NoteProperty(newNoteKey()) }))
         }
         val rows = remember(grid, view, query) { grid.records(view, query) }
         // The document scrolls vertically as one page. Bound the number of composed
@@ -122,7 +141,7 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                     if (!columnsOnly) Row(Modifier.height(IntrinsicSize.Min)) {
                         grid.columns.forEach { prop ->
                             Box(Modifier.width(156.dp).fillMaxHeight().border(0.5.dp, TextSecondary.copy(alpha = 0.32f))
-                                .clickable { schema = prop }.padding(8.dp)) {
+                                .clickable(enabled = !external) { schema = prop }.padding(8.dp)) {
                                 Text(prop.name, color = TextSecondary, fontSize = 14.sp)
                             }
                         }
@@ -162,12 +181,15 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                         Text((page + 1).toString() + "/" + (lastPage + 1), fontSize = 12.sp, color = TextSecondary)
                         TextButton({ requestedPage = page + 1 }, enabled = page < lastPage) { Text("›") }
                     }
-                    TextButton(onClick = ::newRow) { Text("+ 행") }
-                    TextButton({ schema = NoteProperty(newNoteKey()) }) { Text("+ 열") }
+                    if (!external) {
+                        TextButton(onClick = ::newRow) { Text("+ 행") }
+                        TextButton({ schema = NoteProperty(newNoteKey()) }) { Text("+ 열") }
+                    }
                     if (columnsOnly) NoteChoice("열 설정", grid.columns.map { it.id to it.name }) { id -> schema = grid.columns.find { it.id == id } }
                 }
             }
             layout == "chart" -> NoteChart(grid, view, rows, ::saveView) { editRow = it }
+            layout == "form" && external -> TextButton({ openPage(block.sourcePageId) }) { Text("원본에서 응답 작성") }
             layout == "form" -> {
                 var response by remember(source.id) { mutableStateOf(NoteRecord(newNoteKey())) }
                 var submitted by remember { mutableStateOf(false) }
@@ -181,19 +203,25 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                 }
                 if (submitted) Text("응답을 저장했어요.", fontSize = 13.sp, color = TextSecondary)
             }
-            else -> RecordLayout(layout, grid, rows, view, { editRow = it }, { saveGrid(grid.put(it)) })
+            else -> RecordLayout(layout, grid, rows, view, ::openRecord, if (external) null else ({ saveGrid(grid.put(it)) }))
         }
         if (editTitle) NotePrompt("블록 제목", block.text, { editTitle = false }) { update(block.copy(text = it)) }
         schema?.let { prop -> PropertyDialog(prop, grid, simple, { schema = null }, ::saveGrid) }
         editRow?.let { record ->
-            RecordDialog(record, grid, simple, { editRow = null }, { saveGrid(grid.put(it)) },
+            if (external) AlertDialog(onDismissRequest = { editRow = null }, title = { Text(record.value(grid.columns.first().id).ifBlank { "레코드" }) },
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                    grid.columns.forEach { Text(it.name + " · " + record.value(it.id)) }
+                    if (record.body.isNotEmpty()) Text(record.body)
+                } }, confirmButton = { TextButton({ editRow = null; openPage(block.sourcePageId) }) { Text("원본에서 편집") } },
+                dismissButton = { TextButton({ editRow = null }) { Text("닫기") } })
+            else RecordDialog(record, grid, simple, { editRow = null }, { saveGrid(grid.put(it)) },
                 { saveGrid(grid.copy(rows = grid.rows.filterNot { it.id == record.id })) })
         }
     }
 }
 
 @Composable
-private fun DataViewSettings(grid: NoteGrid, view: NoteView, save: (NoteView) -> Unit, add: () -> Unit) {
+private fun DataViewSettings(grid: NoteGrid, view: NoteView, save: (NoteView) -> Unit, add: (() -> Unit)?) {
     val columns = grid.columns.map { it.id to it.name }
     fun name(id: String) = grid.columns.find { it.id == id }?.name ?: "없음"
     Column {
@@ -202,7 +230,7 @@ private fun DataViewSettings(grid: NoteGrid, view: NoteView, save: (NoteView) ->
             if (view.sort.isNotEmpty()) TextButton({ save(view.copy(descending = !view.descending)) }) {
                 Text(if (view.descending) "내림차순" else "오름차순")
             }
-            TextButton(add) { Text("+ 속성") }
+            if (add != null) TextButton(add) { Text("+ 속성") }
         }
         NoteChoice("필터 · " + name(view.filter), listOf("" to "없음") + columns) { save(view.copy(filter = it, match = "")) }
         if (view.filter.isNotEmpty()) OutlinedTextField(view.match, { save(view.copy(match = it)) },

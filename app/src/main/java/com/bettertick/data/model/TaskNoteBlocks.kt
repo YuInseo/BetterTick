@@ -39,8 +39,10 @@ object NoteBlockKind {
     const val VIDEO = "video"
     const val PDF = "pdf"
 
-    fun isGrid(kind: String) = kind in setOf(TABLE, DATABASE, LINKED, CHART, COLUMNS)
-    fun isRich(kind: String) = isGrid(kind) || kind in setOf(BUTTON, BREADCRUMB, SYNCED, EQUATION, PAGE_LINK, AUDIO, VIDEO, PDF, BOOKMARK)
+    private val gridKinds = setOf(TABLE, DATABASE, LINKED, CHART, COLUMNS)
+    private val richKinds = gridKinds + setOf(BUTTON, BREADCRUMB, SYNCED, EQUATION, PAGE_LINK, AUDIO, VIDEO, PDF, BOOKMARK)
+    fun isGrid(kind: String) = kind in gridKinds
+    fun isRich(kind: String) = kind in richKinds
 
     /** Blocks without a generic paragraph field. */
     fun isStatic(kind: String) = kind == DIVIDER || kind == TOC || kind == IMAGE || kind == FILE || kind == PAGE || isRich(kind)

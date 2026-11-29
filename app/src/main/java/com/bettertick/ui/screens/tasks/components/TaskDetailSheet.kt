@@ -743,6 +743,7 @@ fun TaskDetailSheet(
             TaskNoteEditor(blocks = blocks, day = dayKey, focusId = focusBlockId,
                 pagePath = listOf(shownListName) + breadcrumb + title.ifBlank { "제목 없음" },
                 pageChoices = { subPages.value.choices(ancestorIds + task.id) },
+                workspace = remember(task.id, ancestorIds) { NoteWorkspace(ancestorIds + task.id) { subPages.value.observePages() } },
                 showBlockActions = showBlockActions,
                 onAdd = ::addBlock,
                 onFocusBlock = { focusBlockId = it },

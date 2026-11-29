@@ -38,6 +38,8 @@ internal class SubPages(context: Context) {
         return child.copy(id = repo.addTask(child))
     }
 
+    fun observePages() = repo.observeAllTasks()
+
     suspend fun choices(exclude: Set<String>): List<Pair<String, String>> = repo.observeAllTasks().first()
         .filterNot { it.id in exclude }.map { it.id to it.title.ifBlank { "제목 없음" } }
 

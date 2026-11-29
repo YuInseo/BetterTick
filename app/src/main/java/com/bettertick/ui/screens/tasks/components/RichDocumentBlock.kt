@@ -20,7 +20,7 @@ import com.bettertick.ui.theme.TextSecondary
 
 @Composable
 internal fun RichDocumentBlock(block: TaskMemo, sources: List<TaskMemo>, path: List<String>,
-    pages: (suspend () -> List<Pair<String, String>>)?, openPage: (String) -> Unit,
+    pages: (suspend () -> List<Pair<String, String>>)?, workspace: NoteWorkspace?, openPage: (String) -> Unit,
     update: (TaskMemo) -> Unit, canInsert: Boolean, insert: (String, String) -> Unit) {
     var editing by remember { mutableStateOf(false) }
     when (block.kind) {
@@ -54,15 +54,28 @@ internal fun RichDocumentBlock(block: TaskMemo, sources: List<TaskMemo>, path: L
             }
         }
         NoteBlockKind.SYNCED -> {
-            val original = if (block.sourceId.isEmpty()) block else sources.find { it.id == block.sourceId }
+            var browse by remember { mutableStateOf(false) }
+            val external = block.sourcePageId.isNotEmpty()
+            val pageSources = sourcePages(workspace, external || browse)
+            val original = if (external) pageSources.find { it.id == block.sourcePageId }?.memos
+                ?.find { it.id == block.sourceId && it.kind == NoteBlockKind.SYNCED && it.sourceId.isEmpty() && it.day.isBlank() }
+                else if (block.sourceId.isEmpty()) block else sources.find { it.id == block.sourceId }
             val candidates = sources.filter { it.id != block.id && it.kind == NoteBlockKind.SYNCED && it.sourceId.isEmpty() }
             if (original != null) OutlinedTextField(original.text, { update(original.copy(text = it)) },
-                modifier = Modifier.fillMaxWidth(), label = { Text("동기화 텍스트") })
+                readOnly = external, modifier = Modifier.fillMaxWidth(), label = { Text("동기화 텍스트") })
             else Text("이 페이지에서 원본을 찾을 수 없어요.", color = TextSecondary)
             val referenced = sources.any { it.kind == NoteBlockKind.SYNCED && it.sourceId == block.id }
+            if (external) TextButton({ openPage(block.sourcePageId) }) { Text("원본에서 편집") }
+            if (!referenced && workspace != null) {
+                TextButton({ browse = !browse }) { Text("다른 페이지에서 찾기") }
+                if (browse) PageSourceList(pageSources, NoteBlockKind.SYNCED) { page, memo ->
+                    update(block.copy(sourceId = memo.id, sourcePageId = page.id))
+                    browse = false
+                }
+            }
             if (!referenced) NoteChoice("동기화 원본", listOf("" to "독립 블록") + candidates.map {
                 it.id to it.text.take(40).ifBlank { "빈 동기화 블록" }
-            }) { update(block.copy(sourceId = it, text = if (it.isEmpty()) original?.text.orEmpty() else block.text)) }
+            }) { update(block.copy(sourceId = it, sourcePageId = "", text = if (it.isEmpty()) original?.text.orEmpty() else block.text)) }
         }
         NoteBlockKind.PAGE_LINK -> {
             Row(verticalAlignment = Alignment.CenterVertically) {
