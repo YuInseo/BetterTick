@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
@@ -173,7 +174,7 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                                         onValueChange = { saveGrid(grid.put(row.copy(values = row.values + (prop.id to it)))) },
                                         textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp, lineHeight = 22.sp),
                                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                        modifier = cell.heightIn(min = 38.dp).padding(8.dp))
+                                        modifier = cell.testTag("cell-" + block.id + "-" + row.id + "-" + prop.id).heightIn(min = 38.dp).padding(8.dp))
                                 } else Row(cell.clickable { editRow = row }.padding(8.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     if (index == 0) Icon(Icons.Outlined.Description, null, Modifier.padding(end = 5.dp).size(15.dp), tint = TextSecondary)

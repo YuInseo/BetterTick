@@ -100,6 +100,30 @@ class EditorImeRegressionTest {
         awaitActionCount(0)
     }
 
+    @Test fun slashTablePreservesMultilineCellsAndColumnNames() {
+        val notes = androidx.compose.runtime.mutableStateListOf(TaskMemo(id = "table", kind = "text"))
+        compose.setContent {
+            BetterTickTheme {
+                androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TaskNoteEditor(notes, null, null, false, onAdd = { _, _ -> }, onAttach = {}, onFocusBlock = {})
+                }
+            }
+        }
+        compose.onNodeWithTag("note-block-table").performTextInput("/simple table")
+        compose.onNodeWithText("표").performClick()
+        compose.onNodeWithTag("cell-table-first-a").performTextInput("0차\n(0렙)")
+        compose.onNodeWithText("열 1").performClick()
+        compose.onNode(hasSetTextAction() and hasText("이름")).performTextReplacement("전직")
+        compose.onNodeWithText("저장").performClick()
+        compose.onNodeWithText("+ 행").performClick()
+        compose.runOnIdle {
+            val table = notes.first().grid!!
+            assertEquals("전직", table.columns.first().name)
+            assertEquals("0차\n(0렙)", table.rows.first().values["a"])
+            assertEquals(3, table.rows.size)
+        }
+    }
+
     @Test fun databaseRowFeedsTheLinkedChartAndSurvivesReopening() {
         val db = TaskMemo(id = "fish", kind = "database", text = "강 물고기")
         val chart = TaskMemo(id = "chart", kind = "chart", sourceId = "fish",

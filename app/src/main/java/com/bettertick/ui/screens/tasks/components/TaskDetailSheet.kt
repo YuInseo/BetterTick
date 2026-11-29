@@ -177,6 +177,7 @@ fun TaskDetailSheet(
     /** 하위 페이지: titles of the pages above this one, top first (shown under the date). */
     breadcrumb: List<String> = emptyList(),
     ancestorIds: Set<String> = emptySet(),
+    onReturnToAncestor: ((String) -> Unit)? = null,
     /** Sub-page swiped down: close the pages above it too (the whole stack). */
     onSwipeDismiss: (() -> Unit)? = null,
     /** Open as the full page (the page this sub-page was opened from was full). */
@@ -400,6 +401,12 @@ fun TaskDetailSheet(
             )
         }
         onDismiss()
+    }
+    fun navigateToPage(id: String) {
+        if (id in ancestorIds && onReturnToAncestor != null) {
+            commitAndClose()
+            onReturnToAncestor(id)
+        } else openPageById(id)
     }
     // A sub-page above was swiped closed: slide this page away too.
     var swipeCloseTick by remember { mutableIntStateOf(0) }
@@ -742,8 +749,8 @@ fun TaskDetailSheet(
 
             TaskNoteEditor(blocks = blocks, day = dayKey, focusId = focusBlockId,
                 pagePath = listOf(shownListName) + breadcrumb + title.ifBlank { "제목 없음" },
-                pageChoices = { subPages.value.choices(ancestorIds + task.id) },
-                workspace = remember(task.id, ancestorIds) { NoteWorkspace(ancestorIds + task.id) { subPages.value.observePages() } },
+                pageChoices = { subPages.value.choices(setOf(task.id)) },
+                workspace = remember(task.id) { NoteWorkspace(setOf(task.id)) { subPages.value.observePages() } },
                 showBlockActions = showBlockActions,
                 onAdd = ::addBlock,
                 onFocusBlock = { focusBlockId = it },
@@ -754,7 +761,7 @@ fun TaskDetailSheet(
                 },
                 formatRequest = formatRequest, formatTick = formatTick,
                 onCreatePage = ::createPage,
-                onOpenPage = ::openPageById)
+                onOpenPage = ::navigateToPage)
         }
             // ── 키보드 위 블록 바 + 블록 고르기 패널 (편집 중일 때만) ─────────
             // Like Notion, the panel takes exactly the keyboard's place: while the
@@ -933,6 +940,7 @@ fun TaskDetailSheet(
             // Shown as the page path under the date instead of "/ 부모".
             breadcrumb = breadcrumb + title,
             ancestorIds = ancestorIds + task.id,
+            onReturnToAncestor = { id -> if (id != task.id) navigateToPage(id) },
             // From a full page the sub-page opens full too; back returns to this page.
             startAsPage = isFullPage
         )
