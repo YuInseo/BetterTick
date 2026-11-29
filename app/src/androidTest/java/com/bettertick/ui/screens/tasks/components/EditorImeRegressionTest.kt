@@ -186,10 +186,16 @@ class EditorImeRegressionTest {
         // timeouts here). Tap again until the keyboard is up, within 20 s.
         val keyboardDeadline = System.currentTimeMillis() + 20_000
         while (imeBounds() == null && System.currentTimeMillis() < keyboardDeadline) {
-            compose.onNodeWithTag("note-block-third").performTouchInput { click(center) }
+            val center = compose.onNodeWithTag("note-block-third").fetchSemanticsNode().boundsInWindow.center
+            val window = appBounds()
+            // Send the tap through Android's window manager, as a user would.
+            val tap = "input tap ${(center.x + window.left).toInt()} ${(center.y + window.top).toInt()}"
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(tap)).use { it.readBytes() }
             runCatching { compose.waitUntil(4_000) { imeBounds() != null } }
         }
-        if (imeBounds() == null) fail("keyboard never opened after tapping the block; " + imeDiagnostics())
+        if (imeBounds() == null) fail("keyboard never opened after tapping the block; " +
+            compose.onNodeWithTag("note-block-third").fetchSemanticsNode().config +
+            " windows=" + instrumentation.uiAutomation.windows.joinToString { "${it.type}:${it.title}:${it.isFocused}" } + "; " + imeDiagnostics())
         compose.waitForIdle()
         // The bar right above the keyboard is the Notion-style block bar now
         // (the old bottom toolbar is gone).
@@ -294,7 +300,7 @@ class EditorImeRegressionTest {
     private fun capture(name: String) {
         runCatching {
             // Use a shell screenshot so failures are retained even if bitmap capture is unavailable.
-            val command = "mkdir -p /data/local/tmp/editor-ui && screencap -p /data/local/tmp/editor-ui/$name.png"
+            val command = "screencap -p /data/local/tmp/editor-ui/$name.png"
             android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
         }.onFailure { println("UI_CAPTURE_ERROR: $it") }
     }

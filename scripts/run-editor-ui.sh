@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set +e
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell mkdir -p /data/local/tmp/editor-ui
 adb shell settings put secure show_ime_with_hard_keyboard 1
 # The keyboard app on a fresh emulator can still be starting when the tests
 # begin; then no keyboard ever appears. Wait for a default IME and select it.
