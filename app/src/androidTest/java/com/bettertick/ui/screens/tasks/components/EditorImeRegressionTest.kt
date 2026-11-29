@@ -164,7 +164,7 @@ class EditorImeRegressionTest {
         // timeouts here). Tap again until the keyboard is up, within 20 s.
         val keyboardDeadline = System.currentTimeMillis() + 20_000
         while (imeBounds() == null && System.currentTimeMillis() < keyboardDeadline) {
-            compose.onNodeWithTag("note-block-third").performClick()
+            compose.onNodeWithTag("note-block-third").performTouchInput { click(center) }
             runCatching { compose.waitUntil(4_000) { imeBounds() != null } }
         }
         if (imeBounds() == null) fail("keyboard never opened after tapping the block; " + imeDiagnostics())

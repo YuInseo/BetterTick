@@ -7,6 +7,11 @@ import android.content.Context
 import androidx.glance.appwidget.updateAll
 import com.bettertick.data.firebase.FirestoreProvider
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.mergeNoteBlocks
+import com.bettertick.data.model.noteBlocks
+import com.bettertick.data.model.commonNoteText
+import com.bettertick.data.model.noteAttachments
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.bettertick.data.model.abandonedOn
 import com.bettertick.data.model.followingSchedule
 import com.bettertick.data.model.followsSchedule
@@ -203,10 +208,58 @@ class TaskRepository @Inject constructor(
         val toWrite = if (task.isSubtask) {
             cachedTask(task.parentId)?.let { task.followingSchedule(it) } ?: task
         } else task
-        firestoreProvider.tasksCollection().document(task.id)
-            .set(toWrite.copy(updatedAt = Timestamp.now()))
+        val ref = firestoreProvider.tasksCollection().document(task.id)
+        val original = task.editorOriginal
+        if (original == null) {
+            ref.set(toWrite.copy(updatedAt = Timestamp.now()))
+        } else {
+            val changes = editorFields(original, toWrite)
+            if (original.memos == toWrite.memos && original.notes == toWrite.notes && original.dayNotes == toWrite.dayNotes) {
+                ref.update(changes)
+            } else {
+                fun withNotes(latest: Task): Map<String, Any?> {
+                    val merged = mergeNoteBlocks(original.noteBlocks(), toWrite.memos, latest.noteBlocks())
+                    return changes + mapOf("memos" to merged, "notes" to merged.commonNoteText(),
+                        "attachments" to merged.noteAttachments(), "dayNotes" to emptyMap<String,String>())
+                }
+                try {
+                    ref.firestore.runTransaction { tx ->
+                        val latest = tx.get(ref).toTask() ?: return@runTransaction false
+                        tx.update(ref, withNotes(latest))
+                        true
+                    }.await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code != FirebaseFirestoreException.Code.UNAVAILABLE) throw e
+                    // Firestore queues this field update offline. Preserve any PC changes already in cache.
+                    ref.update(withNotes(cachedTask(task.id) ?: original))
+                }
+            }
+        }
         syncSubtasks(toWrite)
         refreshWidget()
+    }
+
+    private fun editorFields(base: Task, next: Task): Map<String, Any?> = buildMap {
+        fun field(name: String, before: Any?, after: Any?) { if (before != after) put(name, after) }
+        put("updatedAt", Timestamp.now())
+        field("title",base.title,next.title)
+        field("dueDate",base.dueDate,next.dueDate)
+        field("durationMinutes",base.durationMinutes,next.durationMinutes)
+        field("repeatRule",base.repeatRule,next.repeatRule)
+        field("repeatEnd",base.repeatEnd,next.repeatEnd)
+        field("tagIds",base.tagIds,next.tagIds)
+        field("listId",base.listId,next.listId)
+        field("priority",base.priority,next.priority)
+        field("reminders",base.reminders,next.reminders)
+        field("pinned",base.isPinned,next.isPinned)
+        field("isPinned",base.isPinned,next.isPinned)
+        field("abandoned",base.isAbandoned,next.isAbandoned)
+        field("isAbandoned",base.isAbandoned,next.isAbandoned)
+        field("abandonedAt",base.abandonedAt,next.abandonedAt)
+        field("dayShifts",base.dayShifts,next.dayShifts)
+        field("leaves",base.leaves,next.leaves)
+        field("notionUrl",base.notionUrl,next.notionUrl)
+        field("checkWholeSeries",base.checkWholeSeries,next.checkWholeSeries)
     }
 
     // --- 하위 할일 ---

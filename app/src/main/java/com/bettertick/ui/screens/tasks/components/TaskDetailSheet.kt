@@ -187,6 +187,7 @@ fun TaskDetailSheet(
     // Local edit state — keyed by task.id so re-opening a different task
     // pulls in fresh values instead of leaking from the previous one.
     val context = LocalContext.current
+    val openedTask = remember(task.id) { task }
     var title by remember(task.id) { mutableStateOf(task.title) }
     // 개별 메모: 반복 할일을 특정 날짜에서 열었을 때 그 날에만 보이는 메모.
     val dayKey = occurrenceDate?.takeIf { !task.repeatRule.isNullOrBlank() }?.toString()
@@ -397,7 +398,7 @@ fun TaskDetailSheet(
                     isAbandoned = isAbandoned,
                     checkWholeSeries = checkWholeSeries,
                     abandonedAt = if (isAbandoned && !task.isAbandoned) com.google.firebase.Timestamp.now() else task.abandonedAt
-                )
+                ).also { it.editorOriginal = openedTask }
             )
         }
         onDismiss()

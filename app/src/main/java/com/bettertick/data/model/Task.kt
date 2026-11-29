@@ -62,7 +62,11 @@ data class Task(
     val dayNotes: Map<String, String> = emptyMap(),
     // 메모장: + 버튼으로 쌓는 메모들. 반복 할일은 메모마다 공통 / 그 날만.
     val memos: List<TaskMemo> = emptyList()
-)
+) {
+    /** Editor snapshot used only to merge a later PC/mobile write. Never persisted in Firestore. */
+    @get:com.google.firebase.firestore.Exclude
+    var editorOriginal: Task? = null
+}
 
 /** 할일 메모 하나. [day] 비어 있으면 공통(모든 반복), "yyyy-MM-dd"면 그 날만. */
 data class TaskMemo(

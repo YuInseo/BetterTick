@@ -22,6 +22,19 @@ class NoteDataTest {
         assertTrue(changed.removeColumn("h").rows.all { "h" !in it.values })
     }
 
+    @Test fun concurrentEditsPreserveCellsViewsAndRemoteDeletion() {
+        val base = TaskMemo(id = "fish", kind = "database", grid = grid)
+        val local = base.copy(grid = grid.put(grid.rows[0].copy(values = grid.rows[0].values + ("n" to "배스 (bass)"))))
+        val changed = grid.rows[0].copy(values = grid.rows[0].values + ("v" to "12"))
+        val remote = base.copy(view = NoteView(chart = "donut"), grid = grid.copy(rows = listOf(changed, grid.rows[2])))
+        val result = mergeNoteBlocks(listOf(base), listOf(local), listOf(remote)).single()
+        assertEquals("donut", result.view?.chart)
+        assertEquals(listOf("a", "c"), result.grid!!.rows.map { it.id })
+        assertEquals("12", result.grid.rows[0].values["v"])
+        assertEquals("배스 (bass)", result.grid.rows[0].values["n"])
+        assertTrue(mergeNoteBlocks(listOf(base), listOf(local), emptyList()).isEmpty())
+    }
+
     @Test fun legacyAndNewBlocksSurviveTheSameSaveAndReopenPath() {
         val data = TaskMemo(kind = NoteBlockKind.DATABASE, text = "강 물고기", grid = grid)
         val chart = TaskMemo(kind = NoteBlockKind.CHART, sourceId = data.id, view = NoteView(group = "h", metric = "v"))
