@@ -180,6 +180,9 @@ class EditorImeRegressionTest {
         val first = compose.onNodeWithTag("note-block-first").fetchSemanticsNode().boundsInRoot
         val second = compose.onNodeWithTag("note-block-second").fetchSemanticsNode().boundsInRoot
         assertTrue("single-line block gap must stay compact: ${second.top - first.top}", second.top - first.top <= 32f * density)
+        // Accessibility can briefly report the activity behind the dialog as focused.
+        // Only measure the window that actually contains this editor on both sides of the transition.
+        compose.waitUntil(10_000) { appBounds().height() > 0 }
         val beforeTop = compose.onNodeWithTag("task-detail-header").fetchSemanticsNode().boundsInRoot.top + appBounds().top
         // A tap that lands before the editor dialog's window has input focus can
         // focus the field without the keyboard ever being shown (seen as flaky
@@ -213,10 +216,7 @@ class EditorImeRegressionTest {
         capture("${if (page) "page" else "drawer"}_keyboard")
         assertTrue("block bar must sit right above the keyboard: $geometry", settled)
         val ime = requireNotNull(imeBounds())
-        val appWindow = instrumentation.uiAutomation.windows.firstOrNull {
-            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
-        }
-        val windowBounds = Rect().also { appWindow?.getBoundsInScreen(it) }
+        val windowBounds = appBounds()
         assertTrue("dialog must not pan above the display: $windowBounds", windowBounds.top >= 0)
         val header = compose.onNodeWithTag("task-detail-header").fetchSemanticsNode().boundsInRoot
         val surface = runCatching { compose.onNodeWithTag("task-detail-surface").fetchSemanticsNode().boundsInRoot }.getOrNull()
@@ -293,7 +293,8 @@ class EditorImeRegressionTest {
 
     private fun appBounds(): Rect = Rect().also { bounds ->
         instrumentation.uiAutomation.windows.firstOrNull {
-            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused &&
+                it.root?.findAccessibilityNodeInfosByText("Editor fixture")?.isNotEmpty() == true
         }?.getBoundsInScreen(bounds)
     }
 
