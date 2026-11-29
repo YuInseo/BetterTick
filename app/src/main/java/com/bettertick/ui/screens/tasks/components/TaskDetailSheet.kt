@@ -176,6 +176,7 @@ fun TaskDetailSheet(
     parentTitle: String? = null,
     /** 하위 페이지: titles of the pages above this one, top first (shown under the date). */
     breadcrumb: List<String> = emptyList(),
+    ancestorIds: Set<String> = emptySet(),
     /** Sub-page swiped down: close the pages above it too (the whole stack). */
     onSwipeDismiss: (() -> Unit)? = null,
     /** Open as the full page (the page this sub-page was opened from was full). */
@@ -273,10 +274,10 @@ fun TaskDetailSheet(
     var openPage by remember { mutableStateOf<Task?>(null) }
     // Whether this sheet is the full page right now (sub-pages open the same way).
     var isFullPage by remember { mutableStateOf(false) }
-    fun createPage(replaceBlockId: String?) {
+    fun createPage(replaceBlockId: String?, database: Boolean) {
         pageScope.launch {
             val parent = task.copy(title = title)
-            val page = runCatching { subPages.value.create(parent) }.getOrNull()
+            val page = runCatching { subPages.value.create(parent, database = database) }.getOrNull()
             if (page == null) {
                 android.widget.Toast.makeText(context, "페이지를 만들지 못했어요", android.widget.Toast.LENGTH_SHORT).show()
                 return@launch
@@ -296,6 +297,7 @@ fun TaskDetailSheet(
         }
     }
     fun openPageById(id: String) {
+        if (id == task.id || id in ancestorIds) return
         pageScope.launch {
             val page = runCatching { subPages.value.load(id) }.getOrNull()
             if (page == null) android.widget.Toast.makeText(context, "삭제된 페이지예요", android.widget.Toast.LENGTH_SHORT).show()
@@ -740,7 +742,7 @@ fun TaskDetailSheet(
 
             TaskNoteEditor(blocks = blocks, day = dayKey, focusId = focusBlockId,
                 pagePath = listOf(shownListName) + breadcrumb + title.ifBlank { "제목 없음" },
-                pageChoices = { subPages.value.choices(task.id) },
+                pageChoices = { subPages.value.choices(ancestorIds + task.id) },
                 showBlockActions = showBlockActions,
                 onAdd = ::addBlock,
                 onFocusBlock = { focusBlockId = it },
@@ -857,7 +859,11 @@ fun TaskDetailSheet(
                             when (notePanel) {
                                 NotePanel.ADD -> BlockPickerPanel(turnInto = false,
                                     onPick = { kind ->
-                                        if (kind == NoteBlockKind.PAGE) { returningToIme = false; notePanel = NotePanel.NONE; createPage(activeBlockId) }
+                                        if (kind == NoteBlockKind.PAGE || kind == NoteBlockKind.DATABASE_PAGE) {
+                                            returningToIme = false
+                                            notePanel = NotePanel.NONE
+                                            createPage(activeBlockId, kind == NoteBlockKind.DATABASE_PAGE)
+                                        }
                                         else { applyBlockKind(kind); closePanel() }
                                     }, onAttach = ::pickAttachment)
                                 NotePanel.TURN -> BlockPickerPanel(turnInto = true,
@@ -925,6 +931,7 @@ fun TaskDetailSheet(
             lists = lists,
             // Shown as the page path under the date instead of "/ 부모".
             breadcrumb = breadcrumb + title,
+            ancestorIds = ancestorIds + task.id,
             // From a full page the sub-page opens full too; back returns to this page.
             startAsPage = isFullPage
         )

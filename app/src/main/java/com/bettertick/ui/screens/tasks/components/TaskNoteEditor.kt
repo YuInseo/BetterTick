@@ -74,7 +74,7 @@ internal fun TaskNoteEditor(
     formatRequest: Pair<String, InlineMark>? = null,
     formatTick: Int = 0,
     /** 페이지 블록: create a sub-page in place of block id (null = when none). Null hides pages. */
-    onCreatePage: ((replaceBlockId: String?) -> Unit)? = null,
+    onCreatePage: ((replaceBlockId: String?, database: Boolean) -> Unit)? = null,
     onOpenPage: (pageId: String) -> Unit = {}
 ) {
     var scopeOpen by remember { mutableStateOf(false) }
@@ -116,7 +116,7 @@ internal fun TaskNoteEditor(
                     onJump = onFocusBlock,
                     formatRequest = formatRequest?.takeIf { it.first == block.id }?.second,
                     formatTick = formatTick,
-                    onCreatePage = onCreatePage?.let { create -> { create(block.id) } },
+                    onCreatePage = onCreatePage?.let { create -> { database -> create(block.id, database) } },
                     onOpenPage = onOpenPage,
                     onFocused = { f -> onActiveBlock(block.id, f) },
                     onChange = { changed -> val at = blocks.indexOfFirst { it.id == changed.id }; if (at >= 0) blocks[at] = changed },
@@ -201,7 +201,7 @@ private fun NoteBlockRow(
     sources: List<TaskMemo>, pagePath: List<String>, pageChoices: (suspend () -> List<Pair<String, String>>)? ,
     number: Int, headings: List<TaskMemo>, onJump: (String) -> Unit,
     formatRequest: InlineMark?, formatTick: Int,
-    onCreatePage: (() -> Unit)?, onOpenPage: (String) -> Unit,
+    onCreatePage: ((Boolean) -> Unit)?, onOpenPage: (String) -> Unit,
     onFocused: (Boolean) -> Unit, onChange: (TaskMemo) -> Unit,
     onMove: (Int) -> Unit, onIndent: (Int) -> Unit, canMoveUp: Boolean, canMoveDown: Boolean,
     onDuplicate: () -> Unit, onRemove: () -> Unit, selectedDay: String?,
@@ -232,7 +232,7 @@ private fun NoteBlockRow(
     }
     val slashQuery = block.text.takeIf { !isCode && it.startsWith("/") && '\n' !in it && it.length <= 40 }
     val slashItems = noteSlashItems(slashQuery?.drop(1).orEmpty())
-        .filter { it.kind != NoteBlockKind.PAGE || onCreatePage != null }
+        .filter { (it.kind !in setOf(NoteBlockKind.PAGE, NoteBlockKind.DATABASE_PAGE) || onCreatePage != null) && (it.kind != NoteBlockKind.PAGE_LINK || pageChoices != null) }
     LaunchedEffect(focus) { if (focus && !static) focusRequester.requestFocus() }
     // After Backspace merged into / deleted toward this block: caret at the join.
     LaunchedEffect(cursorTick) {
@@ -287,7 +287,7 @@ private fun NoteBlockRow(
                 Text(when (block.indent % 3) { 0 -> "•"; 1 -> "◦"; else -> "▪" }, color = textColor, fontSize = 17.sp)
             }
             block.kind == NoteBlockKind.NUMBERED -> Box(Modifier.widthIn(min = 24.dp).height(26.dp).padding(end = 4.dp), contentAlignment = Alignment.CenterEnd) {
-                Text("$number.", color = textColor, fontSize = 15.sp)
+                Text(listNumberLabel(number, block.indent) + ".", color = textColor, fontSize = 15.sp)
             }
             isToggle -> Box(Modifier.size(width = 26.dp, height = markerHeight).clickable { onChange(block.copy(checked = !block.checked)) },
                 contentAlignment = Alignment.Center) {
@@ -428,10 +428,10 @@ private fun NoteBlockRow(
                         if (slashItems.isEmpty()) DropdownMenuItem(text = { Text("일치하는 블록이 없어요") }, enabled = false, onClick = {})
                         slashItems.forEach { item ->
                             DropdownMenuItem(text = { Text(item.label) }, onClick = {
-                                if (item.kind == NoteBlockKind.PAGE) {
+                                if (item.kind == NoteBlockKind.PAGE || item.kind == NoteBlockKind.DATABASE_PAGE) {
                                     dismissedSlash = block.text
                                     onChange(block.copy(text = ""))
-                                    onCreatePage?.invoke()
+                                    onCreatePage?.invoke(item.kind == NoteBlockKind.DATABASE_PAGE)
                                     return@DropdownMenuItem
                                 }
                                 onChange(block.copy(kind = item.kind, text = "", checked = NoteBlockKind.isToggle(item.kind)))
@@ -443,7 +443,10 @@ private fun NoteBlockRow(
                     }
                     }
                     // Link card under an embed block.
-                    if (block.kind == NoteBlockKind.EMBED && isWebUrl(block.text)) NoteLinkCard(block.text.trim())
+                    if (block.kind == NoteBlockKind.EMBED && isWebUrl(block.text)) {
+                        NoteLinkCard(block.text.trim())
+                        NoteEmbedPreview(block.text.trim())
+                    }
                     // Links typed with [text](url): open them from here while editing.
                     if (focused) {
                         val links = remember(block.text) { if (isCode) emptyList() else inlineLinks(block.text) }
@@ -472,7 +475,7 @@ private fun NoteBlockRow(
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false; turnMenu = false }) {
                 if (turnMenu) {
-                    NoteSlashCatalog.filter { !NoteBlockKind.isStatic(it.kind) || it.kind == NoteBlockKind.DIVIDER }.forEach { item ->
+                    NoteSlashCatalog.filter { (!NoteBlockKind.isStatic(it.kind) && it.kind != NoteBlockKind.DATABASE_PAGE) || it.kind == NoteBlockKind.DIVIDER }.forEach { item ->
                         DropdownMenuItem(text = { Text(item.label) }, onClick = {
                             onChange(block.copy(kind = item.kind, checked = if (NoteBlockKind.isToggle(item.kind)) true else false))
                             menu = false; turnMenu = false
@@ -509,7 +512,7 @@ private fun openNoteUrl(context: android.content.Context, url: String) {
 
 /** Bookmark-style card for an embed block (service name + address), opens the link. */
 @Composable
-private fun NoteLinkCard(url: String) {
+internal fun NoteLinkCard(url: String) {
     val context = LocalContext.current
     val service = noteEmbedService(url) ?: url
     val icon = when (service) {

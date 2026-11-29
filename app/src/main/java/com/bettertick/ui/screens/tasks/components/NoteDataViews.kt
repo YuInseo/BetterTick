@@ -22,7 +22,7 @@ import java.time.YearMonth
 import kotlin.math.abs
 
 @Composable
-internal fun RecordLayout(layout: String, grid: NoteGrid, rows: List<NoteRecord>, view: NoteView, open: (NoteRecord) -> Unit) {
+internal fun RecordLayout(layout: String, grid: NoteGrid, rows: List<NoteRecord>, view: NoteView, open: (NoteRecord) -> Unit, update: (NoteRecord) -> Unit) {
     val title = grid.columns.firstOrNull()?.id.orEmpty()
     val group = grid.columns.find { it.id == view.group } ?: grid.columns.firstOrNull { it.type == "select" }
     val date = grid.columns.find { it.id == view.group && it.type == "date" } ?: grid.columns.firstOrNull { it.type == "date" }
@@ -37,7 +37,15 @@ internal fun RecordLayout(layout: String, grid: NoteGrid, rows: List<NoteRecord>
             rows.groupBy { it.value(group?.id.orEmpty()).ifBlank { "미지정" } }.forEach { (name, items) ->
                 Column(Modifier.width(165.dp).background(TextSecondary.copy(alpha = 0.08f), RoundedCornerShape(6.dp)).padding(6.dp)) {
                     Text(name + "  " + items.size, color = TextSecondary, fontWeight = FontWeight.Medium)
-                    items.forEach { record(it) }
+                    items.forEach { row ->
+                        record(row)
+                        if (group != null) {
+                            val options = rows.map { it.value(group.id) }.distinct().filter { it != row.value(group.id) }
+                            if (options.isNotEmpty()) NoteChoice("그룹 이동", options.map { it to it.ifBlank { "미지정" } }) {
+                                update(row.copy(values = row.values + (group.id to it)))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -54,9 +62,26 @@ internal fun RecordLayout(layout: String, grid: NoteGrid, rows: List<NoteRecord>
             }
             val days = rows.groupBy { runCatching { LocalDate.parse(it.value(date.id)) }.getOrNull() }
             if (layout == "timeline") {
-                days.keys.filterNotNull().sorted().forEach { day ->
-                    Text(day.toString(), color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-                    days[day].orEmpty().forEach { record(it) }
+                val endProperty = grid.columns.firstOrNull { it.type == "date" && it.id != date.id }
+                val dated = rows.mapNotNull { row ->
+                    val start = runCatching { LocalDate.parse(row.value(date.id)) }.getOrNull() ?: return@mapNotNull null
+                    val end = endProperty?.let { runCatching { LocalDate.parse(row.value(it.id)) }.getOrNull() } ?: start
+                    Triple(row, start, maxOf(start, end))
+                }.sortedBy { it.second }
+                val first = dated.minOfOrNull { it.second.toEpochDay() } ?: 0L
+                val last = dated.maxOfOrNull { it.third.toEpochDay() } ?: first
+                val span = (last - first + 1).toFloat()
+                dated.forEach { (row, start, end) ->
+                    Column(Modifier.fillMaxWidth().clickable { open(row) }.padding(vertical = 4.dp)) {
+                        Text(row.value(title).ifBlank { "제목 없음" }, color = TextPrimary)
+                        Text(if (start == end) start.toString() else "$start – $end", color = TextSecondary, fontSize = 12.sp)
+                        BoxWithConstraints(Modifier.fillMaxWidth().height(8.dp)) {
+                            val offset = maxWidth * ((start.toEpochDay() - first) / span)
+                            val width = maxWidth * ((end.toEpochDay() - start.toEpochDay() + 1) / span)
+                            Spacer(Modifier.offset(x = offset).width(width.coerceAtLeast(2.dp)).fillMaxHeight()
+                                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(3.dp)))
+                        }
+                    }
                 }
             } else {
                 var month by remember(date.id) { mutableStateOf(YearMonth.from(days.keys.filterNotNull().minOrNull() ?: LocalDate.now())) }

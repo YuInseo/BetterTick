@@ -17,6 +17,8 @@ internal fun noteSlashItems(query: String): List<NoteSlashItem> {
 internal val RichNoteItems = listOf(
     NoteSlashItem(NoteBlockKind.TABLE, "표", "simple table 테이블 표"),
     NoteSlashItem(NoteBlockKind.DATABASE, "데이터베이스", "database db 인라인 데이터베이스 표 보드 달력 갤러리 타임라인 양식"),
+    NoteSlashItem(NoteBlockKind.DATABASE_PAGE, "전체 페이지 데이터베이스", "database full page 전체 페이지 데이터베이스"),
+    NoteSlashItem(NoteBlockKind.BOOKMARK, "웹 북마크", "web bookmark 북마크"),
     NoteSlashItem(NoteBlockKind.LINKED, "연결된 데이터베이스", "linked database 연결 보기"),
     NoteSlashItem(NoteBlockKind.CHART, "차트", "chart graph 그래프 차트"),
     NoteSlashItem(NoteBlockKind.COLUMNS, "단 나누기", "columns 다단 열 레이아웃"),
@@ -48,7 +50,7 @@ internal val NoteSlashCatalog = listOf(
     NoteSlashItem(NoteBlockKind.DIVIDER, "구분선", "divider line 구분 선"),
     NoteSlashItem(NoteBlockKind.CODE, "코드", "code 코드 snippet"),
     NoteSlashItem(NoteBlockKind.TOC, "목차", "toc table of contents 목차"),
-    NoteSlashItem(NoteBlockKind.EMBED, "링크 · 임베드", "embed link bookmark url 임베드 링크 북마크 youtube 유튜브 지도 maps figma gist drive")
+    NoteSlashItem(NoteBlockKind.EMBED, "링크 · 임베드", "embed link url 임베드 링크 youtube 유튜브 vimeo 지도 maps figma gist drive spotify soundcloud loom typeform codepen")
 ) + RichNoteItems
 
 /** Split only a single newly inserted newline at the caret, never bulk pasted or composing text. */
@@ -130,6 +132,26 @@ internal fun noteListNumber(blocks: List<TaskMemo>, index: Int): Int {
         n++; i--
     }
     return n
+}
+
+internal fun listNumberLabel(number: Int, indent: Int): String {
+    if (indent % 3 == 0) return number.toString()
+    if (indent % 3 == 1) {
+        var n = number.coerceAtLeast(1)
+        return buildString {
+            while (n > 0) {
+                append('a' + ((n - 1) % 26))
+                n = (n - 1) / 26
+            }
+        }.reversed()
+    }
+    var n = number
+    return buildString {
+        for ((value, symbol) in listOf(1000 to "m", 900 to "cm", 500 to "d", 400 to "cd",
+            100 to "c", 90 to "xc", 50 to "l", 40 to "xl", 10 to "x", 9 to "ix", 5 to "v", 4 to "iv", 1 to "i")) {
+            while (n >= value) { append(symbol); n -= value }
+        }
+    }
 }
 
 /** Ids hidden because they sit inside a collapsed toggle (deeper indent right below it). */

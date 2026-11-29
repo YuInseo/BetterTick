@@ -24,6 +24,8 @@ object NoteBlockKind {
     const val PAGE = "page"
 
     const val TABLE = "table"
+    const val DATABASE_PAGE = "database_page"
+    const val BOOKMARK = "bookmark"
     const val DATABASE = "database"
     const val LINKED = "linked_database"
     const val CHART = "chart"
@@ -38,7 +40,7 @@ object NoteBlockKind {
     const val PDF = "pdf"
 
     fun isGrid(kind: String) = kind in setOf(TABLE, DATABASE, LINKED, CHART, COLUMNS)
-    fun isRich(kind: String) = isGrid(kind) || kind in setOf(BUTTON, BREADCRUMB, SYNCED, EQUATION, PAGE_LINK, AUDIO, VIDEO, PDF)
+    fun isRich(kind: String) = isGrid(kind) || kind in setOf(BUTTON, BREADCRUMB, SYNCED, EQUATION, PAGE_LINK, AUDIO, VIDEO, PDF, BOOKMARK)
 
     /** Blocks without a generic paragraph field. */
     fun isStatic(kind: String) = kind == DIVIDER || kind == TOC || kind == IMAGE || kind == FILE || kind == PAGE || isRich(kind)

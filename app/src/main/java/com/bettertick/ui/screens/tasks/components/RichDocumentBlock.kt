@@ -25,6 +25,13 @@ internal fun RichDocumentBlock(block: TaskMemo, sources: List<TaskMemo>, path: L
     var editing by remember { mutableStateOf(false) }
     when (block.kind) {
         NoteBlockKind.AUDIO, NoteBlockKind.VIDEO, NoteBlockKind.PDF -> DocumentMedia(block, update)
+        NoteBlockKind.BOOKMARK -> {
+            if (isWebUrl(block.text)) NoteLinkCard(block.text)
+            TextButton({ editing = true }) { Text(if (block.text.isBlank()) "북마크 추가" else "주소 편집") }
+            if (editing) NotePrompt("북마크 주소", block.text, { editing = false }) {
+                if (isWebUrl(it.trim())) update(block.copy(text = it.trim()))
+            }
+        }
         NoteBlockKind.BREADCRUMB -> Text(path.joinToString("  ›  "), color = TextSecondary, fontSize = 14.sp,
             modifier = Modifier.padding(vertical = 8.dp))
         NoteBlockKind.BUTTON -> {

@@ -27,9 +27,10 @@ internal class SubPages(context: Context) {
         .taskRepository()
 
     /** Creates the child page under [parent]; returns it with its new id. */
-    suspend fun create(parent: Task, title: String = ""): Task {
+    suspend fun create(parent: Task, database: Boolean = false): Task {
         val child = Task(
-            title = title,
+            title = if (database) "데이터베이스" else "",
+            memos = if (database) listOf(com.bettertick.data.model.TaskMemo(kind = com.bettertick.data.model.NoteBlockKind.DATABASE)) else emptyList(),
             parentId = parent.id,
             listId = parent.listId,
             sortOrder = System.currentTimeMillis()
@@ -37,8 +38,8 @@ internal class SubPages(context: Context) {
         return child.copy(id = repo.addTask(child))
     }
 
-    suspend fun choices(exclude: String): List<Pair<String, String>> = repo.observeAllTasks().first()
-        .filterNot { it.id == exclude }.map { it.id to it.title.ifBlank { "제목 없음" } }
+    suspend fun choices(exclude: Set<String>): List<Pair<String, String>> = repo.observeAllTasks().first()
+        .filterNot { it.id in exclude }.map { it.id to it.title.ifBlank { "제목 없음" } }
 
     /** The page as it is now (null when it was deleted). */
     suspend fun load(id: String): Task? = repo.observeAllTasks().first().firstOrNull { it.id == id }
