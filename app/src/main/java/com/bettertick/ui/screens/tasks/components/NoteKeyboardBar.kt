@@ -166,7 +166,10 @@ private val BasicItems = listOf(
 private const val ATTACH = "__attach"
 
 private val MediaItems = listOf(
-    PanelItem("이미지 · 파일", ATTACH, Icons.Outlined.Image)
+    PanelItem("이미지 · 파일", ATTACH, Icons.Outlined.Image),
+    PanelItem("동영상", NoteBlockKind.VIDEO, Icons.Outlined.PlayCircle),
+    PanelItem("오디오", NoteBlockKind.AUDIO, Icons.Outlined.Mic),
+    PanelItem("PDF", NoteBlockKind.PDF, Icons.Outlined.Description)
 )
 
 private val AdvancedItems = listOf(
@@ -182,7 +185,7 @@ private val EmbedItems = listOf(
     PanelItem("Figma", NoteBlockKind.EMBED, Icons.Outlined.Brush),
     PanelItem("GitHub Gist", NoteBlockKind.EMBED, Icons.Outlined.Code),
     PanelItem("X (트윗)", NoteBlockKind.EMBED, Icons.Outlined.Tag),
-    PanelItem("웹 북마크", NoteBlockKind.EMBED, Icons.Outlined.Public)
+    PanelItem("웹 북마크", NoteBlockKind.BOOKMARK, Icons.Outlined.Public)
 )
 
 /**
@@ -197,6 +200,12 @@ internal fun BlockPickerPanel(turnInto: Boolean, onPick: (kind: String) -> Unit,
             PanelSection("블록 종류 바꾸기", BasicItems.filter { it.kind != NoteBlockKind.PAGE }, onPick, onAttach)
         } else {
             PanelSection("기본 블록", BasicItems, onPick, onAttach)
+            PanelSection("표와 데이터베이스", RichNoteItems.filter { NoteBlockKind.isGrid(it.kind) || it.kind == NoteBlockKind.DATABASE_PAGE }.map {
+                PanelItem(it.label, it.kind, Icons.Outlined.TableChart)
+            }, onPick, onAttach)
+            PanelSection("문서 블록", RichNoteItems.filterNot { NoteBlockKind.isGrid(it.kind) || it.kind in setOf(NoteBlockKind.DATABASE_PAGE, NoteBlockKind.BOOKMARK, NoteBlockKind.AUDIO, NoteBlockKind.PDF, NoteBlockKind.VIDEO) }.map {
+                PanelItem(it.label, it.kind, Icons.Outlined.Widgets)
+            }, onPick, onAttach)
             PanelSection("미디어", MediaItems, onPick, onAttach)
             PanelSection("고급 블록", AdvancedItems, onPick, onAttach)
             PanelSection("임베드", EmbedItems, onPick, onAttach)

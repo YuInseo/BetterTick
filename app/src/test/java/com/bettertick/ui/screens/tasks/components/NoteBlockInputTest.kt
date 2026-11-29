@@ -12,6 +12,13 @@ class NoteBlockInputTest {
         assertTrue(noteSlashItems("unknown-command").isEmpty())
     }
 
+    @Test fun nestedNumberedListsUseNotionMarkers() {
+        assertEquals("2", listNumberLabel(2, 0))
+        assertEquals("a", listNumberLabel(1, 1))
+        assertEquals("aa", listNumberLabel(27, 1))
+        assertEquals("iv", listNumberLabel(4, 2))
+    }
+
     @Test fun enterSplitsAtTheCaretWithoutDiscardingFollowingText() {
         val split = splitNoteOnEnter("beforeafter", "before\nafter", 7)
         assertEquals("before" to "after", split)

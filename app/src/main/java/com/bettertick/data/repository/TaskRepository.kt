@@ -7,6 +7,11 @@ import android.content.Context
 import androidx.glance.appwidget.updateAll
 import com.bettertick.data.firebase.FirestoreProvider
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.noteBlocks
+import com.google.firebase.firestore.CollectionReference
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import com.bettertick.data.model.abandonedOn
 import com.bettertick.data.model.followingSchedule
 import com.bettertick.data.model.followsSchedule
@@ -28,6 +33,8 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -67,6 +74,18 @@ class TaskRepository @Inject constructor(
 
     private val widgetScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    private val noteDrafts = NoteDraftStore(appContext.getSharedPreferences("pending_note_edits_v1", Context.MODE_PRIVATE))
+    private val sendNotes = Mutex()
+
+    private fun Flow<List<Task>>.withNoteDrafts(): Flow<List<Task>> = flow {
+        val collection = firestoreProvider.tasksCollection().path
+        emitAll(combine(this@withNoteDrafts, noteDrafts.drafts) { tasks, drafts ->
+            if (drafts.isEmpty()) tasks else tasks.map { task ->
+                drafts["$collection/${task.id}"]?.applyTo(task) ?: task
+            }
+        })
+    }
+
     // Optimistic UI overrides — toggleComplete/setAbandoned가 Firestore round-trip
     // 결과에 의존하지 않고 즉시 시각 반영되도록 한다. snapshot listener의 cache
     // 처리가 늦거나 Kotlin 매퍼가 필드명을 헷갈려도 UI는 무조건 업데이트됨.
@@ -104,7 +123,7 @@ class TaskRepository @Inject constructor(
     }
 
     fun observeAllTasks(): Flow<List<Task>> = combine(
-        rawObserveAllTasks(),
+        rawObserveAllTasks().withNoteDrafts(),
         _optimisticCompleted,
         _optimisticAbandoned
     ) { tasks, completed, abandoned -> tasks.applyOverrides(completed, abandoned) }
@@ -122,7 +141,7 @@ class TaskRepository @Inject constructor(
     }
 
     fun observeTasksByList(listId: String): Flow<List<Task>> = combine(
-        rawObserveTasksByList(listId),
+        rawObserveTasksByList(listId).withNoteDrafts(),
         _optimisticCompleted,
         _optimisticAbandoned
     ) { tasks, completed, abandoned -> tasks.applyOverrides(completed, abandoned) }
@@ -140,7 +159,7 @@ class TaskRepository @Inject constructor(
         awaitClose { registration.remove() }
     }
 
-    fun observeIncompleteTasks(): Flow<List<Task>> = callbackFlow {
+    fun observeIncompleteTasks(): Flow<List<Task>> = callbackFlow<List<Task>> {
         val registration = firestoreProvider.tasksCollection()
             .orderBy("sortOrder", Query.Direction.ASCENDING)
             .addSnapshotListener(cacheOptions) { snapshot, error ->
@@ -150,10 +169,10 @@ class TaskRepository @Inject constructor(
                 } ?: emptyList())
             }
         awaitClose { registration.remove() }
-    }
+    }.withNoteDrafts()
 
     fun observeTasksForDateRange(startDate: LocalDate, endDate: LocalDate): Flow<List<Task>> = combine(
-        rawObserveTasksForDateRange(startDate, endDate),
+        rawObserveTasksForDateRange(startDate, endDate).withNoteDrafts(),
         _optimisticCompleted,
         _optimisticAbandoned
     ) { tasks, completed, abandoned -> tasks.applyOverrides(completed, abandoned) }
@@ -180,9 +199,10 @@ class TaskRepository @Inject constructor(
      * Uses default source (server + cache) with metadata changes.
      */
     fun startBackgroundSync(): Flow<Boolean> = callbackFlow {
-        val registration = firestoreProvider.tasksCollection()
-            .addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, _ ->
+        val collection = firestoreProvider.tasksCollection()
+        val registration = collection.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, _ ->
                 val isFromCache = snapshot?.metadata?.isFromCache ?: true
+                if (!isFromCache && noteDrafts.drafts.value.isNotEmpty()) launch(Dispatchers.IO) { flushNoteDrafts(collection) }
                 trySend(isFromCache)
             }
         awaitClose { registration.remove() }
@@ -203,10 +223,73 @@ class TaskRepository @Inject constructor(
         val toWrite = if (task.isSubtask) {
             cachedTask(task.parentId)?.let { task.followingSchedule(it) } ?: task
         } else task
-        firestoreProvider.tasksCollection().document(task.id)
-            .set(toWrite.copy(updatedAt = Timestamp.now()))
+        val ref = firestoreProvider.tasksCollection().document(task.id)
+        val original = task.editorOriginal
+        if (original == null) {
+            if (ref.path in noteDrafts.drafts.value) {
+                // Applying a flag or a date while offline must not enqueue a stale memo array.
+                ref.set(toWrite.copy(updatedAt = Timestamp.now()), com.google.firebase.firestore.SetOptions.mergeFields(
+                    "id", "title", "listId", "tagIds", "dueDate", "durationMinutes", "completed", "completedAt",
+                    "abandoned", "abandonedAt", "priority", "repeatRule", "repeatEnd", "exceptions", "notionUrl",
+                    "createdAt", "updatedAt", "sortOrder", "kanbanColumn", "reminders", "pinned", "leaves",
+                    "dayShifts", "parentId", "completedDates", "checkWholeSeries"))
+            } else ref.set(toWrite.copy(updatedAt = Timestamp.now()))
+        } else {
+            if (original.memos != toWrite.memos || original.notes != toWrite.notes || original.dayNotes != toWrite.dayNotes) {
+                withContext(Dispatchers.IO) { noteDrafts.save(ref.path, original.noteBlocks(), toWrite.memos) }
+                widgetScope.launch(Dispatchers.IO) { flushNoteDrafts(ref.parent) }
+            }
+            ref.update(editorFields(original, toWrite))
+        }
         syncSubtasks(toWrite)
         refreshWidget()
+    }
+
+    private suspend fun flushNoteDrafts(collection: CollectionReference) = sendNotes.withLock {
+        val prefix = collection.path + "/"
+        for ((path, pending) in noteDrafts.drafts.value) {
+            if (!path.startsWith(prefix)) continue
+            val ref = collection.document(path.removePrefix(prefix))
+            try {
+                collection.firestore.runTransaction { tx ->
+                    tx.get(ref).toTask()?.let { latest ->
+                        val merged = pending.applyTo(latest)
+                        tx.update(ref, mapOf("memos" to merged.memos, "notes" to merged.notes,
+                            "attachments" to merged.attachments, "dayNotes" to merged.dayNotes,
+                            "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()))
+                    }
+                    true
+                }.await()
+                noteDrafts.acknowledge(path, pending.revision)
+            } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+                // The draft stays visible locally. Reconnect and the background worker retry it.
+                if (e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) return@withLock
+                android.util.Log.w("BetterTick", "노트 동기화 대기: ${e.code}")
+            }
+        }
+    }
+
+    private fun editorFields(base: Task, next: Task): Map<String, Any?> = buildMap {
+        fun field(name: String, before: Any?, after: Any?) { if (before != after) put(name, after) }
+        put("updatedAt", Timestamp.now())
+        field("title",base.title,next.title)
+        field("dueDate",base.dueDate,next.dueDate)
+        field("durationMinutes",base.durationMinutes,next.durationMinutes)
+        field("repeatRule",base.repeatRule,next.repeatRule)
+        field("repeatEnd",base.repeatEnd,next.repeatEnd)
+        field("tagIds",base.tagIds,next.tagIds)
+        field("listId",base.listId,next.listId)
+        field("priority",base.priority,next.priority)
+        field("reminders",base.reminders,next.reminders)
+        field("pinned",base.isPinned,next.isPinned)
+        field("isPinned",base.isPinned,next.isPinned)
+        field("abandoned",base.isAbandoned,next.isAbandoned)
+        field("isAbandoned",base.isAbandoned,next.isAbandoned)
+        field("abandonedAt",base.abandonedAt,next.abandonedAt)
+        field("dayShifts",base.dayShifts,next.dayShifts)
+        field("leaves",base.leaves,next.leaves)
+        field("notionUrl",base.notionUrl,next.notionUrl)
+        field("checkWholeSeries",base.checkWholeSeries,next.checkWholeSeries)
     }
 
     // --- 하위 할일 ---
@@ -327,6 +410,7 @@ class TaskRepository @Inject constructor(
      *   old documents without `updatedAt`.
      */
     suspend fun refreshFromServer() {
+        flushNoteDrafts(firestoreProvider.tasksCollection())
         val prefs = appContext.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val lastFull = prefs.getLong("tasks_full_sync", 0L)

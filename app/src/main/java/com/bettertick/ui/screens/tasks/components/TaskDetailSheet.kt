@@ -176,6 +176,8 @@ fun TaskDetailSheet(
     parentTitle: String? = null,
     /** 하위 페이지: titles of the pages above this one, top first (shown under the date). */
     breadcrumb: List<String> = emptyList(),
+    ancestorIds: Set<String> = emptySet(),
+    onReturnToAncestor: ((String) -> Unit)? = null,
     /** Sub-page swiped down: close the pages above it too (the whole stack). */
     onSwipeDismiss: (() -> Unit)? = null,
     /** Open as the full page (the page this sub-page was opened from was full). */
@@ -185,12 +187,13 @@ fun TaskDetailSheet(
     // Local edit state — keyed by task.id so re-opening a different task
     // pulls in fresh values instead of leaking from the previous one.
     val context = LocalContext.current
+    val openedTask = remember(task.id) { task }
     var title by remember(task.id) { mutableStateOf(task.title) }
     // 개별 메모: 반복 할일을 특정 날짜에서 열었을 때 그 날에만 보이는 메모.
     val dayKey = occurrenceDate?.takeIf { !task.repeatRule.isNullOrBlank() }?.toString()
     val blocks = remember(task.id) {
         androidx.compose.runtime.mutableStateListOf<TaskMemo>().apply { addAll(task.noteBlocks().map { block ->
-            if (block.attachment.isBlank() && block.kind != NoteBlockKind.DIVIDER)
+            if (block.attachment.isBlank() && !NoteBlockKind.isStatic(block.kind))
                 block.copy(text = compactNoteBlockText(block.text)) else block
         }) }
     }
@@ -273,10 +276,10 @@ fun TaskDetailSheet(
     var openPage by remember { mutableStateOf<Task?>(null) }
     // Whether this sheet is the full page right now (sub-pages open the same way).
     var isFullPage by remember { mutableStateOf(false) }
-    fun createPage(replaceBlockId: String?) {
+    fun createPage(replaceBlockId: String?, database: Boolean) {
         pageScope.launch {
             val parent = task.copy(title = title)
-            val page = runCatching { subPages.value.create(parent) }.getOrNull()
+            val page = runCatching { subPages.value.create(parent, database = database) }.getOrNull()
             if (page == null) {
                 android.widget.Toast.makeText(context, "페이지를 만들지 못했어요", android.widget.Toast.LENGTH_SHORT).show()
                 return@launch
@@ -296,6 +299,7 @@ fun TaskDetailSheet(
         }
     }
     fun openPageById(id: String) {
+        if (id == task.id || id in ancestorIds) return
         pageScope.launch {
             val page = runCatching { subPages.value.load(id) }.getOrNull()
             if (page == null) android.widget.Toast.makeText(context, "삭제된 페이지예요", android.widget.Toast.LENGTH_SHORT).show()
@@ -394,10 +398,16 @@ fun TaskDetailSheet(
                     isAbandoned = isAbandoned,
                     checkWholeSeries = checkWholeSeries,
                     abandonedAt = if (isAbandoned && !task.isAbandoned) com.google.firebase.Timestamp.now() else task.abandonedAt
-                )
+                ).also { it.editorOriginal = openedTask }
             )
         }
         onDismiss()
+    }
+    fun navigateToPage(id: String) {
+        if (id in ancestorIds && onReturnToAncestor != null) {
+            commitAndClose()
+            onReturnToAncestor(id)
+        } else openPageById(id)
     }
     // A sub-page above was swiped closed: slide this page away too.
     var swipeCloseTick by remember { mutableIntStateOf(0) }
@@ -739,6 +749,9 @@ fun TaskDetailSheet(
             }
 
             TaskNoteEditor(blocks = blocks, day = dayKey, focusId = focusBlockId,
+                pagePath = listOf(shownListName) + breadcrumb + title.ifBlank { "제목 없음" },
+                pageChoices = { subPages.value.choices(setOf(task.id)) },
+                workspace = remember(task.id) { NoteWorkspace(setOf(task.id)) { subPages.value.observePages() } },
                 showBlockActions = showBlockActions,
                 onAdd = ::addBlock,
                 onFocusBlock = { focusBlockId = it },
@@ -749,7 +762,7 @@ fun TaskDetailSheet(
                 },
                 formatRequest = formatRequest, formatTick = formatTick,
                 onCreatePage = ::createPage,
-                onOpenPage = ::openPageById)
+                onOpenPage = ::navigateToPage)
         }
             // ── 키보드 위 블록 바 + 블록 고르기 패널 (편집 중일 때만) ─────────
             // Like Notion, the panel takes exactly the keyboard's place: while the
@@ -855,7 +868,11 @@ fun TaskDetailSheet(
                             when (notePanel) {
                                 NotePanel.ADD -> BlockPickerPanel(turnInto = false,
                                     onPick = { kind ->
-                                        if (kind == NoteBlockKind.PAGE) { returningToIme = false; notePanel = NotePanel.NONE; createPage(activeBlockId) }
+                                        if (kind == NoteBlockKind.PAGE || kind == NoteBlockKind.DATABASE_PAGE) {
+                                            returningToIme = false
+                                            notePanel = NotePanel.NONE
+                                            createPage(activeBlockId, kind == NoteBlockKind.DATABASE_PAGE)
+                                        }
                                         else { applyBlockKind(kind); closePanel() }
                                     }, onAttach = ::pickAttachment)
                                 NotePanel.TURN -> BlockPickerPanel(turnInto = true,
@@ -923,6 +940,8 @@ fun TaskDetailSheet(
             lists = lists,
             // Shown as the page path under the date instead of "/ 부모".
             breadcrumb = breadcrumb + title,
+            ancestorIds = ancestorIds + task.id,
+            onReturnToAncestor = { id -> if (id != task.id) navigateToPage(id) },
             // From a full page the sub-page opens full too; back returns to this page.
             startAsPage = isFullPage
         )

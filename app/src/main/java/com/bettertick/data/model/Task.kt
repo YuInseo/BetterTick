@@ -62,7 +62,11 @@ data class Task(
     val dayNotes: Map<String, String> = emptyMap(),
     // 메모장: + 버튼으로 쌓는 메모들. 반복 할일은 메모마다 공통 / 그 날만.
     val memos: List<TaskMemo> = emptyList()
-)
+) {
+    /** Editor snapshot used only to merge a later PC/mobile write. Never persisted in Firestore. */
+    @get:com.google.firebase.firestore.Exclude
+    var editorOriginal: Task? = null
+}
 
 /** 할일 메모 하나. [day] 비어 있으면 공통(모든 반복), "yyyy-MM-dd"면 그 날만. */
 data class TaskMemo(
@@ -77,7 +81,14 @@ data class TaskMemo(
     val indent: Int = 0,
     val color: String = "",
     // 페이지 블록: id of the 하위 할일 this block opens.
-    val pageId: String = ""
+    val pageId: String = "",
+    val grid: NoteGrid? = null,
+    val view: NoteView? = null,
+    val views: List<NamedNoteView> = emptyList(),
+    val activeView: String = "",
+    val sourceId: String = "",
+    val sourcePageId: String = "",
+    val option: String = ""
 )
 
 /** Memos to show on [day]: the shared ones plus that day's (all when [day] is null). */

@@ -63,6 +63,9 @@ internal fun TaskNoteEditor(
     day: String?,
     focusId: String?,
     showBlockActions: Boolean,
+    pagePath: List<String> = emptyList(),
+    pageChoices: (suspend () -> List<Pair<String, String>>)? = null,
+    workspace: NoteWorkspace? = null,
     onAdd: (kind: String, day: String) -> Unit,
     onAttach: (String) -> Unit,
     onFocusBlock: (String) -> Unit,
@@ -72,7 +75,7 @@ internal fun TaskNoteEditor(
     formatRequest: Pair<String, InlineMark>? = null,
     formatTick: Int = 0,
     /** 페이지 블록: create a sub-page in place of block id (null = when none). Null hides pages. */
-    onCreatePage: ((replaceBlockId: String?) -> Unit)? = null,
+    onCreatePage: ((replaceBlockId: String?, database: Boolean) -> Unit)? = null,
     onOpenPage: (pageId: String) -> Unit = {}
 ) {
     var scopeOpen by remember { mutableStateOf(false) }
@@ -110,13 +113,14 @@ internal fun TaskNoteEditor(
                 NoteBlockRow(block, focusId == block.id, showBlockActions,
                     number = if (block.kind == NoteBlockKind.NUMBERED) noteListNumber(visible, index) else 0,
                     headings = if (block.kind == NoteBlockKind.TOC) headings else emptyList(),
+                    sources = onPage, pagePath = pagePath, pageChoices = pageChoices, workspace = workspace,
                     onJump = onFocusBlock,
                     formatRequest = formatRequest?.takeIf { it.first == block.id }?.second,
                     formatTick = formatTick,
-                    onCreatePage = onCreatePage?.let { create -> { create(block.id) } },
+                    onCreatePage = onCreatePage?.let { create -> { database -> create(block.id, database) } },
                     onOpenPage = onOpenPage,
                     onFocused = { f -> onActiveBlock(block.id, f) },
-                    onChange = { changed -> val at = blocks.indexOfFirst { it.id == block.id }; if (at >= 0) blocks[at] = changed },
+                    onChange = { changed -> val at = blocks.indexOfFirst { it.id == changed.id }; if (at >= 0) blocks[at] = changed },
                     onMove = { direction -> val moved = blocks.toList().moveNoteBlock(block.id, direction, day); blocks.clear(); blocks.addAll(moved) },
                     onIndent = { delta ->
                         shiftNoteIndent(blocks.toList(), block.id, delta)?.let { blocks.clear(); blocks.addAll(it) }
@@ -195,9 +199,10 @@ private fun blockTextStyle(kind: String): Triple<Int, Int, FontWeight> = when (N
 @Composable
 private fun NoteBlockRow(
     block: TaskMemo, focus: Boolean, showBlockActions: Boolean,
+    sources: List<TaskMemo>, pagePath: List<String>, pageChoices: (suspend () -> List<Pair<String, String>>)?, workspace: NoteWorkspace?,
     number: Int, headings: List<TaskMemo>, onJump: (String) -> Unit,
     formatRequest: InlineMark?, formatTick: Int,
-    onCreatePage: (() -> Unit)?, onOpenPage: (String) -> Unit,
+    onCreatePage: ((Boolean) -> Unit)?, onOpenPage: (String) -> Unit,
     onFocused: (Boolean) -> Unit, onChange: (TaskMemo) -> Unit,
     onMove: (Int) -> Unit, onIndent: (Int) -> Unit, canMoveUp: Boolean, canMoveDown: Boolean,
     onDuplicate: () -> Unit, onRemove: () -> Unit, selectedDay: String?,
@@ -228,7 +233,7 @@ private fun NoteBlockRow(
     }
     val slashQuery = block.text.takeIf { !isCode && it.startsWith("/") && '\n' !in it && it.length <= 40 }
     val slashItems = noteSlashItems(slashQuery?.drop(1).orEmpty())
-        .filter { it.kind != NoteBlockKind.PAGE || onCreatePage != null }
+        .filter { (it.kind !in setOf(NoteBlockKind.PAGE, NoteBlockKind.DATABASE_PAGE) || onCreatePage != null) && (it.kind != NoteBlockKind.PAGE_LINK || pageChoices != null) }
     LaunchedEffect(focus) { if (focus && !static) focusRequester.requestFocus() }
     // After Backspace merged into / deleted toward this block: caret at the join.
     LaunchedEffect(cursorTick) {
@@ -283,7 +288,7 @@ private fun NoteBlockRow(
                 Text(when (block.indent % 3) { 0 -> "•"; 1 -> "◦"; else -> "▪" }, color = textColor, fontSize = 17.sp)
             }
             block.kind == NoteBlockKind.NUMBERED -> Box(Modifier.widthIn(min = 24.dp).height(26.dp).padding(end = 4.dp), contentAlignment = Alignment.CenterEnd) {
-                Text("$number.", color = textColor, fontSize = 15.sp)
+                Text(listNumberLabel(number, block.indent) + ".", color = textColor, fontSize = 15.sp)
             }
             isToggle -> Box(Modifier.size(width = 26.dp, height = markerHeight).clickable { onChange(block.copy(checked = !block.checked)) },
                 contentAlignment = Alignment.Center) {
@@ -304,6 +309,9 @@ private fun NoteBlockRow(
             else -> Modifier
         })) {
             when {
+                NoteBlockKind.isGrid(block.kind) -> NoteDataBlock(block, sources, onChange, workspace, onOpenPage)
+                NoteBlockKind.isRich(block.kind) -> RichDocumentBlock(block, sources, pagePath, pageChoices, workspace,
+                    onOpenPage, onChange, canInsert) { kind, value -> onInsertAfter(kind, value, block.indent) }
                 media -> NoteMediaBlock(block)
                 block.kind == NoteBlockKind.DIVIDER -> HorizontalDivider(
                     modifier = Modifier.padding(vertical = 15.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
@@ -421,22 +429,26 @@ private fun NoteBlockRow(
                         if (slashItems.isEmpty()) DropdownMenuItem(text = { Text("일치하는 블록이 없어요") }, enabled = false, onClick = {})
                         slashItems.forEach { item ->
                             DropdownMenuItem(text = { Text(item.label) }, onClick = {
-                                if (item.kind == NoteBlockKind.PAGE) {
+                                if (item.kind == NoteBlockKind.PAGE || item.kind == NoteBlockKind.DATABASE_PAGE) {
                                     dismissedSlash = block.text
                                     onChange(block.copy(text = ""))
-                                    onCreatePage?.invoke()
+                                    onCreatePage?.invoke(item.kind == NoteBlockKind.DATABASE_PAGE)
                                     return@DropdownMenuItem
                                 }
                                 onChange(block.copy(kind = item.kind, text = "", checked = NoteBlockKind.isToggle(item.kind)))
                                 dismissedSlash = block.text
-                                if (NoteBlockKind.isStatic(item.kind) && canInsert) onInsertAfter(NoteBlockKind.TEXT, "", block.indent)
-                                else focusRequester.requestFocus()
+                                if (NoteBlockKind.isStatic(item.kind)) {
+                                    if (canInsert) onInsertAfter(NoteBlockKind.TEXT, "", block.indent)
+                                } else focusRequester.requestFocus()
                             })
                         }
                     }
                     }
                     // Link card under an embed block.
-                    if (block.kind == NoteBlockKind.EMBED && isWebUrl(block.text)) NoteLinkCard(block.text.trim())
+                    if (block.kind == NoteBlockKind.EMBED && isWebUrl(block.text)) {
+                        NoteLinkCard(block.text.trim())
+                        NoteEmbedPreview(block.text.trim())
+                    }
                     // Links typed with [text](url): open them from here while editing.
                     if (focused) {
                         val links = remember(block.text) { if (isCode) emptyList() else inlineLinks(block.text) }
@@ -465,7 +477,7 @@ private fun NoteBlockRow(
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false; turnMenu = false }) {
                 if (turnMenu) {
-                    NoteSlashCatalog.filter { !NoteBlockKind.isStatic(it.kind) || it.kind == NoteBlockKind.DIVIDER }.forEach { item ->
+                    NoteSlashCatalog.filter { (!NoteBlockKind.isStatic(it.kind) && it.kind != NoteBlockKind.DATABASE_PAGE) || it.kind == NoteBlockKind.DIVIDER }.forEach { item ->
                         DropdownMenuItem(text = { Text(item.label) }, onClick = {
                             onChange(block.copy(kind = item.kind, checked = if (NoteBlockKind.isToggle(item.kind)) true else false))
                             menu = false; turnMenu = false
@@ -474,7 +486,7 @@ private fun NoteBlockRow(
                 } else {
                     DropdownMenuItem(text = { Text("아래에 글 추가") }, enabled = canInsert,
                         onClick = { onInsertAfter(NoteBlockKind.TEXT, "", block.indent); menu = false })
-                    if (!media) DropdownMenuItem(text = { Text("블록 종류 바꾸기 ›") }, onClick = { turnMenu = true })
+                    if (!media && !NoteBlockKind.isRich(block.kind)) DropdownMenuItem(text = { Text("블록 종류 바꾸기 ›") }, onClick = { turnMenu = true })
                     DropdownMenuItem(text = { Text("들여쓰기") }, onClick = { onIndent(1); menu = false })
                     DropdownMenuItem(text = { Text("내어쓰기") }, enabled = block.indent > 0, onClick = { onIndent(-1); menu = false })
                     DropdownMenuItem(text = { Text("위로 이동") }, enabled = canMoveUp, onClick = { onMove(-1); menu = false })
@@ -502,7 +514,7 @@ private fun openNoteUrl(context: android.content.Context, url: String) {
 
 /** Bookmark-style card for an embed block (service name + address), opens the link. */
 @Composable
-private fun NoteLinkCard(url: String) {
+internal fun NoteLinkCard(url: String) {
     val context = LocalContext.current
     val service = noteEmbedService(url) ?: url
     val icon = when (service) {

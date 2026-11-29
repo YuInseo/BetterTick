@@ -6,6 +6,7 @@ import android.speech.RecognizerIntent
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -209,23 +210,26 @@ fun TaskInputSheet(
                 .focusRequester(focusRequester)
         )
 
-        TaskNoteEditor(
-            blocks = noteBlocks,
-            day = null,
-            focusId = noteFocus,
-            showBlockActions = showBlockActions,
-            onAdd = { kind, _ ->
-                if (noteBlocks.size < 1000) {
-                    val block = com.bettertick.data.model.TaskMemo(kind = kind,
-                        checked = com.bettertick.data.model.NoteBlockKind.isToggle(kind))
-                    noteBlocks.add(block)
-                    noteFocus = block.id
-                }
-            },
-            // Pictures and files are added from the task page after saving.
-            onAttach = {},
-            onFocusBlock = { noteFocus = it }
-        )
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            TaskNoteEditor(
+                blocks = noteBlocks,
+                day = null,
+                focusId = noteFocus,
+                pagePath = listOf(text.ifBlank { "새 할 일" }),
+                showBlockActions = showBlockActions,
+                onAdd = { kind, _ ->
+                    if (noteBlocks.size < 1000) {
+                        val block = com.bettertick.data.model.TaskMemo(kind = kind,
+                            checked = com.bettertick.data.model.NoteBlockKind.isToggle(kind))
+                        noteBlocks.add(block)
+                        noteFocus = block.id
+                    }
+                },
+                // Pictures and files are added from the task page after saving.
+                onAttach = {},
+                onFocusBlock = { noteFocus = it }
+            )
+        }
 
         // Recognized tokens + picked tags/list, TickTick-style pills.
         val pills = buildList {

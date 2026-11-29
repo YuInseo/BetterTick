@@ -3,7 +3,12 @@ package com.bettertick.ui.screens.tasks.components
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.view.ViewGroup
+import androidx.core.view.descendants
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.getOrNull
@@ -97,22 +102,105 @@ class EditorImeRegressionTest {
         awaitActionCount(0)
     }
 
+    @Test fun offlineNoteDraftSurvivesRestartAndRebasesAgainstPcChanges() {
+        val prefs = compose.activity.getSharedPreferences("note-test-" + java.util.UUID.randomUUID(), 0)
+        val path = "users/owner/tasks/fish"
+        val base = listOf(TaskMemo(id = "one", kind = "text", text = "A"), TaskMemo(id = "two", kind = "text", text = "B"))
+        val local = listOf(base[0].copy(text = "휴대폰 수정"), base[1])
+        try {
+            val first = com.bettertick.data.repository.NoteDraftStore(prefs)
+            first.save(path, base, local)
+            val oldRevision = first.drafts.value.getValue(path).revision
+            val reopened = com.bettertick.data.repository.NoteDraftStore(prefs)
+            val remote = Task(memos = listOf(base[0], base[1].copy(text = "PC 수정")))
+            val merged = reopened.drafts.value.getValue(path).applyTo(remote)
+            assertEquals(listOf("휴대폰 수정","PC 수정"), merged.memos.map { it.text })
+            reopened.save(path, merged.memos, merged.memos + TaskMemo(id = "third", kind = "text", text = "추가"))
+            reopened.acknowledge(path, oldRevision)
+            assertEquals(3, reopened.drafts.value.getValue(path).applyTo(remote).memos.size)
+            assertNull(reopened.drafts.value["users/other/tasks/fish"])
+            reopened.acknowledge(path, reopened.drafts.value.getValue(path).revision)
+            assertTrue(com.bettertick.data.repository.NoteDraftStore(prefs).drafts.value.isEmpty())
+        } finally { prefs.edit().clear().commit() }
+    }
+
+    @Test fun slashTablePreservesMultilineCellsAndColumnNames() {
+        val notes = androidx.compose.runtime.mutableStateListOf(TaskMemo(id = "table", kind = "text"))
+        compose.setContent {
+            BetterTickTheme {
+                androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TaskNoteEditor(notes, null, null, false, onAdd = { _, _ -> }, onAttach = {}, onFocusBlock = {})
+                }
+            }
+        }
+        compose.onNodeWithTag("note-block-table").performTextInput("/simple table")
+        compose.onNodeWithText("표").performClick()
+        compose.onNodeWithTag("cell-table-first-a").performTextInput("0차\n(0렙)")
+        compose.onNodeWithText("열 1").performClick()
+        compose.onNode(hasSetTextAction() and hasText("이름")).performTextReplacement("전직")
+        compose.onNodeWithText("저장").performClick()
+        compose.waitUntil(5_000) { notes.first().grid?.columns?.firstOrNull()?.name == "전직" }
+        compose.onNodeWithText("+ 행").performClick()
+        compose.runOnIdle {
+            val table = notes.first().grid!!
+            assertEquals("전직", table.columns.first().name)
+            assertEquals("0차\n(0렙)", table.rows.first().values["a"])
+            assertEquals(3, table.rows.size)
+        }
+    }
+
+    @Test fun databaseRowFeedsTheLinkedChartAndSurvivesReopening() {
+        val db = TaskMemo(id = "fish", kind = "database", text = "강 물고기")
+        val chart = TaskMemo(id = "chart", kind = "chart", sourceId = "fish",
+            view = com.bettertick.data.model.NoteView(group = "status"))
+        val notes = androidx.compose.runtime.mutableStateListOf(db, chart)
+        val session = mutableStateOf(0)
+        compose.setContent {
+            BetterTickTheme {
+                androidx.compose.runtime.key(session.value) {
+                    androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+                        TaskNoteEditor(notes, null, null, false, onAdd = { _, _ -> }, onAttach = {}, onFocusBlock = {})
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithContentDescription("레코드 추가")[0].performClick()
+        compose.onNode(hasSetTextAction() and hasText("이름")).performTextInput("배스")
+        compose.onNode(hasSetTextAction() and hasText("상태")).performTextInput("강")
+        compose.onNodeWithText("저장").performClick()
+        compose.runOnIdle {
+            assertEquals("배스", notes.first().grid!!.rows.single().values["name"])
+            session.value++
+        }
+        compose.onNodeWithText("배스").assertExists()
+        compose.onNodeWithText("1").assertExists()
+    }
+
     private fun checkKeyboard(page: Boolean) {
         showEditor(page)
         val density = compose.activity.resources.displayMetrics.density
         val first = compose.onNodeWithTag("note-block-first").fetchSemanticsNode().boundsInRoot
         val second = compose.onNodeWithTag("note-block-second").fetchSemanticsNode().boundsInRoot
         assertTrue("single-line block gap must stay compact: ${second.top - first.top}", second.top - first.top <= 32f * density)
+        // Accessibility can briefly report the activity behind the dialog as focused.
+        // Only measure the window that actually contains this editor on both sides of the transition.
+        compose.waitUntil(10_000) { appBounds().height() > 0 }
         val beforeTop = compose.onNodeWithTag("task-detail-header").fetchSemanticsNode().boundsInRoot.top + appBounds().top
         // A tap that lands before the editor dialog's window has input focus can
         // focus the field without the keyboard ever being shown (seen as flaky
         // timeouts here). Tap again until the keyboard is up, within 20 s.
         val keyboardDeadline = System.currentTimeMillis() + 20_000
         while (imeBounds() == null && System.currentTimeMillis() < keyboardDeadline) {
-            compose.onNodeWithTag("note-block-third").performClick()
+            val center = compose.onNodeWithTag("note-block-third").fetchSemanticsNode().boundsInRoot.center
+            val window = appBounds()
+            // Send the tap through Android's window manager, as a user would.
+            val tap = "input tap ${(center.x + window.left).toInt()} ${(center.y + window.top).toInt()}"
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(tap)).use { it.readBytes() }
             runCatching { compose.waitUntil(4_000) { imeBounds() != null } }
         }
-        if (imeBounds() == null) fail("keyboard never opened after tapping the block; " + imeDiagnostics())
+        if (imeBounds() == null) fail("keyboard never opened after tapping the block; " +
+            compose.onNodeWithTag("note-block-third").fetchSemanticsNode().config +
+            " windows=" + instrumentation.uiAutomation.windows.joinToString { "${it.type}:${it.title}:${it.isFocused}" } + "; " + imeDiagnostics())
         compose.waitForIdle()
         // The bar right above the keyboard is the Notion-style block bar now
         // (the old bottom toolbar is gone).
@@ -130,10 +218,7 @@ class EditorImeRegressionTest {
         capture("${if (page) "page" else "drawer"}_keyboard")
         assertTrue("block bar must sit right above the keyboard: $geometry", settled)
         val ime = requireNotNull(imeBounds())
-        val appWindow = instrumentation.uiAutomation.windows.firstOrNull {
-            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
-        }
-        val windowBounds = Rect().also { appWindow?.getBoundsInScreen(it) }
+        val windowBounds = appBounds()
         assertTrue("dialog must not pan above the display: $windowBounds", windowBounds.top >= 0)
         val header = compose.onNodeWithTag("task-detail-header").fetchSemanticsNode().boundsInRoot
         val surface = runCatching { compose.onNodeWithTag("task-detail-surface").fetchSemanticsNode().boundsInRoot }.getOrNull()
@@ -208,16 +293,37 @@ class EditorImeRegressionTest {
 
     @After fun screenshotOnExit() { capture("${testName.methodName}_end") }
 
-    private fun appBounds(): Rect = Rect().also { bounds ->
-        instrumentation.uiAutomation.windows.firstOrNull {
-            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
-        }?.getBoundsInScreen(bounds)
+    private fun appBounds(): Rect {
+        val bounds = Rect()
+        instrumentation.runOnMainSync {
+            // Compose boundsInRoot starts at AndroidComposeView. A WM accessibility
+            // window may still refer to the hosting activity, IME, or cursor handle.
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val activityRoot = compose.activity.window.decorView
+                val view = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .asReversed()
+                    .filterIsInstance<ViewGroup>()
+                    .filter { it !== activityRoot && it.isShown && it.javaClass.simpleName == "DecorView" }
+                    .flatMap { it.descendants.toList() }
+                    .firstOrNull { it.javaClass.name == "androidx.compose.ui.platform.AndroidComposeView" }
+                if (view != null) {
+                    val xy = IntArray(2)
+                    view.getLocationOnScreen(xy)
+                    bounds.set(xy[0], xy[1], xy[0] + view.width, xy[1] + view.height)
+                }
+            } else {
+                instrumentation.uiAutomation.windows.firstOrNull {
+                    it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
+                }?.getBoundsInScreen(bounds)
+            }
+        }
+        return bounds
     }
 
     private fun capture(name: String) {
         runCatching {
             // Use a shell screenshot so failures are retained even if bitmap capture is unavailable.
-            val command = "mkdir -p /data/local/tmp/editor-ui && screencap -p /data/local/tmp/editor-ui/$name.png"
+            val command = "screencap -p /data/local/tmp/editor-ui/$name.png"
             android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
         }.onFailure { println("UI_CAPTURE_ERROR: $it") }
     }
