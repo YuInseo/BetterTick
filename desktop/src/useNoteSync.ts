@@ -12,10 +12,10 @@ import {
   serverTimestamp,
   type Firestore,
 } from "firebase/firestore";
-import { applyNoteEdit, type NoteEdit } from "./noteData";
+import { applyNoteEdit, NoteEditConflict, type NoteEdit } from "./noteData";
 import type { Task } from "./domain";
 
-type Pending = { id: string; task: string; edit: NoteEdit };
+type Pending = { id: string; task: string; edit: NoteEdit; conflict?: string };
 function read(key: string): Pending[] {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -45,7 +45,9 @@ export function useNoteSync(
 ) {
   const key = "bettertick.desktop.note-edits.v1." + uid;
   const [revision, refresh] = useState(0);
-  const pending = useMemo(() => (db ? read(key) : []), [db, key, revision]);
+  const queue = useMemo(() => (db ? read(key) : []), [db, key, revision]);
+  const pending = useMemo(() => queue.filter((op) => !op.conflict), [queue]);
+  const conflicts = queue.filter((op) => op.conflict);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     if (!db) return;
@@ -62,7 +64,10 @@ export function useNoteSync(
     if (!db || !first || !navigator.onLine) return;
     let alive = true;
     const op = read(key).find((o) => o.id === first);
-    if (!op) return;
+    if (!op) {
+      refresh((v) => v + 1);
+      return;
+    }
     const ref = doc(db, "users", uid, "tasks", op.task);
     const flightId = key + "." + op.id;
     let flight = inFlight.get(flightId);
@@ -70,7 +75,7 @@ export function useNoteSync(
       flight = runTransaction(db, async (tx) => {
         const snap = await tx.get(ref);
         if (!snap.exists())
-          throw new Error("삭제된 할 일에는 저장할 수 없어요.");
+          throw new NoteEditConflict("삭제된 할 일에는 저장할 수 없어요.");
         const next = applyNoteEdit(snap.data() as Task, op.edit);
         tx.update(ref, { ...next, updatedAt: serverTimestamp() });
         return next;
@@ -81,6 +86,19 @@ export function useNoteSync(
             JSON.stringify(read(key).filter((o) => o.id !== op.id)),
           );
           return next;
+        })
+        .catch((err) => {
+          if (err instanceof NoteEditConflict) {
+            localStorage.setItem(
+              key,
+              JSON.stringify(
+                read(key).map((item) =>
+                  item.id === op.id ? { ...item, conflict: err.message } : item,
+                ),
+              ),
+            );
+          }
+          throw err;
         })
         .finally(() => inFlight.delete(flightId));
       inFlight.set(flightId, flight);
@@ -96,7 +114,9 @@ export function useNoteSync(
         }
       })
       .catch((err) => {
-        if (alive) report("노트 동기화 대기 · " + String(err));
+        if (!alive) return;
+        if (err instanceof NoteEditConflict) refresh((v) => v + 1);
+        else report("노트 동기화 대기 · " + String(err));
       });
     return () => {
       alive = false;
@@ -143,5 +163,12 @@ export function useNoteSync(
       }),
     [items, pending],
   );
-  return { tasks, apply, pending: pending.length };
+  const dismissConflict = (id: string) => {
+    localStorage.setItem(
+      key,
+      JSON.stringify(read(key).filter((op) => op.id !== id || !op.conflict)),
+    );
+    refresh((v) => v + 1);
+  };
+  return { tasks, apply, pending: pending.length, conflicts, dismissConflict };
 }

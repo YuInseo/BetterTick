@@ -12,6 +12,89 @@ import {
   terminate,
 } from "firebase/firestore";
 import { buildSync } from "esbuild";
+import { mkdtemp, rm } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { useState } from "react";
+import { JSDOM } from "jsdom";
+
+async function verifyOfflineQueue(db, mobile) {
+  const page = new JSDOM("<html><body></body></html>", {
+    url: "http://localhost",
+  });
+  const dir = await mkdtemp(
+    fileURLToPath(new URL("../.note-sync-test-", import.meta.url)),
+  );
+  let hook;
+  try {
+    for (const name of ["window", "document", "localStorage", "navigator"]) {
+      Object.defineProperty(globalThis, name, {
+        configurable: true,
+        value: name === "window" ? page.window : page.window[name],
+      });
+    }
+    let online = false;
+    Object.defineProperty(navigator, "onLine", { get: () => online });
+    globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    const { renderHook, act, waitFor } = await import("@testing-library/react");
+    const path = join(dir, "hook.mjs");
+    buildSync({
+      entryPoints: [
+        fileURLToPath(new URL("../src/useNoteSync.ts", import.meta.url)),
+      ],
+      format: "esm",
+      platform: "node",
+      bundle: true,
+      packages: "external",
+      outfile: path,
+    });
+    const { useNoteSync } = await import(pathToFileURL(path).href);
+    const task = (await getDoc(mobile)).data();
+    const errors = [];
+    const report = (e) => errors.push(e);
+    const mount = () =>
+      renderHook(() => {
+        const [items, setItems] = useState([task]);
+        return useNoteSync(db, "owner", items, setItems, report);
+      });
+    hook = mount();
+    act(() => {
+      hook.result.current.apply("fish", {
+        action: "cell",
+        id: "db",
+        row: "removed",
+        column: "name",
+        value: "보관할 값",
+      });
+      hook.result.current.apply("fish", {
+        action: "cell",
+        id: "db",
+        row: "bass",
+        column: "place",
+        value: "한강",
+      });
+    });
+    assert.equal(hook.result.current.pending, 2);
+    hook.unmount();
+    hook = mount();
+    assert.equal(hook.result.current.pending, 2);
+    online = true;
+    act(() => window.dispatchEvent(new page.window.Event("online")));
+    await waitFor(() => assert.equal(hook.result.current.pending, 0), {
+      timeout: 15000,
+    });
+    assert.equal(hook.result.current.conflicts[0].edit.value, "보관할 값");
+    assert.equal(
+      (await getDoc(mobile)).data().memos[0].grid.rows[0].values.place,
+      "한강",
+    );
+    assert.deepEqual(errors, []);
+  } finally {
+    hook?.unmount();
+    page.window.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
 const address = process.env.FIRESTORE_EMULATOR_HOST;
 if (!address)
   throw new Error(
@@ -89,12 +172,13 @@ try {
     ),
   });
   assert.equal((await getDoc(pc)).data().memos[1].view.chart, "donut");
+  await verifyOfflineQueue(db, mobile);
   await assert.rejects(
     getDoc(doc(client("other", "other"), path)),
     (e) => e.code === "permission-denied",
   );
   console.log(
-    "Android-schema → PC → Android note round trip and owner isolation passed.",
+    "Android-schema → PC → Android note round trip, offline replay after restart, conflict recovery and owner isolation passed.",
   );
 } finally {
   await Promise.all(

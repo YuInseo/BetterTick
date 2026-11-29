@@ -1816,6 +1816,14 @@ function App() {
             </button>
           </div>
           {!previewNotes && <AddNoteBlock add={block=>noteSync.apply(active.id,{action:"block",block})}/>}
+          {noteSync.conflicts.length > 0 && <details>
+            <summary>동기화하지 못한 편집 {noteSync.conflicts.length}개</summary>
+            {noteSync.conflicts.map(op => <div key={op.id}>
+              <small>{op.conflict}</small>
+              <pre>{'value' in op.edit ? op.edit.value : 'text' in op.edit ? op.edit.text : JSON.stringify(op.edit, null, 2)}</pre>
+              <button onClick={() => noteSync.dismissConflict(op.id)}>기록 지우기</button>
+            </div>)}
+          </details>}
           {noteSync.pending > 0 && <small role="status">노트 동기화 대기 · {noteSync.pending}</small>}
           {active.memos?.some(b=>b.kind) ? (
             <NoteBlocks key={active.id} task={active} tasks={tasks} preview={previewNotes} apply={noteSync.apply} open={setSelected}/>

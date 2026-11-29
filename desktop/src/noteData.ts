@@ -148,6 +148,8 @@ export function commonNotes(blocks: Memo[]) {
 }
 
 /** Reapply a single edit to the latest task; never reconstruct an Android memo from only known fields. */
+export class NoteEditConflict extends Error {}
+
 export function applyNoteEdit(
   task: Pick<Task, "memos" | "notes">,
   op: NoteEdit,
@@ -162,12 +164,12 @@ export function applyNoteEdit(
   if (op.action === "block") {
     if (!blocks.some((b) => b.id === op.block.id)) {
       if (blocks.length >= 1000)
-        throw new Error("블록은 1,000개까지 저장할 수 있어요.");
+        throw new NoteEditConflict("블록은 1,000개까지 저장할 수 있어요.");
       blocks = [...blocks, op.block];
     }
   } else {
     if (!blocks.some((b) => b.id === op.id))
-      throw new Error("원본 블록을 찾을 수 없어요.");
+      throw new NoteEditConflict("원본 블록을 찾을 수 없어요.");
     blocks = blocks.map((b) => {
       if (b.id !== op.id) return b;
       switch (op.action) {
@@ -214,7 +216,7 @@ export function applyNoteEdit(
         !g.rows.some((r) => r.id === op.row) ||
         (op.action === "cell" && !g.columns.some((c) => c.id === op.column))
       )
-        throw new Error("원본 행이나 열이 삭제되었어요.");
+        throw new NoteEditConflict("원본 행이나 열이 삭제되었어요.");
       return {
         ...b,
         grid: {

@@ -65,6 +65,10 @@ export function taskToWire(
 ): Fields {
   const normalized = {
     ...item,
+    sortOrder:
+      typeof item.sortOrder === "number"
+        ? Math.round(item.sortOrder)
+        : item.sortOrder,
     durationMinutes: item.duration ?? item.durationMinutes,
     reminders: item.reminderMinutes ?? item.reminders,
   } as Fields;

@@ -8,7 +8,9 @@ Node.js 22 이상에서 `npm ci && npm run dev`를 실행합니다. Firebase 설
 
 Windows 설치 파일: `npm run tauri build`. Rust stable, Microsoft C++ Build Tools 및 WebView2가 필요합니다. GitHub Actions의 **Desktop Windows Build**가 Linux 회귀 검사 후 Windows에서도 검사하고 EXE / MSI를 아티팩트로 제공합니다. 빌드된 Windows 실행 파일을 실제로 실행하여 창 표시, 닫기 시 트레이 유지, 전역 단축키 복원을 검사합니다.
 
-선택적 Firebase 동기화를 사용하려면 `.env.example`의 웹 앱 설정을 입력합니다. 사용자별 `users/{uid}` 경로를 보호하는 Firestore 규칙이 필요합니다. 설정된 환경에서도 로그인 화면에서 로컬 사용을 선택할 수 있습니다. Firebase 모드에는 IndexedDB 기반 영구 캐시와 오프라인 쓰기 큐를 사용합니다.
+사이드바 프로필에서 **모바일 계정 연결**을 누르고 Android에서 사용하는 계정으로 로그인합니다. 배포 빌드에는 프로젝트의 Firebase 웹 앱 설정을 넣을 수 있습니다. 설정이 없는 설치본은 첫 연결 때 로그인 화면에서 `bettertick` 프로젝트의 Firebase 웹 앱 구성 JSON을 한 번 입력합니다.
+
+노트는 두 기기가 같은 Firestore 문서를 엽니다. PC에서 표의 여러 줄 셀, 데이터베이스 레코드와 본문을 편집하면 연결 차트에도 반영됩니다. Android에서 지정한 보기와 필터는 보존됩니다. PC는 표와 차트로 표시하며, 다른 페이지를 참조하는 데이터는 **원본에서 편집**으로 엽니다. PC에서 연결이 끊기면 편집을 보관했다가 다시 연결될 때 반영합니다. 그 사이 원본이 삭제되면 미반영 편집 내용을 복사할 수 있습니다. 로컬 첨부 파일은 첨부한 기기에서 열 수 있습니다.
 
 ## 기능
 
