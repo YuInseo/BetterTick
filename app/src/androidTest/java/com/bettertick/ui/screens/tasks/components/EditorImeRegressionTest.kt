@@ -115,6 +115,7 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("열 1").performClick()
         compose.onNode(hasSetTextAction() and hasText("이름")).performTextReplacement("전직")
         compose.onNodeWithText("저장").performClick()
+        compose.waitUntil(5_000) { notes.first().grid?.columns?.firstOrNull()?.name == "전직" }
         compose.onNodeWithText("+ 행").performClick()
         compose.runOnIdle {
             val table = notes.first().grid!!

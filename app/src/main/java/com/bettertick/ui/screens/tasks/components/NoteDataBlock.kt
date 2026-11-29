@@ -93,7 +93,8 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
             return@Column
         }
         if (source == null) return@Column
-        val grid = source.noteGrid()
+        val currentSource by rememberUpdatedState(source)
+        val grid by rememberUpdatedState(source.noteGrid())
         val defaultView = if (standalone && source == block) NoteView(metric = "value") else NoteView()
         val views = block.views.ifEmpty { listOf(NamedNoteView("default", "기본 보기", block.view ?: defaultView)) }
         val active = views.find { it.id == block.activeView } ?: views.first()
@@ -108,7 +109,7 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
         var searching by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         fun saveGrid(value: NoteGrid) {
-            if (!external) update(source.copy(grid = value))
+            if (!external) update(currentSource.copy(grid = value))
         }
         fun openRecord(row: NoteRecord) { editRow = row }
         fun saveView(value: NoteView) {
@@ -128,7 +129,7 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                 NoteAction(Icons.Outlined.Tune, "보기 설정") { settings = !settings }
                 if (linked) NoteAction(Icons.Outlined.Link, "원본 변경") { selectSource = true }
                 if (external) NoteAction(Icons.Outlined.OpenInNew, "원본 페이지 열기") { openPage(block.sourcePageId) }
-                else NoteAction(Icons.Outlined.Add, "레코드 추가", ::newRow)
+                else NoteAction(Icons.Outlined.Add, "레코드 추가", { newRow() })
             }
             if (!standalone) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 NoteChoice(active.name, views.map { it.id to it.name } + ("add" to "+ 새 보기")) { id ->
@@ -143,7 +144,7 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                 TextButton({ viewDialog = "rename" }) { Text("보기 이름 변경") }
                 if (views.size > 1) TextButton({ viewDialog = "delete" }) { Text("보기 삭제") }
             }
-            if (settings) DataViewSettings(grid, view, ::saveView, if (external) null else ({ schema = NoteProperty(newNoteKey()) }))
+            if (settings) DataViewSettings(grid, view, { saveView(it) }, if (external) null else ({ schema = NoteProperty(newNoteKey()) }))
         }
         val rows = remember(grid, view, query) { grid.records(view, query) }
         // The document scrolls vertically as one page. Bound the number of composed
@@ -200,13 +201,13 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                         TextButton({ requestedPage = page + 1 }, enabled = page < lastPage) { Text("›") }
                     }
                     if (!external) {
-                        TextButton(onClick = ::newRow) { Text("+ 행") }
+                        TextButton(onClick = { newRow() }) { Text("+ 행") }
                         TextButton({ schema = NoteProperty(newNoteKey()) }) { Text("+ 열") }
                     }
                     if (columnsOnly) NoteChoice("열 설정", grid.columns.map { it.id to it.name }) { id -> schema = grid.columns.find { it.id == id } }
                 }
             }
-            layout == "chart" -> NoteChart(grid, view, rows, ::saveView) { editRow = it }
+            layout == "chart" -> NoteChart(grid, view, rows, { saveView(it) }) { editRow = it }
             layout == "form" && external -> TextButton({ openPage(block.sourcePageId) }) { Text("원본에서 응답 작성") }
             layout == "form" -> {
                 var response by remember(source.id) { mutableStateOf(NoteRecord(newNoteKey())) }
@@ -239,7 +240,7 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                 viewDialog = ""
             }) { Text("보기 삭제") } }, dismissButton = { TextButton({ viewDialog = "" }) { Text("취소") } })
         if (editTitle) NotePrompt("블록 제목", block.text, { editTitle = false }) { update(block.copy(text = it)) }
-        schema?.let { prop -> PropertyDialog(prop, grid, simple, { schema = null }, ::saveGrid) }
+        schema?.let { prop -> PropertyDialog(prop, grid, simple, { schema = null }, { saveGrid(it) }) }
         editRow?.let { record ->
             if (external) AlertDialog(onDismissRequest = { editRow = null }, title = { Text(record.value(grid.columns.first().id).ifBlank { "레코드" }) },
                 text = { Column(Modifier.verticalScroll(rememberScrollState())) {
