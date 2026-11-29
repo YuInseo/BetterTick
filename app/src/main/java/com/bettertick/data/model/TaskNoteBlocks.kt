@@ -23,8 +23,25 @@ object NoteBlockKind {
     const val TOC = "toc"
     const val PAGE = "page"
 
-    /** Blocks without editable text. */
-    fun isStatic(kind: String) = kind == DIVIDER || kind == TOC || kind == IMAGE || kind == FILE || kind == PAGE
+    const val TABLE = "table"
+    const val DATABASE = "database"
+    const val LINKED = "linked_database"
+    const val CHART = "chart"
+    const val COLUMNS = "columns"
+    const val BUTTON = "button"
+    const val BREADCRUMB = "breadcrumb"
+    const val SYNCED = "synced"
+    const val EQUATION = "equation"
+    const val PAGE_LINK = "page_link"
+    const val AUDIO = "audio"
+    const val VIDEO = "video"
+    const val PDF = "pdf"
+
+    fun isGrid(kind: String) = kind in setOf(TABLE, DATABASE, LINKED, CHART, COLUMNS)
+    fun isRich(kind: String) = isGrid(kind) || kind in setOf(BUTTON, BREADCRUMB, SYNCED, EQUATION, PAGE_LINK, AUDIO, VIDEO, PDF)
+
+    /** Blocks without a generic paragraph field. */
+    fun isStatic(kind: String) = kind == DIVIDER || kind == TOC || kind == IMAGE || kind == FILE || kind == PAGE || isRich(kind)
     fun isToggle(kind: String) = kind == TOGGLE || kind == TOGGLE_H1 || kind == TOGGLE_H2 || kind == TOGGLE_H3
     /** 1..3 for headings (toggle headings included), 0 otherwise. */
     fun headingLevel(kind: String) = when (kind) {
@@ -82,7 +99,7 @@ fun attachmentNoteBlock(entry: String, id: String = java.util.UUID.randomUUID().
 }
 
 fun List<TaskMemo>.savedNoteBlocks(): List<TaskMemo> = filter {
-    it.kind == NoteBlockKind.DIVIDER || it.kind == NoteBlockKind.TOC || it.pageId.isNotBlank() ||
+    NoteBlockKind.isRich(it.kind) || it.kind == NoteBlockKind.DIVIDER || it.kind == NoteBlockKind.TOC || it.pageId.isNotBlank() ||
         it.text.isNotBlank() || it.attachment.isNotBlank()
 }
 
@@ -100,7 +117,9 @@ fun List<TaskMemo>.commonNoteText(): String = filter { it.day.isBlank() }.mapNot
         NoteBlockKind.NUMBERED -> "${pad}1. ${it.text}"
         NoteBlockKind.QUOTE, NoteBlockKind.CALLOUT -> "> ${it.text}"
         NoteBlockKind.CODE -> "```\n${it.text}\n```"
-        NoteBlockKind.PAGE -> "$pad📄 ${it.text.ifBlank { "제목 없음" }}"
+        NoteBlockKind.TABLE, NoteBlockKind.DATABASE, NoteBlockKind.COLUMNS, NoteBlockKind.CHART ->
+            listOfNotNull(it.text.takeIf(String::isNotBlank), it.grid?.plainText()).joinToString("\n")
+        NoteBlockKind.PAGE, NoteBlockKind.PAGE_LINK -> "$pad📄 ${it.text.ifBlank { "제목 없음" }}"
         else -> pad + it.text
     }
 }.joinToString("\n").take(200000)

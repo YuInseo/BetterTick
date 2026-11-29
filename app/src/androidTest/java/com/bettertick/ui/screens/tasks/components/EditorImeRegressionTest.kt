@@ -4,6 +4,9 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.getOrNull
@@ -95,6 +98,33 @@ class EditorImeRegressionTest {
         compose.onNodeWithContentDescription("더 보기").performClick()
         compose.onNodeWithText("블록 관리 종료").performClick()
         awaitActionCount(0)
+    }
+
+    @Test fun databaseRowFeedsTheLinkedChartAndSurvivesReopening() {
+        val db = TaskMemo(id = "fish", kind = "database", text = "강 물고기")
+        val chart = TaskMemo(id = "chart", kind = "chart", sourceId = "fish",
+            view = com.bettertick.data.model.NoteView(group = "status"))
+        val notes = androidx.compose.runtime.mutableStateListOf(db, chart)
+        val session = mutableStateOf(0)
+        compose.setContent {
+            BetterTickTheme {
+                androidx.compose.runtime.key(session.value) {
+                    androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+                        TaskNoteEditor(notes, null, null, false, onAdd = { _, _ -> }, onAttach = {}, onFocusBlock = {})
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithContentDescription("레코드 추가")[0].performClick()
+        compose.onNode(hasSetTextAction() and hasText("이름")).performTextInput("배스")
+        compose.onNode(hasSetTextAction() and hasText("상태")).performTextInput("강")
+        compose.onNodeWithText("저장").performClick()
+        compose.runOnIdle {
+            assertEquals("배스", notes.first().grid!!.rows.single().values["name"])
+            session.value++
+        }
+        compose.onNodeWithText("배스").assertExists()
+        compose.onNodeWithText("1").assertExists()
     }
 
     private fun checkKeyboard(page: Boolean) {

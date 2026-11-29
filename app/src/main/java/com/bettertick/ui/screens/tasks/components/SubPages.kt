@@ -37,6 +37,9 @@ internal class SubPages(context: Context) {
         return child.copy(id = repo.addTask(child))
     }
 
+    suspend fun choices(exclude: String): List<Pair<String, String>> = repo.observeAllTasks().first()
+        .filterNot { it.id == exclude }.map { it.id to it.title.ifBlank { "제목 없음" } }
+
     /** The page as it is now (null when it was deleted). */
     suspend fun load(id: String): Task? = repo.observeAllTasks().first().firstOrNull { it.id == id }
 

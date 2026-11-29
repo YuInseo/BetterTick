@@ -77,7 +77,11 @@ data class TaskMemo(
     val indent: Int = 0,
     val color: String = "",
     // 페이지 블록: id of the 하위 할일 this block opens.
-    val pageId: String = ""
+    val pageId: String = "",
+    val grid: NoteGrid? = null,
+    val view: NoteView? = null,
+    val sourceId: String = "",
+    val option: String = ""
 )
 
 /** Memos to show on [day]: the shared ones plus that day's (all when [day] is null). */

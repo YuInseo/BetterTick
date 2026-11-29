@@ -197,6 +197,12 @@ internal fun BlockPickerPanel(turnInto: Boolean, onPick: (kind: String) -> Unit,
             PanelSection("블록 종류 바꾸기", BasicItems.filter { it.kind != NoteBlockKind.PAGE }, onPick, onAttach)
         } else {
             PanelSection("기본 블록", BasicItems, onPick, onAttach)
+            PanelSection("표와 데이터베이스", RichNoteItems.filter { NoteBlockKind.isGrid(it.kind) }.map {
+                PanelItem(it.label, it.kind, Icons.Outlined.TableChart)
+            }, onPick, onAttach)
+            PanelSection("문서 블록", RichNoteItems.filterNot { NoteBlockKind.isGrid(it.kind) }.map {
+                PanelItem(it.label, it.kind, Icons.Outlined.Widgets)
+            }, onPick, onAttach)
             PanelSection("미디어", MediaItems, onPick, onAttach)
             PanelSection("고급 블록", AdvancedItems, onPick, onAttach)
             PanelSection("임베드", EmbedItems, onPick, onAttach)

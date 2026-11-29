@@ -63,6 +63,8 @@ internal fun TaskNoteEditor(
     day: String?,
     focusId: String?,
     showBlockActions: Boolean,
+    pagePath: List<String> = emptyList(),
+    pageChoices: (suspend () -> List<Pair<String, String>>)? = null,
     onAdd: (kind: String, day: String) -> Unit,
     onAttach: (String) -> Unit,
     onFocusBlock: (String) -> Unit,
@@ -110,13 +112,14 @@ internal fun TaskNoteEditor(
                 NoteBlockRow(block, focusId == block.id, showBlockActions,
                     number = if (block.kind == NoteBlockKind.NUMBERED) noteListNumber(visible, index) else 0,
                     headings = if (block.kind == NoteBlockKind.TOC) headings else emptyList(),
+                    sources = onPage, pagePath = pagePath, pageChoices = pageChoices,
                     onJump = onFocusBlock,
                     formatRequest = formatRequest?.takeIf { it.first == block.id }?.second,
                     formatTick = formatTick,
                     onCreatePage = onCreatePage?.let { create -> { create(block.id) } },
                     onOpenPage = onOpenPage,
                     onFocused = { f -> onActiveBlock(block.id, f) },
-                    onChange = { changed -> val at = blocks.indexOfFirst { it.id == block.id }; if (at >= 0) blocks[at] = changed },
+                    onChange = { changed -> val at = blocks.indexOfFirst { it.id == changed.id }; if (at >= 0) blocks[at] = changed },
                     onMove = { direction -> val moved = blocks.toList().moveNoteBlock(block.id, direction, day); blocks.clear(); blocks.addAll(moved) },
                     onIndent = { delta ->
                         shiftNoteIndent(blocks.toList(), block.id, delta)?.let { blocks.clear(); blocks.addAll(it) }
@@ -195,6 +198,7 @@ private fun blockTextStyle(kind: String): Triple<Int, Int, FontWeight> = when (N
 @Composable
 private fun NoteBlockRow(
     block: TaskMemo, focus: Boolean, showBlockActions: Boolean,
+    sources: List<TaskMemo>, pagePath: List<String>, pageChoices: (suspend () -> List<Pair<String, String>>)? ,
     number: Int, headings: List<TaskMemo>, onJump: (String) -> Unit,
     formatRequest: InlineMark?, formatTick: Int,
     onCreatePage: (() -> Unit)?, onOpenPage: (String) -> Unit,
@@ -304,6 +308,9 @@ private fun NoteBlockRow(
             else -> Modifier
         })) {
             when {
+                NoteBlockKind.isGrid(block.kind) -> NoteDataBlock(block, sources, onChange)
+                NoteBlockKind.isRich(block.kind) -> RichDocumentBlock(block, sources, pagePath, pageChoices,
+                    onOpenPage, onChange, canInsert) { kind, value -> onInsertAfter(kind, value, block.indent) }
                 media -> NoteMediaBlock(block)
                 block.kind == NoteBlockKind.DIVIDER -> HorizontalDivider(
                     modifier = Modifier.padding(vertical = 15.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
@@ -474,7 +481,7 @@ private fun NoteBlockRow(
                 } else {
                     DropdownMenuItem(text = { Text("아래에 글 추가") }, enabled = canInsert,
                         onClick = { onInsertAfter(NoteBlockKind.TEXT, "", block.indent); menu = false })
-                    if (!media) DropdownMenuItem(text = { Text("블록 종류 바꾸기 ›") }, onClick = { turnMenu = true })
+                    if (!media && !NoteBlockKind.isRich(block.kind)) DropdownMenuItem(text = { Text("블록 종류 바꾸기 ›") }, onClick = { turnMenu = true })
                     DropdownMenuItem(text = { Text("들여쓰기") }, onClick = { onIndent(1); menu = false })
                     DropdownMenuItem(text = { Text("내어쓰기") }, enabled = block.indent > 0, onClick = { onIndent(-1); menu = false })
                     DropdownMenuItem(text = { Text("위로 이동") }, enabled = canMoveUp, onClick = { onMove(-1); menu = false })

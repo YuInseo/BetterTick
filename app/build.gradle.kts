@@ -16,7 +16,20 @@ private val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) load(keystorePropertiesFile.inputStream())
 }
 
+// Render equations locally. Only the renderer and its license enter the APK.
+val katexAssets by configurations.creating { isTransitive = false }
+val equationAssets = layout.buildDirectory.dir("generated/equationAssets")
+val prepareEquationAssets by tasks.registering(Sync::class) {
+    from(katexAssets.elements.map { files -> files.map { zipTree(it.asFile) } })
+    include("**/dist/katex.min.js", "**/LICENSE")
+    eachFile { path = "equations/" + name }
+    includeEmptyDirs = false
+    into(equationAssets)
+}
+tasks.named("preBuild").configure { dependsOn(prepareEquationAssets) }
+
 android {
+    sourceSets.getByName("main").assets.srcDir(equationAssets)
     namespace = "com.bettertick"
     compileSdk = 34
 
@@ -101,6 +114,7 @@ android {
 }
 
 dependencies {
+    katexAssets("org.webjars.npm:katex:0.16.22")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

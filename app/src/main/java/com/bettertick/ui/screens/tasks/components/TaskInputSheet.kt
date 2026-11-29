@@ -213,6 +213,7 @@ fun TaskInputSheet(
             blocks = noteBlocks,
             day = null,
             focusId = noteFocus,
+            pagePath = listOf(text.ifBlank { "새 할 일" }),
             showBlockActions = showBlockActions,
             onAdd = { kind, _ ->
                 if (noteBlocks.size < 1000) {

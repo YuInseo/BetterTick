@@ -1,0 +1,241 @@
+package com.bettertick.ui.screens.tasks.components
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.bettertick.data.model.*
+import com.bettertick.ui.theme.TextPrimary
+import com.bettertick.ui.theme.TextSecondary
+
+internal val propertyTypes = mapOf("text" to "텍스트", "number" to "숫자", "select" to "선택",
+    "date" to "날짜", "check" to "체크박스", "url" to "URL")
+private val layouts = mapOf("table" to "표", "list" to "목록", "board" to "보드", "gallery" to "갤러리",
+    "calendar" to "캘린더", "timeline" to "타임라인", "chart" to "차트", "form" to "양식")
+
+@Composable
+internal fun NoteChoice(label: String, choices: List<Pair<String, String>>, onSelect: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { open = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+            Text(label, fontSize = 13.sp, color = TextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(Icons.Outlined.ExpandMore, null, Modifier.size(16.dp), tint = TextSecondary)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            choices.forEach { (id, title) -> DropdownMenuItem(text = { Text(title) }, onClick = { open = false; onSelect(id) }) }
+        }
+    }
+}
+
+@Composable
+internal fun NoteAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(onClick, Modifier.size(36.dp)) { Icon(icon, label, Modifier.size(19.dp), tint = TextSecondary) }
+}
+
+@Composable
+internal fun NotePrompt(title: String, initial: String, onClose: () -> Unit, onSave: (String) -> Unit) {
+    var value by remember { mutableStateOf(initial) }
+    AlertDialog(onDismissRequest = onClose, title = { Text(title) },
+        text = { OutlinedTextField(value, { value = it }, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton({ onSave(value); onClose() }) { Text("저장") } },
+        dismissButton = { TextButton(onClose) { Text("취소") } })
+}
+
+@Composable
+internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (TaskMemo) -> Unit) {
+    val linked = block.kind == NoteBlockKind.LINKED || block.kind == NoteBlockKind.CHART
+    val standalone = block.kind == NoteBlockKind.CHART
+    val candidates = sources.filter { it.kind == NoteBlockKind.DATABASE }
+    val source = if (!linked || (standalone && block.sourceId.isEmpty())) block else candidates.find { it.id == block.sourceId }
+    val simple = block.kind == NoteBlockKind.TABLE || block.kind == NoteBlockKind.COLUMNS
+    val columnsOnly = block.kind == NoteBlockKind.COLUMNS
+    var selectSource by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        if (linked && (source == null || selectSource)) {
+            Text(if (block.sourceId.isBlank()) "데이터 원본" else "연결할 데이터베이스", color = TextSecondary, fontSize = 13.sp)
+            if (standalone) TextButton({ update(block.copy(sourceId = "", view = null)); selectSource = false }) { Text("직접 데이터 입력") }
+            candidates.forEach { candidate ->
+                TextButton({ update(block.copy(sourceId = candidate.id, view = null)); selectSource = false }) {
+                    Text(candidate.text.ifBlank { "데이터베이스" })
+                }
+            }
+            if (candidates.isEmpty()) Text("이 페이지에 데이터베이스를 추가하면 연결할 수 있어요.", color = TextSecondary, fontSize = 13.sp)
+            if (selectSource && source != null) TextButton({ selectSource = false }) { Text("닫기") }
+            return@Column
+        }
+        if (source == null) return@Column
+        val grid = source.noteGrid()
+        val defaultView = if (standalone && source == block) NoteView(metric = "value") else NoteView()
+        val view = block.view ?: defaultView
+        val layout = if (standalone) "chart" else view.layout
+        var editTitle by remember { mutableStateOf(false) }
+        var schema by remember { mutableStateOf<NoteProperty?>(null) }
+        var editRow by remember { mutableStateOf<NoteRecord?>(null) }
+        var settings by remember { mutableStateOf(false) }
+        var searching by remember { mutableStateOf(false) }
+        var query by remember { mutableStateOf("") }
+        fun saveGrid(value: NoteGrid) = update(source.copy(grid = value))
+        fun saveView(value: NoteView) = update(block.copy(view = value))
+        fun newRow() {
+            val row = NoteRecord(newNoteKey())
+            if (simple) saveGrid(grid.put(row)) else editRow = row
+        }
+        if (!simple) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(block.text.ifBlank { source.text.ifBlank { if (standalone) "차트" else "데이터베이스" } },
+                    modifier = Modifier.weight(1f).clickable { editTitle = true }.padding(vertical = 5.dp),
+                    fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                NoteAction(Icons.Outlined.Search, "레코드 검색") { searching = !searching; query = "" }
+                NoteAction(Icons.Outlined.Tune, "보기 설정") { settings = !settings }
+                if (linked) NoteAction(Icons.Outlined.Link, "원본 변경") { selectSource = true }
+                NoteAction(Icons.Outlined.Add, "레코드 추가", ::newRow)
+            }
+            if (!standalone) NoteChoice(layouts[layout] ?: "표", layouts.toList()) { saveView(view.copy(layout = it)) }
+            if (searching) OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("검색") },
+                modifier = Modifier.fillMaxWidth())
+            if (settings) DataViewSettings(grid, view, ::saveView, { schema = NoteProperty(newNoteKey()) })
+        }
+        val rows = grid.records(view, query)
+        when {
+            simple || layout == "table" -> {
+                Column(Modifier.horizontalScroll(rememberScrollState())) {
+                    if (!columnsOnly) Row(Modifier.height(IntrinsicSize.Min)) {
+                        grid.columns.forEach { prop ->
+                            Box(Modifier.width(156.dp).fillMaxHeight().border(0.5.dp, TextSecondary.copy(alpha = 0.32f))
+                                .clickable { schema = prop }.padding(8.dp)) {
+                                Text(prop.name, color = TextSecondary, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                    rows.forEach { row -> key(row.id) {
+                        Row(Modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.Top) {
+                            grid.columns.forEachIndexed { index, prop -> key(prop.id) {
+                                val cell = Modifier.width(156.dp).fillMaxHeight()
+                                    .then(if (columnsOnly) Modifier else Modifier.border(0.5.dp, TextSecondary.copy(alpha = 0.32f)))
+                                if (simple) {
+                                    BasicTextField(value = row.value(prop.id),
+                                        onValueChange = { saveGrid(grid.put(row.copy(values = row.values + (prop.id to it)))) },
+                                        textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp, lineHeight = 22.sp),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        modifier = cell.heightIn(min = 38.dp).padding(8.dp))
+                                } else Row(cell.clickable { editRow = row }.padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    if (index == 0) Icon(Icons.Outlined.Description, null, Modifier.padding(end = 5.dp).size(15.dp), tint = TextSecondary)
+                                    val value = row.value(prop.id)
+                                    Text(if (prop.type == "check") (if (value == "true") "☑" else "☐")
+                                        else value.ifBlank { if (index == 0) "제목 없음" else " " },
+                                        fontSize = 14.sp, color = TextPrimary, modifier = if (prop.type == "select" && value.isNotEmpty())
+                                            Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp)
+                                            else Modifier)
+                                }
+                            } }
+                            if (simple) NoteAction(Icons.Outlined.MoreHoriz, "행 편집") { editRow = row }
+                        }
+                    } }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = ::newRow) { Text("+ 행") }
+                    TextButton({ schema = NoteProperty(newNoteKey()) }) { Text("+ 열") }
+                    if (columnsOnly) NoteChoice("열 설정", grid.columns.map { it.id to it.name }) { id -> schema = grid.columns.find { it.id == id } }
+                }
+            }
+            layout == "chart" -> NoteChart(grid, view, rows, ::saveView) { editRow = it }
+            layout == "form" -> TextButton(onClick = ::newRow) { Text("응답 작성") }
+            else -> RecordLayout(layout, grid, rows, view, { editRow = it })
+        }
+        if (editTitle) NotePrompt("블록 제목", block.text, { editTitle = false }) { update(block.copy(text = it)) }
+        schema?.let { prop -> PropertyDialog(prop, grid, simple, { schema = null }, ::saveGrid) }
+        editRow?.let { record ->
+            RecordDialog(record, grid, simple, { editRow = null }, { saveGrid(grid.put(it)) },
+                { saveGrid(grid.copy(rows = grid.rows.filterNot { it.id == record.id })) })
+        }
+    }
+}
+
+@Composable
+private fun DataViewSettings(grid: NoteGrid, view: NoteView, save: (NoteView) -> Unit, add: () -> Unit) {
+    val columns = grid.columns.map { it.id to it.name }
+    fun name(id: String) = grid.columns.find { it.id == id }?.name ?: "없음"
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NoteChoice("정렬 · " + name(view.sort), listOf("" to "없음") + columns) { save(view.copy(sort = it)) }
+            if (view.sort.isNotEmpty()) TextButton({ save(view.copy(descending = !view.descending)) }) {
+                Text(if (view.descending) "내림차순" else "오름차순")
+            }
+            TextButton(add) { Text("+ 속성") }
+        }
+        NoteChoice("필터 · " + name(view.filter), listOf("" to "없음") + columns) { save(view.copy(filter = it, match = "")) }
+        if (view.filter.isNotEmpty()) OutlinedTextField(view.match, { save(view.copy(match = it)) },
+            label = { Text("포함할 값") }, singleLine = true)
+        NoteChoice("그룹 · " + name(view.group), listOf("" to "자동") + columns) { save(view.copy(group = it)) }
+    }
+}
+
+@Composable
+private fun PropertyDialog(initial: NoteProperty, grid: NoteGrid, simple: Boolean, close: () -> Unit, save: (NoteGrid) -> Unit) {
+    var name by remember(initial.id) { mutableStateOf(initial.name) }
+    var type by remember(initial.id) { mutableStateOf(initial.type) }
+    val existing = grid.columns.any { it.id == initial.id }
+    AlertDialog(onDismissRequest = close, title = { Text(if (simple) "열 설정" else "속성 설정") }, text = {
+        Column {
+            OutlinedTextField(name, { name = it }, label = { Text("이름") }, singleLine = true)
+            if (!simple && initial.id != grid.columns.firstOrNull()?.id)
+                NoteChoice(propertyTypes[type] ?: "텍스트", propertyTypes.toList()) { type = it }
+            if (existing && grid.columns.first().id != initial.id) TextButton({
+                save(grid.removeColumn(initial.id)); close()
+            }) { Text("열과 셀 삭제") }
+        }
+    }, confirmButton = { TextButton({
+        val prop = initial.copy(name = name.trim(), type = type)
+        save(grid.copy(columns = if (existing) grid.columns.map { if (it.id == prop.id) prop else it } else grid.columns + prop))
+        close()
+    }, enabled = name.isNotBlank()) { Text("저장") } }, dismissButton = { TextButton(close) { Text("취소") } })
+}
+
+@Composable
+private fun RecordDialog(initial: NoteRecord, grid: NoteGrid, simple: Boolean, close: () -> Unit,
+                         save: (NoteRecord) -> Unit, delete: () -> Unit) {
+    var draft by remember(initial.id) { mutableStateOf(initial) }
+    fun set(key: String, value: String) { draft = draft.copy(values = draft.values + (key to value)) }
+    fun valid(p: NoteProperty): Boolean {
+        val v = draft.value(p.id)
+        return v.isBlank() || when (p.type) {
+            "number" -> v.toDoubleOrNull()?.isFinite() == true
+            "date" -> runCatching { java.time.LocalDate.parse(v) }.isSuccess
+            else -> true
+        }
+    }
+    AlertDialog(onDismissRequest = close, title = { Text(if (simple) "행 편집" else "레코드") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            grid.columns.forEach { prop ->
+                if (prop.type == "check") Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(draft.value(prop.id) == "true", { set(prop.id, it.toString()) }); Text(prop.name)
+                } else {
+                    OutlinedTextField(draft.value(prop.id), { set(prop.id, it) },
+                        label = { Text(prop.name + if (prop.type == "date") " (YYYY-MM-DD)" else "") }, isError = !valid(prop),
+                        modifier = Modifier.fillMaxWidth())
+                    if (prop.type == "select") {
+                        val options = grid.rows.map { it.value(prop.id) }.filter(String::isNotBlank).distinct()
+                        if (options.isNotEmpty()) NoteChoice("기존 선택지", options.map { it to it }) { set(prop.id, it) }
+                    }
+                }
+            }
+            if (!simple) OutlinedTextField(draft.body, { draft = draft.copy(body = it) }, label = { Text("본문") })
+            if (grid.rows.any { it.id == draft.id }) TextButton({ delete(); close() }) { Text("행 삭제") }
+        }
+    }, confirmButton = { TextButton({ save(draft); close() }, enabled = grid.columns.all(::valid)) { Text("저장") } },
+        dismissButton = { TextButton(close) { Text("취소") } })
+}

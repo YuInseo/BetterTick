@@ -14,6 +14,22 @@ internal fun noteSlashItems(query: String): List<NoteSlashItem> {
 }
 
 /** Every block the slash menu and the + panel can make, in menu order. */
+internal val RichNoteItems = listOf(
+    NoteSlashItem(NoteBlockKind.TABLE, "표", "simple table 테이블 표"),
+    NoteSlashItem(NoteBlockKind.DATABASE, "데이터베이스", "database db 인라인 데이터베이스 표 보드 달력 갤러리 타임라인 양식"),
+    NoteSlashItem(NoteBlockKind.LINKED, "연결된 데이터베이스", "linked database 연결 보기"),
+    NoteSlashItem(NoteBlockKind.CHART, "차트", "chart graph 그래프 차트"),
+    NoteSlashItem(NoteBlockKind.COLUMNS, "단 나누기", "columns 다단 열 레이아웃"),
+    NoteSlashItem(NoteBlockKind.EQUATION, "수식", "equation math latex 수학 공식"),
+    NoteSlashItem(NoteBlockKind.BUTTON, "버튼", "button template 템플릿 버튼"),
+    NoteSlashItem(NoteBlockKind.BREADCRUMB, "페이지 경로", "breadcrumb 경로"),
+    NoteSlashItem(NoteBlockKind.PAGE_LINK, "페이지 링크", "link to page 페이지 링크"),
+    NoteSlashItem(NoteBlockKind.SYNCED, "동기화 블록", "synced block 동기화"),
+    NoteSlashItem(NoteBlockKind.AUDIO, "오디오", "audio 음악 소리"),
+    NoteSlashItem(NoteBlockKind.VIDEO, "동영상", "video 비디오 동영상"),
+    NoteSlashItem(NoteBlockKind.PDF, "PDF", "pdf 문서")
+)
+
 internal val NoteSlashCatalog = listOf(
     NoteSlashItem(NoteBlockKind.TEXT, "텍스트", "text paragraph 글 문단 텍스트"),
     NoteSlashItem(NoteBlockKind.HEADING, "제목1", "heading title h1 제목 제목1"),
@@ -33,7 +49,7 @@ internal val NoteSlashCatalog = listOf(
     NoteSlashItem(NoteBlockKind.CODE, "코드", "code 코드 snippet"),
     NoteSlashItem(NoteBlockKind.TOC, "목차", "toc table of contents 목차"),
     NoteSlashItem(NoteBlockKind.EMBED, "링크 · 임베드", "embed link bookmark url 임베드 링크 북마크 youtube 유튜브 지도 maps figma gist drive")
-)
+) + RichNoteItems
 
 /** Split only a single newly inserted newline at the caret, never bulk pasted or composing text. */
 internal fun splitNoteOnEnter(previous: String, next: String, cursor: Int, composingRange: IntRange? = null): Pair<String, String>? {
@@ -96,7 +112,7 @@ internal fun noteBackspaceAtStart(current: TaskMemo, previous: TaskMemo?): NoteB
     current.indent > 0 -> NoteBackspace.OUTDENT
     previous == null -> NoteBackspace.NONE
     previous.kind == NoteBlockKind.DIVIDER || previous.kind == NoteBlockKind.TOC -> NoteBackspace.REMOVE_PREVIOUS
-    previous.attachment.isNotBlank() || previous.kind == NoteBlockKind.EMBED || previous.kind == NoteBlockKind.PAGE ->
+    NoteBlockKind.isRich(previous.kind) || previous.attachment.isNotBlank() || previous.kind == NoteBlockKind.EMBED || previous.kind == NoteBlockKind.PAGE ->
         if (current.text.isEmpty()) NoteBackspace.DELETE else NoteBackspace.NONE
     current.text.isEmpty() -> NoteBackspace.DELETE_FOCUS_PREVIOUS
     else -> NoteBackspace.MERGE_INTO_PREVIOUS

@@ -190,7 +190,7 @@ fun TaskDetailSheet(
     val dayKey = occurrenceDate?.takeIf { !task.repeatRule.isNullOrBlank() }?.toString()
     val blocks = remember(task.id) {
         androidx.compose.runtime.mutableStateListOf<TaskMemo>().apply { addAll(task.noteBlocks().map { block ->
-            if (block.attachment.isBlank() && block.kind != NoteBlockKind.DIVIDER)
+            if (block.attachment.isBlank() && !NoteBlockKind.isStatic(block.kind))
                 block.copy(text = compactNoteBlockText(block.text)) else block
         }) }
     }
@@ -739,6 +739,8 @@ fun TaskDetailSheet(
             }
 
             TaskNoteEditor(blocks = blocks, day = dayKey, focusId = focusBlockId,
+                pagePath = listOf(shownListName) + breadcrumb + title.ifBlank { "제목 없음" },
+                pageChoices = { subPages.value.choices(task.id) },
                 showBlockActions = showBlockActions,
                 onAdd = ::addBlock,
                 onFocusBlock = { focusBlockId = it },
