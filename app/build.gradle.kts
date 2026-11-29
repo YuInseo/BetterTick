@@ -114,6 +114,7 @@ android {
 }
 
 dependencies {
+    implementation("com.google.code.gson:gson:2.11.0")
     katexAssets("org.webjars.npm:katex:0.16.22")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation(platform(libs.compose.bom))

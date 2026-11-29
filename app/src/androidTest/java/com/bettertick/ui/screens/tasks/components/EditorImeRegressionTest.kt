@@ -100,6 +100,28 @@ class EditorImeRegressionTest {
         awaitActionCount(0)
     }
 
+    @Test fun offlineNoteDraftSurvivesRestartAndRebasesAgainstPcChanges() {
+        val prefs = compose.activity.getSharedPreferences("note-test-" + java.util.UUID.randomUUID(), 0)
+        val path = "users/owner/tasks/fish"
+        val base = listOf(TaskMemo(id = "one", kind = "text", text = "A"), TaskMemo(id = "two", kind = "text", text = "B"))
+        val local = listOf(base[0].copy(text = "휴대폰 수정"), base[1])
+        try {
+            val first = com.bettertick.data.repository.NoteDraftStore(prefs)
+            first.save(path, base, local)
+            val oldRevision = first.drafts.value.getValue(path).revision
+            val reopened = com.bettertick.data.repository.NoteDraftStore(prefs)
+            val remote = Task(memos = listOf(base[0], base[1].copy(text = "PC 수정")))
+            val merged = reopened.drafts.value.getValue(path).applyTo(remote)
+            assertEquals(listOf("휴대폰 수정","PC 수정"), merged.memos.map { it.text })
+            reopened.save(path, merged.memos, merged.memos + TaskMemo(id = "third", kind = "text", text = "추가"))
+            reopened.acknowledge(path, oldRevision)
+            assertEquals(3, reopened.drafts.value.getValue(path).applyTo(remote).memos.size)
+            assertNull(reopened.drafts.value["users/other/tasks/fish"])
+            reopened.acknowledge(path, reopened.drafts.value.getValue(path).revision)
+            assertTrue(com.bettertick.data.repository.NoteDraftStore(prefs).drafts.value.isEmpty())
+        } finally { prefs.edit().clear().commit() }
+    }
+
     @Test fun slashTablePreservesMultilineCellsAndColumnNames() {
         val notes = androidx.compose.runtime.mutableStateListOf(TaskMemo(id = "table", kind = "text"))
         compose.setContent {
