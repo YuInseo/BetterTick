@@ -3,6 +3,8 @@ package com.bettertick.ui.screens.tasks.components
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.view.ViewGroup
+import androidx.core.view.descendants
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.rememberScrollState
@@ -189,7 +191,7 @@ class EditorImeRegressionTest {
         // timeouts here). Tap again until the keyboard is up, within 20 s.
         val keyboardDeadline = System.currentTimeMillis() + 20_000
         while (imeBounds() == null && System.currentTimeMillis() < keyboardDeadline) {
-            val center = compose.onNodeWithTag("note-block-third").fetchSemanticsNode().boundsInWindow.center
+            val center = compose.onNodeWithTag("note-block-third").fetchSemanticsNode().boundsInRoot.center
             val window = appBounds()
             // Send the tap through Android's window manager, as a user would.
             val tap = "input tap ${(center.x + window.left).toInt()} ${(center.y + window.top).toInt()}"
@@ -291,11 +293,31 @@ class EditorImeRegressionTest {
 
     @After fun screenshotOnExit() { capture("${testName.methodName}_end") }
 
-    private fun appBounds(): Rect = Rect().also { bounds ->
-        instrumentation.uiAutomation.windows.firstOrNull {
-            it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused &&
-                it.root?.findAccessibilityNodeInfosByText("Editor fixture")?.isNotEmpty() == true
-        }?.getBoundsInScreen(bounds)
+    private fun appBounds(): Rect {
+        val bounds = Rect()
+        instrumentation.runOnMainSync {
+            // Compose boundsInRoot starts at AndroidComposeView. A WM accessibility
+            // window may still refer to the hosting activity, IME, or cursor handle.
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val activityRoot = compose.activity.window.decorView
+                val view = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                    .asReversed()
+                    .filterIsInstance<ViewGroup>()
+                    .filter { it !== activityRoot && it.isShown && it.javaClass.simpleName == "DecorView" }
+                    .flatMap { it.descendants.toList() }
+                    .firstOrNull { it.javaClass.name == "androidx.compose.ui.platform.AndroidComposeView" }
+                if (view != null) {
+                    val xy = IntArray(2)
+                    view.getLocationOnScreen(xy)
+                    bounds.set(xy[0], xy[1], xy[0] + view.width, xy[1] + view.height)
+                }
+            } else {
+                instrumentation.uiAutomation.windows.firstOrNull {
+                    it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused
+                }?.getBoundsInScreen(bounds)
+            }
+        }
+        return bounds
     }
 
     private fun capture(name: String) {
