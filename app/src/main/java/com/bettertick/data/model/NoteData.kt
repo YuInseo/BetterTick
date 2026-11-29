@@ -12,10 +12,12 @@ data class NoteGrid(val columns: List<NoteProperty> = emptyList(), val rows: Lis
     fun removeColumn(id: String) = copy(columns = columns.filterNot { it.id == id },
         rows = rows.map { it.copy(values = it.values - id) })
 }
+data class NamedNoteView(val id: String = "", val name: String = "", val settings: NoteView = NoteView())
+
 data class NoteView(
     val layout: String = "table", val group: String = "", val metric: String = "",
     val chart: String = "bar", val sort: String = "", val descending: Boolean = false,
-    val filter: String = "", val match: String = ""
+    val filter: String = "", val match: String = "", val hidden: List<String> = emptyList()
 )
 
 fun TaskMemo.noteGrid(): NoteGrid = grid ?: when (kind) {
