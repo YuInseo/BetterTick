@@ -3,6 +3,9 @@ on:
   push:
     branches: [desktop]
     paths: ["desktop/**", ".github/workflows/desktop.yml"]
+  pull_request:
+    branches: [desktop]
+    paths: ["desktop/**", ".github/workflows/desktop.yml"]
   workflow_dispatch:
 concurrency:
   group: desktop-${{ github.ref }}
@@ -22,6 +25,24 @@ jobs:
           cache-dependency-path: desktop/package-lock.json
       - run: npm ci
       - run: npm test
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: shared-android
+          sparse-checkout: |
+            firestore.rules
+            firebase.json
+            security-tests
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check mobile and PC note round trip under shared Firestore rules
+        working-directory: shared-android/security-tests
+        run: |
+          npm ci
+          ./node_modules/.bin/firebase emulators:exec --only firestore --project demo-bettertick-security --config ../firebase.json "node $GITHUB_WORKSPACE/desktop/scripts/test-note-sync.mjs"
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
@@ -33,6 +54,7 @@ jobs:
             desktop/playwright-report/**
             desktop/test-results/**
   windows:
+    if: github.event_name != 'pull_request'
     needs: qa
     runs-on: windows-latest
     defaults:
@@ -55,6 +77,11 @@ jobs:
       - run: npm run test:e2e
       - run: npm run build
       - run: npm run tauri build
+        env:
+          VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY || secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN || secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID || secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID || secrets.VITE_FIREBASE_APP_ID }}
       - name: Native Windows launch, tray and global shortcut smoke test
         run: ./scripts/windows-smoke.ps1
       - uses: actions/upload-artifact@v4

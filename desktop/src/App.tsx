@@ -8,11 +8,13 @@ import {
 } from "./Settings";
 import { Tags } from "./Tags";
 import { Habits, Matrix, Statistics } from "./ExtraViews";
+import { CloudAccount, configKey, readWebConfig } from "./CloudAccount";
 import { initializeApp, getApps } from "firebase/app";
 import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signOut,
   onAuthStateChanged,
   type User,
 } from "firebase/auth";
@@ -50,6 +52,8 @@ import {
 } from "lucide-react";
 import "./style.css";
 import "./theme.css";
+import { useNoteSync } from "./useNoteSync";
+import { AddNoteBlock, NoteBlocks } from "./NoteBlocks";
 import { useCollection } from "./useCollection";
 import { Focus } from "./Focus";
 import { Calendar } from "./Calendar";
@@ -79,7 +83,7 @@ type View =
   | "focus"
   | "board"
   | string;
-const config = {
+const config = readWebConfig(localStorage.getItem(configKey) ?? "") ?? {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
@@ -107,7 +111,9 @@ function App() {
   const dataDb = !user || qaMode || user.uid === "local" ? null : db;
   const dataUid = user?.uid ?? "local";
   const taskStore = useCollection<Task>(dataDb, dataUid, "tasks", setError);
-  const { items: tasks, setItems: setTasks, put: write } = taskStore;
+  const { setItems: setTasks, put: write } = taskStore;
+  const noteSync = useNoteSync(dataDb, dataUid, taskStore.items, setTasks, setError);
+  const { tasks } = noteSync;
   const listStore = useCollection<TaskList>(dataDb, dataUid, "lists", setError);
   const { items: lists } = listStore;
   const tagStore = useCollection<TaskTag>(dataDb, dataUid, "tags", setError);
@@ -120,19 +126,19 @@ function App() {
     setError,
   );
   const sessionStore = useCollection<FocusSession>(
-    dataDb,
+    null,
     dataUid,
     "sessions",
     setError,
   );
   const filterStore = useCollection<SmartFilter>(
-    dataDb,
+    null,
     dataUid,
     "filters",
     setError,
   );
   const countdownStore = useCollection<Countdown>(
-    dataDb,
+    null,
     dataUid,
     "countdowns",
     setError,
@@ -476,7 +482,7 @@ function App() {
         !confirm(tr("백업 데이터를 가져올까요? 동일한 ID의 항목은 덮어씁니다."))
       )
         return;
-      for (const t of parsed.tasks) await write(t);
+      for (const t of parsed.tasks) await write(t, true);
       for (const l of parsed.lists) await listStore.put(l);
       for (const t of parsed.tags ?? []) await tagStore.put(t);
       for (const h of parsed.habits ?? []) await habitStore.put(h);
@@ -518,17 +524,17 @@ function App() {
           >
             {tr(" 로그인 없이 시작 ")}
           </button>
-          <button
+          {auth && <button
             className="primary"
             onClick={() =>
-              auth &&
               signInWithPopup(auth, new GoogleAuthProvider()).catch((e) =>
                 setError(e.message),
               )
             }
           >
             {tr(" Google 계정으로 로그인 ")}
-          </button>
+          </button>}
+          <CloudAccount auth={auth} report={setError}/>
           {error && <p className="error">{error}</p>}
         </div>
       </div>
@@ -625,6 +631,11 @@ function App() {
                 <strong>{user.displayName ?? user.email}</strong>
                 <small>{tr("나만의 워크스페이스")}</small>
               </span>
+              {!qaMode && <button onClick={()=>{
+                setSelected(null);
+                if (auth && user.uid !== "local") void signOut(auth).catch(e=>setError(String(e)));
+                else setUser(null);
+              }}>{user.uid === "local" ? "모바일 계정 연결" : "로그아웃"}</button>}
               <button
                 className="icon-button"
                 title={tr("설정")}
@@ -1804,7 +1815,19 @@ function App() {
               {previewNotes ? tr("편집") : tr("미리보기")}
             </button>
           </div>
-          {previewNotes ? (
+          {!previewNotes && <AddNoteBlock add={block=>noteSync.apply(active.id,{action:"block",block})}/>}
+          {noteSync.conflicts.length > 0 && <details>
+            <summary>동기화하지 못한 편집 {noteSync.conflicts.length}개</summary>
+            {noteSync.conflicts.map(op => <div key={op.id}>
+              <small>{op.conflict}</small>
+              <pre>{'value' in op.edit ? op.edit.value : 'text' in op.edit ? op.edit.text : JSON.stringify(op.edit, null, 2)}</pre>
+              <button onClick={() => noteSync.dismissConflict(op.id)}>기록 지우기</button>
+            </div>)}
+          </details>}
+          {noteSync.pending > 0 && <small role="status">노트 동기화 대기 · {noteSync.pending}</small>}
+          {active.memos?.some(b=>b.kind) ? (
+            <NoteBlocks key={active.id} task={active} tasks={tasks} preview={previewNotes} apply={noteSync.apply} open={setSelected}/>
+          ) : previewNotes ? (
             <Markdown text={active.notes ?? ""} />
           ) : (
             <textarea
