@@ -8,6 +8,7 @@ export type Task = {
   id: string;
   title: string;
   notes?: string;
+  memos?: import("./noteData").Memo[];
   listId: string;
   dueDate?: DateValue;
   startDate?: string;

@@ -8,6 +8,7 @@ import {
   type Firestore,
   Timestamp,
 } from "firebase/firestore";
+import { taskFromWire, taskToWire } from "./taskWire";
 import { asDate } from "./domain";
 export function useCollection<T extends { id: string }>(
   db: Firestore | null,
@@ -25,18 +26,20 @@ export function useCollection<T extends { id: string }>(
     }
   };
   const [items, setItems] = useState<T[]>(read);
+  const wire = useRef(new Map<string, Record<string, unknown>>());
   const savedKey = useRef(key);
   const loadedKey = useRef(key);
   useEffect(() => {
     if (loadedKey.current !== key) {
       loadedKey.current = key;
+      wire.current.clear();
       setItems(read());
     }
     if (!db) return;
     return onSnapshot(
       collection(db, "users", userId, name),
       (snap) =>
-        setItems(
+        setItems((old) =>
           snap.docs.map((d) => {
             const raw = { ...d.data(), id: d.id } as Record<string, unknown>;
             if (name === "habits") {
@@ -50,10 +53,9 @@ export function useCollection<T extends { id: string }>(
             if (name === "habitLogs")
               raw.value = raw.value ?? (raw.isCompleted ? 1 : 0);
             if (name === "tasks") {
-              raw.desktopAttachments = raw.desktopAttachments ?? [];
-              raw.pinned = raw.pinned ?? raw.isPinned ?? false;
-              raw.reminderMinutes = raw.reminderMinutes ?? raw.reminders ?? [];
-              raw.duration = raw.duration ?? raw.durationMinutes ?? 0;
+              wire.current.set(d.id, JSON.parse(JSON.stringify(raw)));
+              const previous = old.find(t => t.id === d.id);
+              return taskFromWire(raw,previous as Record<string, unknown> | undefined) as T;
             }
             return raw as T;
           }),
@@ -73,7 +75,7 @@ export function useCollection<T extends { id: string }>(
     }
   }, [items, key]);
   const put = useCallback(
-    async (item: T) => {
+    async (item: T, restore = false) => {
       // Strip undefined fields and normalize Dates to portable ISO strings.
       const clean = JSON.parse(JSON.stringify(item)) as T;
       setItems((old) => {
@@ -82,11 +84,9 @@ export function useCollection<T extends { id: string }>(
       });
       if (db)
         try {
-          const remote = JSON.parse(JSON.stringify(clean)) as Record<
-            string,
-            unknown
-          >;
-          for (const field of ["dueDate", "createdAt", "completedAt"]) {
+          const data = clean as Record<string, unknown>;
+          const remote = name === "tasks" ? taskToWire(data, wire.current.get(clean.id), restore) : {...data};
+          for (const field of ["dueDate", "createdAt", "completedAt", "abandonedAt"]) {
             const value = asDate(remote[field] as Parameters<typeof asDate>[0]);
             if (value) remote[field] = Timestamp.fromDate(value);
           }
@@ -94,11 +94,6 @@ export function useCollection<T extends { id: string }>(
             remote.targetDays = remote.targetDays.map((d) => (d === 0 ? 7 : d));
           if (name === "tasks") {
             remote.updatedAt = Timestamp.now();
-            if (remote.pinned !== undefined) remote.isPinned = remote.pinned;
-            if (remote.reminderMinutes !== undefined)
-              remote.reminders = remote.reminderMinutes;
-            if (remote.duration !== undefined)
-              remote.durationMinutes = remote.duration;
           }
           await setDoc(doc(db, "users", userId, name, clean.id), remote, {
             merge: true,
