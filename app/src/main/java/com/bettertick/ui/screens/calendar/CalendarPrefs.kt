@@ -11,6 +11,9 @@ import androidx.compose.ui.graphics.toArgb
 import com.bettertick.data.model.Tag
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
+import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.shiftKindOn
+import java.time.LocalDate
 import com.bettertick.ui.theme.PriorityHigh
 import com.bettertick.ui.theme.PriorityLow
 import com.bettertick.ui.theme.PriorityMedium
@@ -63,6 +66,10 @@ object CalendarPrefs {
      *  secondary time axis in week / 3-day / day views. */
     var secondaryZones by mutableStateOf<List<String>>(emptyList())
         private set
+    /** Preset temporarily overrides list/tag filters without clearing them. */
+    var rotationOnly by mutableStateOf(false)
+        private set
+
     /** List ids hidden from the calendar ("" = 기본함). */
     var hiddenListIds by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -105,6 +112,7 @@ object CalendarPrefs {
         secondaryZones = p.getString("secondary_zones", "").orEmpty().split(",").filter { it.isNotBlank() }
         hiddenListIds = p.getStringSet("hidden_lists", emptySet()).orEmpty().map { if (it == INBOX_KEY) "" else it }.toSet()
         tagFilter = p.getStringSet("tag_filter", emptySet()).orEmpty().toSet()
+        rotationOnly = p.getBoolean("rotation_only", false)
         collapsedParents = p.getStringSet("collapsed_parents", emptySet()).orEmpty().toSet()
         inboxColor = if (p.contains("inbox_color")) p.getInt("inbox_color", 0) else null
         noTagColor = if (p.contains("no_tag_color")) p.getInt("no_tag_color", 0) else null
@@ -184,6 +192,11 @@ object CalendarPrefs {
         edit { putString("secondary_zones", secondaryZones.joinToString(",")) }
     }
 
+    fun updateRotationOnly(enabled: Boolean) {
+        rotationOnly = enabled
+        edit { putBoolean("rotation_only", enabled) }
+    }
+
     fun updateFilter(hiddenLists: Set<String>, tags: Set<String>) {
         hiddenListIds = hiddenLists
         tagFilter = tags
@@ -235,9 +248,19 @@ object CalendarPrefs {
         CalendarColorBy.PRIORITY -> priorityColorFor(task.priority)
     }
 
+    private val rotationKinds = setOf("주", "야", "비", "휴")
+
+    /** With no date, keep series that can match at least one occurrence. */
+    private fun isRotationShift(task: Task, day: LocalDate?): Boolean {
+        if (!task.isShiftTask()) return false
+        return task.shiftKindOn(day) in rotationKinds ||
+            (day == null && task.dayShifts.values.any { it in rotationKinds })
+    }
+
     /** Applies 필터 보기 범위 + 완료된 할일 보기. */
-    fun passesFilter(task: Task): Boolean {
+    fun passesFilter(task: Task, day: LocalDate? = null): Boolean {
         if (!showCompleted && task.isCompleted) return false
+        if (rotationOnly) return isRotationShift(task, day)
         if (task.listId in hiddenListIds) return false
         if (tagFilter.isNotEmpty() && task.tagIds.none { it in tagFilter }) return false
         return true

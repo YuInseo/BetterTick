@@ -174,7 +174,7 @@ fun CalendarScreen(
     // ── 옵션 보기 / 필터 보기 범위 applied to everything the calendar draws ──
     val todayDate = java.time.LocalDate.now()
     val filterKey = listOf<Any>(
-        CalendarPrefs.showCompleted, CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter
+        CalendarPrefs.showCompleted, CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter, CalendarPrefs.rotationOnly
     )
     val repeatCycles = CalendarPrefs.showRepeatCycles
     val checkItems = CalendarPrefs.showCheckItems
@@ -195,10 +195,11 @@ fun CalendarScreen(
         last.forEach { (id, d) -> next.putIfAbsent(id, d) }
         next
     }
-    val occurrenceFilter: (Task, java.time.LocalDate) -> Boolean = remember(currentCycle, repeatCycles) {
+    val occurrenceFilter: (Task, java.time.LocalDate) -> Boolean = remember(currentCycle, repeatCycles, filterKey) {
         { t, d ->
-            repeatCycles || t.repeatRule.isNullOrBlank() ||
-                (currentCycle[parentTaskId(t.id)]?.let { it == d } ?: true)
+            (!CalendarPrefs.rotationOnly || CalendarPrefs.passesFilter(t, d)) &&
+                (repeatCycles || t.repeatRule.isNullOrBlank() ||
+                    (currentCycle[parentTaskId(t.id)]?.let { it == d } ?: true))
         }
     }
     val dayOrders = CalendarPrefs.dayOrders
@@ -211,8 +212,9 @@ fun CalendarScreen(
     }
     // Panel lists keep real tasks only; grid chips may add check items.
     val lookup = remember(filteredByDate) { TaskDateLookup(filteredByDate) }
-    val displayLookup = remember(filteredByDate, checkItems) {
-        if (!checkItems) lookup
+    val rotationOnly = CalendarPrefs.rotationOnly
+    val displayLookup = remember(filteredByDate, checkItems, rotationOnly) {
+        if (!checkItems || rotationOnly) lookup
         else TaskDateLookup(filteredByDate.mapValues { (_, l) ->
             l.flatMap { listOf(it) + it.checkItemEntries() }.filter { CalendarPrefs.passesFilter(it) }
         })
@@ -388,6 +390,17 @@ fun CalendarScreen(
                         onDismissRequest = { showMoreMenu = false }
                     ) {
                         DropdownMenuItem(
+                            text = { Text("주·야·비·휴만 보기") },
+                            onClick = {
+                                CalendarPrefs.updateRotationOnly(!CalendarPrefs.rotationOnly)
+                                showMoreMenu = false
+                            },
+                            leadingIcon = { Icon(Icons.Outlined.FilterList, null, modifier = Modifier.size(20.dp)) },
+                            trailingIcon = {
+                                if (CalendarPrefs.rotationOnly) Icon(Icons.Default.Check, contentDescription = "켜짐")
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("필터 보기 범위") },
                             onClick = { showMoreMenu = false; showFilterSheet = true },
                             leadingIcon = { Icon(Icons.Outlined.FilterList, null, modifier = Modifier.size(20.dp)) }
@@ -452,12 +465,12 @@ fun CalendarScreen(
                 val anchor = date ?: java.time.LocalDate.now()
                 val timelineTasks = remember(weekTasks, filterKey, checkItems) {
                     val base = weekTasks.filter { CalendarPrefs.passesFilter(it) }
-                    if (!checkItems) base
+                    if (!checkItems || rotationOnly) base
                     else base.flatMap { listOf(it) + it.checkItemEntries() }.filter { CalendarPrefs.passesFilter(it) }
                 }
                 val secondaryZone = CalendarPrefs.secondaryZones.firstOrNull()
                     ?.takeIf { CalendarPrefs.secondaryTzEnabled }
-                val shownFocus = if (CalendarPrefs.showFocusRecords) focusSessions else emptyList()
+                val shownFocus = if (CalendarPrefs.showFocusRecords && !CalendarPrefs.rotationOnly) focusSessions else emptyList()
                 Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (viewMode == CalendarViewMode.DAY) {
                         DayViewNavStrip(
