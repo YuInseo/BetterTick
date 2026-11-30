@@ -385,7 +385,7 @@ object LeavePrefs {
     /** Adds a workplace with default rules and returns it. */
     fun addWorkplace(name: String, start: LocalDate?, end: LocalDate?): Workplace {
         val wp = Workplace(
-            id = "wp" + System.currentTimeMillis(),
+            id = "wp" + java.util.UUID.randomUUID(),
             name = name.trim().ifBlank { "새 회사" },
             start = start,
             end = end,
