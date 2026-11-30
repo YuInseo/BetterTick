@@ -13,6 +13,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
+import com.bettertick.ui.screens.calendar.components.TaskDateLookup
+import com.bettertick.ui.screens.calendar.components.WeekRow
+import com.bettertick.ui.screens.calendar.components.calendarLeaveInk
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -212,6 +217,44 @@ class EditorImeRegressionTest {
             assertEquals("배스", notes.first().grid?.rows?.single()?.values?.get("name"))
         }
         compose.onAllNodesWithText("연결할 데이터베이스").assertCountEquals(0)
+    }
+
+    @Test fun monthWeekRowKeepsLeaveColorOnSelectedDateAndClearsItWhenLeaveIsRemoved() {
+        val first = LocalDate.of(2026, 12, 13)
+        val week = (0L..6L).map(first::plusDays)
+        val jihyuDay = first.plusDays(3)
+        val annualDay = first.plusDays(4)
+        fun shift(day: LocalDate, title: String, leave: String): Task {
+            val time = Timestamp(Date.from(day.atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant()))
+            return Task(id = title, title = title, dueDate = time, leaves = mapOf(day.toString() to leave))
+        }
+        val jihyu = shift(jihyuDay, "주간", "지휴")
+        val annual = shift(annualDay, "야간", "연차")
+        val lookup = mutableStateOf(TaskDateLookup(mapOf(jihyuDay to listOf(jihyu), annualDay to listOf(annual))))
+        compose.setContent {
+            BetterTickTheme {
+                WeekRow(week, 0, listOf(week), first, annualDay, lookup.value, {})
+            }
+        }
+        fun assertLeave(number: String, label: String) {
+            val date = compose.onNodeWithText(number, useUnmergedTree = true)
+            date.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, label))
+            val layouts = mutableListOf<TextLayoutResult>()
+            date.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { retrieve ->
+                assertTrue(retrieve(layouts))
+            }
+            assertEquals(calendarLeaveInk(label, ThemeState.isDark), layouts.single().layoutInput.style.color)
+        }
+        assertLeave("16", "지휴")
+        assertLeave("17", "연차")
+        compose.onNodeWithText("주간 지휴").assertExists()
+        compose.onNodeWithText("야간 연차").assertExists()
+        compose.runOnIdle {
+            lookup.value = TaskDateLookup(mapOf(jihyuDay to listOf(jihyu)))
+        }
+        compose.onNodeWithText("17", useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        compose.onNodeWithText("야간 연차").assertDoesNotExist()
     }
 
     private fun checkKeyboard(page: Boolean) {

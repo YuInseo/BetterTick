@@ -33,11 +33,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bettertick.data.model.LEAVE_TYPES
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.isShiftTask
 import com.bettertick.data.model.leaveOn
@@ -46,6 +49,7 @@ import com.bettertick.data.model.normalizeShiftLabel
 import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.screens.calendar.LocalTaskColor
 import com.bettertick.ui.screens.calendar.chipColors
+import com.bettertick.ui.screens.tasks.components.leaveColor
 import com.bettertick.ui.theme.DarkSurfaceVariant
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
@@ -301,6 +305,10 @@ private fun DayCell(
 ) {
     val maxVisibleTasks = MAX_CHIPS_PER_DAY
     val tasks = lookup.tasksOn(date)
+    val leaveTypes = tasks.mapNotNull { task ->
+        task.takeIf { it.isShiftTask() }?.leaveOn(date)?.takeIf { it in LEAVE_TYPES }
+    }.distinct()
+    val leaveInk = leaveTypes.firstOrNull()?.let { calendarLeaveInk(it, ThemeState.isDark) }
     // Only the 1st of a month subscribes to the scrolling state.
     val showMonthChip = date.dayOfMonth == 1 && monthChips?.value == true
 
@@ -327,6 +335,10 @@ private fun DayCell(
                 .size(28.dp)
                 .then(
                     when {
+                        isSelected && leaveInk != null -> Modifier
+                            .clip(CircleShape)
+                            .background(leaveInk.copy(alpha = 0.12f))
+                            .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
                         isSelected -> Modifier
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary)
@@ -341,8 +353,12 @@ private fun DayCell(
             Text(
                 text = if (showMonthChip) "${date.monthValue}월" else date.dayOfMonth.toString(),
                 fontSize = if (showMonthChip) 11.sp else 14.sp,
-                fontWeight = if (isToday || isSelected || showMonthChip) FontWeight.Bold else FontWeight.Normal,
+                modifier = if (leaveTypes.isEmpty()) Modifier else Modifier.semantics {
+                    stateDescription = leaveTypes.joinToString(", ")
+                },
+                fontWeight = if (isToday || isSelected || showMonthChip || leaveInk != null) FontWeight.Bold else FontWeight.Normal,
                 color = when {
+                    leaveInk != null -> leaveInk
                     isSelected -> Color.White
                     isToday -> MaterialTheme.colorScheme.primary
                     isCalendarRedDay(date) -> CalendarRedDay
@@ -422,7 +438,8 @@ fun CalendarTaskChip(
         com.bettertick.ui.screens.tasks.components.shiftAwareColor(task, day, LocalTaskColor.current(task)),
         task.isCompleted
     )
-    val time = if (showTime && CalendarPrefs.showDetails) {
+    // On narrow days, preserve the leave label instead of clipping it after the time.
+    val time = if (leave == null && showTime && CalendarPrefs.showDetails) {
         task.dueDate?.toDate()?.toInstant()?.atZone(java.time.ZoneId.systemDefault())?.toLocalTime()
             ?.takeIf { it != java.time.LocalTime.MIDNIGHT }
             ?.let { "${it.hour}:${if (it.minute < 10) "0" else ""}${it.minute} " } ?: ""
@@ -448,6 +465,14 @@ fun CalendarTaskChip(
         )
     }
 }
+
+internal fun calendarLeaveInk(type: String, dark: Boolean): Color =
+    if (dark) leaveColor(type) else when (type) {
+        "병가" -> Color(0xFFB82E25)
+        "연차" -> Color(0xFF1D7440)
+        "특휴" -> Color(0xFF8F5907)
+        else -> Color(0xFF6D44C9) // 지휴
+    }
 
 internal val CalendarRedDay = Color(0xFFE5483F)
 
