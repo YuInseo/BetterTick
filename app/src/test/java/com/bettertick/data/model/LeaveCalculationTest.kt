@@ -48,6 +48,40 @@ class LeaveCalculationTest {
         assertEquals(6, LeavePrefs.remaining("연차", day("2026-09-10")))
     }
 
+    @Test fun nightLeavePreviewAndSavedBalanceUseTwoDays() {
+        val date = day("2035-12-17")
+        val previousEditing = LeavePrefs.editingId
+        val workplace = LeavePrefs.addWorkplace("test", date.minusDays(2), date.plusDays(2))
+        try {
+            LeavePrefs.selectEditing(workplace.id)
+            LeavePrefs.updateQuota("연차", 15)
+            LeavePrefs.updateQuota("병가", 24)
+            val start = Timestamp(Date.from(date.atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant()))
+            val night = task("야간", date.toString()).copy(id = "night", dueDate = start, durationMinutes = 900)
+            val annual = night.withLeaveToggled(date, "연차")
+            LeavePrefs.recount(listOf(night))
+            assertEquals(13, LeavePrefs.previewRemaining(date, night, annual)["연차"])
+            assertEquals(14, LeavePrefs.previewRemaining(date, night, annual.copy(durationMinutes = 240))["연차"])
+            assertEquals(15, LeavePrefs.remaining("연차", date))
+
+            LeavePrefs.recount(listOf(annual))
+            assertEquals(13, LeavePrefs.remaining("연차", date))
+            assertEquals(2, LeavePrefs.history(workplace.id).single().used)
+            assertEquals(15, LeavePrefs.previewRemaining(date, annual, night)["연차"])
+            val switched = LeavePrefs.previewRemaining(date, annual, annual.withLeaveToggled(date, "병가"))
+            assertEquals(15, switched["연차"])
+            assertEquals(22, switched["병가"])
+
+            val duplicate = annual.copy(id = "duplicate")
+            LeavePrefs.recount(listOf(annual, duplicate))
+            assertEquals(13, LeavePrefs.previewRemaining(date, annual, night)["연차"])
+        } finally {
+            LeavePrefs.recount(emptyList())
+            LeavePrefs.selectEditing(previousEditing)
+            LeavePrefs.deleteWorkplace(workplace.id)
+        }
+    }
+
     @Test fun dayDutyIsAWorkShiftAndEarnsItsOwnWeight() {
         val duty = task("일근", "2026-09-10")
         assertTrue(duty.isShiftTask())

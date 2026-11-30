@@ -26,6 +26,7 @@ class WorkplaceLeaveTest {
         val a = LeavePrefs.addWorkplace("A회사", day("2030-01-01"), day("2030-06-30"))
         val b = LeavePrefs.addWorkplace("B회사", day("2030-07-01"), null)
         try {
+            assertTrue(a.id != b.id)
             LeavePrefs.selectEditing(a.id)
             LeavePrefs.updatePeriod("병가", LeavePeriod.YEAR)
             LeavePrefs.updateQuota("병가", 5)
