@@ -578,7 +578,7 @@ object LeavePrefs {
             }
             .sortedWith(compareByDescending<LeaveHistoryPeriod> { it.firstDay }.thenBy { LEAVE_TYPES.indexOf(it.type) })
 
-    /** Recount usage from the full task list (one count per day and kind). */
+    /** Recount weighted usage from the full task list. */
     fun recount(tasks: List<Task>) {
         lastTasks = tasks
         usage = countUsage(tasks)
@@ -648,6 +648,22 @@ object LeavePrefs {
 
     fun used(type: String, day: LocalDate): Int =
         periodKey(type, day)?.let { usage["$type|$it"] } ?: 0
+
+    /** Use the same weighted ledger for the editor draft as for saved leave. */
+    fun previewRemaining(day: LocalDate, saved: Task, draft: Task): Map<String, Int?> {
+        val before = saved.leaveEntries()
+        val after = draft.leaveEntries()
+        val unchanged = before == after && (before.isEmpty() ||
+            (saved.dueDate == draft.dueDate && saved.durationMinutes == draft.durationMinutes))
+        val preview = if (unchanged) null else countUsage(lastTasks.filterNot { it.id == saved.id } + draft)
+        return LEAVE_TYPES.associateWith { type ->
+            val extra = if (preview == null) 0 else {
+                val key = periodKey(type, day)?.let { "$type|$it" }
+                (key?.let { preview[it] } ?: 0) - used(type, day)
+            }
+            remaining(type, day, extra)
+        }
+    }
 
     /** Days left in the period containing [day]; null when no allowance is set. */
     fun remaining(type: String, day: LocalDate, extraUsed: Int = 0): Int? {

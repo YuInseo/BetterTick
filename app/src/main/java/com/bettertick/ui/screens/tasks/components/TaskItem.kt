@@ -469,9 +469,7 @@ fun shiftAwareColor(task: Task, day: LocalDate?, base: Color): Color =
 fun LeaveChipRow(
     day: LocalDate?,
     used: String?,
-    onToggle: ((String) -> Unit)?,
-    /** Unsaved edit (detail sheet): the leave the saved task has on [day]. */
-    savedUsed: String? = used
+    onToggle: ((String) -> Unit)?
 ) {
     // One straight line (scrolls if the row is narrow) with short labels.
     Row(
@@ -480,10 +478,7 @@ fun LeaveChipRow(
     ) {
         LEAVE_TYPES.forEach { type ->
             if (onToggle != null || used == type) {
-                val left = day?.let {
-                    val extra = (if (used == type) 1 else 0) - (if (savedUsed == type) 1 else 0)
-                    com.bettertick.ui.screens.tasks.LeavePrefs.remaining(type, it, extra)
-                }
+                val left = day?.let { com.bettertick.ui.screens.tasks.LeavePrefs.remaining(type, it) }
                 LeaveChip(
                     label = type,
                     selected = used == type,
@@ -506,17 +501,13 @@ fun ShiftDayPickers(
     kind: String,
     onPickKind: ((String) -> Unit)?,
     used: String?,
-    /** The leave the saved task has on [day] (the sheet edits a draft). */
-    savedUsed: String?,
+    balances: Map<String, Int?>,
     /** Toggles [type] on [day]: picking the used one again clears it. */
     onToggleLeave: ((String) -> Unit)?
 ) {
     var kindMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var leaveMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    fun leftFor(type: String): Int? = day?.let {
-        val extra = (if (used == type) 1 else 0) - (if (savedUsed == type) 1 else 0)
-        com.bettertick.ui.screens.tasks.LeavePrefs.remaining(type, it, extra)
-    }
+    fun leftFor(type: String): Int? = balances[type]
     fun leftLabel(left: Int?): String? = when {
         left == null -> null
         left >= 0 -> "${left}일 남음"

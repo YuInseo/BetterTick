@@ -693,7 +693,8 @@ fun TaskDetailSheet(
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 } else Spacer(Modifier.weight(1f))
                 // 근무 일정: 근무 · 휴가 칩을 목록 줄 오른쪽에.
-                val asShift = task.copy(title = title, leaves = leaves, dayShifts = dayShifts)
+                val asShift = task.copy(title = title, leaves = leaves, dayShifts = dayShifts,
+                    dueDate = dueTimestamp, durationMinutes = duration)
                 if (asShift.isShiftTask()) {
                     val day = asShift.shiftDay(occurrenceDate)
                     ShiftDayPickers(
@@ -703,7 +704,7 @@ fun TaskDetailSheet(
                             { kind -> dayShifts = asShift.withDayShift(day, kind).dayShifts }
                         } else null,
                         used = asShift.leaveOn(day),
-                        savedUsed = task.leaveOn(day),
+                        balances = day?.let { com.bettertick.ui.screens.tasks.LeavePrefs.previewRemaining(it, task, asShift) }.orEmpty(),
                         onToggleLeave = if (day != null) {
                             { type ->
                                 val t = asShift.withLeaveToggled(day, type)
