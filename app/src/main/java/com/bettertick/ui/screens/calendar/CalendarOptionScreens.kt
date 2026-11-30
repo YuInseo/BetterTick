@@ -794,10 +794,12 @@ fun CalendarFilterSheet(
 ) {
     var hidden by remember { mutableStateOf(CalendarPrefs.hiddenListIds) }
     var tagSel by remember { mutableStateOf(CalendarPrefs.tagFilter) }
+    var rotationOnly by remember { mutableStateOf(CalendarPrefs.rotationOnly) }
     val allLists = listOf("" to "기본함") + lists.map { it.id to it.name }
     ModalBottomSheet(
         onDismissRequest = {
             CalendarPrefs.updateFilter(hidden, tagSel)
+            CalendarPrefs.updateRotationOnly(rotationOnly)
             onDismiss()
         },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -814,9 +816,13 @@ fun CalendarFilterSheet(
                     Text("필터 보기 범위", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextPrimary, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
                         CalendarPrefs.updateFilter(hidden, tagSel)
+                        CalendarPrefs.updateRotationOnly(rotationOnly)
                         onDismiss()
                     }) { Text("완료", color = ThemeState.accentColor, fontWeight = FontWeight.SemiBold) }
                 }
+            }
+            item {
+                FilterCheckRow("주·야·비·휴만 보기", checked = rotationOnly) { rotationOnly = !rotationOnly }
             }
             item { FilterSectionTitle("목록") }
             item {
@@ -999,7 +1005,8 @@ fun buildCalendarShareText(title: String, dates: List<LocalDate>, tasks: List<Ta
     val dayFmt = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
     val sb = StringBuilder(title).append("\n")
     dates.forEach { d ->
-        val day = tasks.filter { it.occursOn(d) && !it.isAbandoned }
+        val day = tasks.filter { it.occursOn(d) && !it.isAbandoned &&
+            (!CalendarPrefs.rotationOnly || CalendarPrefs.passesFilter(it, d)) }
         if (day.isEmpty()) return@forEach
         sb.append("\n").append(d.format(dayFmt)).append("\n")
         day.sortedBy { it.dueDate?.toDate()?.time ?: Long.MAX_VALUE }.forEach { t ->
