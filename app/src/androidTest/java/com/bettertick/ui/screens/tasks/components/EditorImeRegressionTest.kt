@@ -19,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskMemo
+import com.bettertick.data.model.noteGrid
 import com.bettertick.ui.theme.BetterTickTheme
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.TickBlue
@@ -174,6 +175,43 @@ class EditorImeRegressionTest {
         }
         compose.onNodeWithText("배스").assertExists()
         compose.onNodeWithText("1").assertExists()
+    }
+
+    @Test fun databaseHeaderCanDeleteAndUndoWithoutRemovingLinkedBlocks() {
+        val source = TaskMemo(id = "fish", kind = "database", text = "강 물고기")
+        val table = source.copy(grid = source.noteGrid().put(
+            com.bettertick.data.model.NoteRecord("bass", values = mapOf("name" to "배스"))
+        ))
+        val chart = TaskMemo(id = "chart", kind = "chart", sourceId = table.id)
+        val linked = TaskMemo(id = "view", kind = "linked_database", sourceId = table.id)
+        val notes = androidx.compose.runtime.mutableStateListOf(table, chart, linked)
+        compose.setContent {
+            BetterTickTheme {
+                androidx.compose.foundation.layout.Column(Modifier.verticalScroll(rememberScrollState())) {
+                    TaskNoteEditor(notes, null, null, false, onAdd = { _, _ -> }, onAttach = {}, onFocusBlock = {})
+                }
+            }
+        }
+        compose.onAllNodesWithContentDescription("블록 메뉴").assertCountEquals(0)
+        fun requestDelete() {
+            compose.onNodeWithContentDescription("데이터베이스 메뉴").performClick()
+            compose.onNodeWithText("데이터베이스 삭제").performClick()
+            compose.onNodeWithText("데이터베이스를 삭제할까요?").assertExists()
+        }
+        requestDelete()
+        compose.onNodeWithText("취소").performClick()
+        compose.runOnIdle { assertEquals(listOf(table, chart, linked), notes.toList()) }
+
+        requestDelete()
+        compose.onNodeWithText("삭제").performClick()
+        compose.runOnIdle { assertEquals(listOf(chart, linked), notes.toList()) }
+        compose.onAllNodesWithText("연결할 데이터베이스").assertCountEquals(2)
+        compose.onNodeWithText("블록 삭제 취소").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(table, chart, linked), notes.toList())
+            assertEquals("배스", notes.first().grid?.rows?.single()?.values?.get("name"))
+        }
+        compose.onAllNodesWithText("연결할 데이터베이스").assertCountEquals(0)
     }
 
     private fun checkKeyboard(page: Boolean) {

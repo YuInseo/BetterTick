@@ -57,7 +57,8 @@ internal fun NotePrompt(title: String, initial: String, onClose: () -> Unit, onS
 
 @Composable
 internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (TaskMemo) -> Unit,
-                          workspace: NoteWorkspace?, openPage: (String) -> Unit) {
+                          workspace: NoteWorkspace?, openPage: (String) -> Unit,
+                          onRemoveDatabase: () -> Unit) {
     val linked = block.kind == NoteBlockKind.LINKED || block.kind == NoteBlockKind.CHART
     val standalone = block.kind == NoteBlockKind.CHART
     val candidates = sources.filter { it.kind == NoteBlockKind.DATABASE }
@@ -124,12 +125,23 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(block.text.ifBlank { source.text.ifBlank { if (standalone) "차트" else "데이터베이스" } },
                     modifier = Modifier.weight(1f).clickable { editTitle = true }.padding(vertical = 5.dp),
-                    fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                    fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
                 NoteAction(Icons.Outlined.Search, "레코드 검색") { searching = !searching; query = "" }
                 NoteAction(Icons.Outlined.Tune, "보기 설정") { settings = !settings }
                 if (linked) NoteAction(Icons.Outlined.Link, "원본 변경") { selectSource = true }
                 if (external) NoteAction(Icons.Outlined.OpenInNew, "원본 페이지 열기") { openPage(block.sourcePageId) }
                 else NoteAction(Icons.Outlined.Add, "레코드 추가", { newRow() })
+                if (block.kind == NoteBlockKind.DATABASE) Box {
+                    var menu by remember { mutableStateOf(false) }
+                    NoteAction(Icons.Outlined.MoreHoriz, "데이터베이스 메뉴") { menu = true }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("데이터베이스 삭제", color = MaterialTheme.colorScheme.error) },
+                            onClick = { menu = false; onRemoveDatabase() }
+                        )
+                    }
+                }
             }
             if (!standalone) Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 NoteChoice(active.name, views.map { it.id to it.name } + ("add" to "+ 새 보기")) { id ->
