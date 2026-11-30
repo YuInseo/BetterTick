@@ -216,6 +216,21 @@ private fun NoteBlockRow(
     val static = media || NoteBlockKind.isStatic(block.kind)
     val isCode = block.kind == NoteBlockKind.CODE
     val isToggle = NoteBlockKind.isToggle(block.kind)
+    var confirmDatabaseRemoval by remember { mutableStateOf(false) }
+    val requestRemoval = {
+        if (block.kind == NoteBlockKind.DATABASE) confirmDatabaseRemoval = true else onRemove()
+    }
+    if (confirmDatabaseRemoval) AlertDialog(
+        onDismissRequest = { confirmDatabaseRemoval = false },
+        title = { Text("데이터베이스를 삭제할까요?") },
+        text = { Text("이 블록의 레코드가 함께 삭제돼요. 연결된 차트와 보기는 삭제되지 않아요.") },
+        confirmButton = {
+            TextButton(onClick = { confirmDatabaseRemoval = false; onRemove() }) {
+                Text("삭제", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmDatabaseRemoval = false }) { Text("취소") } }
+    )
     // The field holds an invisible sentinel before the text, so Backspace at the
     // start (even in an empty block, where keyboards send nothing) deletes it and
     // we can see it. Everything outside the field works on the text without it.
@@ -309,7 +324,7 @@ private fun NoteBlockRow(
             else -> Modifier
         })) {
             when {
-                NoteBlockKind.isGrid(block.kind) -> NoteDataBlock(block, sources, onChange, workspace, onOpenPage)
+                NoteBlockKind.isGrid(block.kind) -> NoteDataBlock(block, sources, onChange, workspace, onOpenPage, requestRemoval)
                 NoteBlockKind.isRich(block.kind) -> RichDocumentBlock(block, sources, pagePath, pageChoices, workspace,
                     onOpenPage, onChange, canInsert) { kind, value -> onInsertAfter(kind, value, block.indent) }
                 media -> NoteMediaBlock(block)
@@ -495,7 +510,7 @@ private fun NoteBlockRow(
                         text = { Text(if (block.day.isBlank()) "${dateLabel(selectedDay.orEmpty())}에만 표시" else "공통으로 표시") },
                         onClick = { onChange(block.copy(day = if (block.day.isBlank()) selectedDay.orEmpty() else "")); menu = false })
                     DropdownMenuItem(text = { Text("복제") }, onClick = { onDuplicate(); menu = false })
-                    DropdownMenuItem(text = { Text("삭제", color = OverdueRed) }, onClick = { onRemove(); menu = false })
+                    DropdownMenuItem(text = { Text("삭제", color = OverdueRed) }, onClick = { menu = false; requestRemoval() })
                 }
             }
         }
