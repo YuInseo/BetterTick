@@ -38,8 +38,8 @@ class WorkplaceLeaveTest {
             assertEquals(a.id, LeavePrefs.workplaceOn(day("2030-03-02"))?.id)
             assertEquals(b.id, LeavePrefs.workplaceOn(day("2030-12-31"))?.id)
             // Same calendar year, but each company keeps its own count and allowance.
-            assertEquals(3, LeavePrefs.remaining("병가", day("2030-03-02")))
-            assertEquals(9, LeavePrefs.remaining("병가", day("2030-08-01")))
+            assertEquals(3.0, LeavePrefs.remaining("병가", day("2030-03-02")) ?: Double.NaN, 0.0)
+            assertEquals(9.0, LeavePrefs.remaining("병가", day("2030-08-01")) ?: Double.NaN, 0.0)
 
             val historyA = LeavePrefs.history(a.id)
             assertEquals(1, historyA.size)
@@ -71,21 +71,21 @@ class WorkplaceLeaveTest {
             LeavePrefs.updatePeriod("병가", LeavePeriod.MONTH)
             LeavePrefs.updateQuota("병가", 5)
             LeavePrefs.recount(listOf(sickDay("2031-03-10")))
-            assertEquals(4, LeavePrefs.remaining("병가", day("2031-03-01")))
+            assertEquals(4.0, LeavePrefs.remaining("병가", day("2031-03-01")) ?: Double.NaN, 0.0)
 
             LeavePrefs.updateMonthTotal("병가", day("2031-03-15"), 1)
             assertEquals(1, LeavePrefs.monthTotal("병가", day("2031-03-01")))
             assertEquals(1, LeavePrefs.quota("병가", day("2031-03-01")))
-            assertEquals(0, LeavePrefs.remaining("병가", day("2031-03-01")))
+            assertEquals(0.0, LeavePrefs.remaining("병가", day("2031-03-01")) ?: Double.NaN, 0.0)
             // Other months keep the rule.
-            assertEquals(5, LeavePrefs.remaining("병가", day("2031-04-01")))
+            assertEquals(5.0, LeavePrefs.remaining("병가", day("2031-04-01")) ?: Double.NaN, 0.0)
             // 0 typed in is still an allowance (→ 1일 초과).
             LeavePrefs.updateMonthTotal("병가", day("2031-03-15"), 0)
-            assertEquals(-1, LeavePrefs.remaining("병가", day("2031-03-01")))
+            assertEquals(-1.0, LeavePrefs.remaining("병가", day("2031-03-01")) ?: Double.NaN, 0.0)
 
             LeavePrefs.updateMonthTotal("병가", day("2031-03-15"), null)
             assertNull(LeavePrefs.monthTotal("병가", day("2031-03-01")))
-            assertEquals(4, LeavePrefs.remaining("병가", day("2031-03-01")))
+            assertEquals(4.0, LeavePrefs.remaining("병가", day("2031-03-01")) ?: Double.NaN, 0.0)
         } finally {
             LeavePrefs.deleteWorkplace(c.id)
             before.forEach { LeavePrefs.updateWorkplaceDates(it.id, it.start, it.end) }
@@ -103,18 +103,18 @@ class WorkplaceLeaveTest {
             LeavePrefs.updatePeriod("병가", LeavePeriod.YEAR)
             LeavePrefs.updateQuota("병가", 30)
             LeavePrefs.recount(listOf(sickDay("2032-03-10"), sickDay("2032-08-01")))
-            assertEquals(28, LeavePrefs.remaining("병가", day("2032-05-01")))
+            assertEquals(28.0, LeavePrefs.remaining("병가", day("2032-05-01")) ?: Double.NaN, 0.0)
             assertTrue(LeavePrefs.allowsMonthTotal("병가", day("2032-05-01")))
 
             // Typed in once for the year — every day of 2032 sees it, 2033 doesn't.
             LeavePrefs.updateMonthTotal("병가", day("2032-05-01"), 10)
             assertEquals(10, LeavePrefs.monthTotal("병가", day("2032-11-30")))
-            assertEquals(8, LeavePrefs.remaining("병가", day("2032-01-15")))
+            assertEquals(8.0, LeavePrefs.remaining("병가", day("2032-01-15")) ?: Double.NaN, 0.0)
             assertNull(LeavePrefs.monthTotal("병가", day("2033-01-01")))
-            assertEquals(30, LeavePrefs.remaining("병가", day("2033-01-01")))
+            assertEquals(30.0, LeavePrefs.remaining("병가", day("2033-01-01")) ?: Double.NaN, 0.0)
 
             LeavePrefs.updateMonthTotal("병가", day("2032-05-01"), null)
-            assertEquals(28, LeavePrefs.remaining("병가", day("2032-05-01")))
+            assertEquals(28.0, LeavePrefs.remaining("병가", day("2032-05-01")) ?: Double.NaN, 0.0)
         } finally {
             LeavePrefs.deleteWorkplace(d.id)
             before.forEach { LeavePrefs.updateWorkplaceDates(it.id, it.start, it.end) }

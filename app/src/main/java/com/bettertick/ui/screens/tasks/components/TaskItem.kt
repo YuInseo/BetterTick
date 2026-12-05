@@ -46,7 +46,9 @@ import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Tag
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.memosOn
-import com.bettertick.data.model.LEAVE_TYPES
+import com.bettertick.data.model.HALF_SICK_LEAVE_TYPES
+import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
+import com.bettertick.data.model.formatLeaveDays
 import com.bettertick.data.model.isShiftTask
 import com.bettertick.data.model.leaveOn
 import com.bettertick.data.model.shiftTitleOn
@@ -436,6 +438,8 @@ private fun formatClock(time: LocalTime): String {
 /** Color of a leave kind (병가 red, 지휴 purple). */
 fun leaveColor(type: String): Color = when (type) {
     "병가" -> Color(0xFFE5483F)
+    "전병가" -> Color(0xFFDA507C)
+    "후병가" -> Color(0xFFC85CAD)
     "연차" -> Color(0xFF35B36A)
     "특휴" -> Color(0xFFE59A1A)
     else -> Color(0xFF8E6CEF)
@@ -476,13 +480,13 @@ fun LeaveChipRow(
         modifier = Modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        LEAVE_TYPES.forEach { type ->
+        SELECTABLE_LEAVE_TYPES.forEach { type ->
             if (onToggle != null || used == type) {
                 val left = day?.let { com.bettertick.ui.screens.tasks.LeavePrefs.remaining(type, it) }
                 LeaveChip(
                     label = type,
                     selected = used == type,
-                    remaining = left?.let { if (it >= 0) "${it}일" else "${-it}일 초과" },
+                    remaining = left?.let { if (it >= 0) "${formatLeaveDays(it)}일" else "${formatLeaveDays(-it)}일 초과" },
                     onClick = onToggle?.let { { it(type) } }
                 )
             }
@@ -501,17 +505,17 @@ fun ShiftDayPickers(
     kind: String,
     onPickKind: ((String) -> Unit)?,
     used: String?,
-    balances: Map<String, Int?>,
+    balances: Map<String, Double?>,
     /** Toggles [type] on [day]: picking the used one again clears it. */
     onToggleLeave: ((String) -> Unit)?
 ) {
     var kindMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var leaveMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    fun leftFor(type: String): Int? = balances[type]
-    fun leftLabel(left: Int?): String? = when {
+    fun leftFor(type: String): Double? = balances[type]
+    fun leftLabel(left: Double?): String? = when {
         left == null -> null
-        left >= 0 -> "${left}일 남음"
-        else -> "${-left}일 초과"
+        left >= 0 -> "${formatLeaveDays(left)}일 남음"
+        else -> "${formatLeaveDays(-left)}일 초과"
     }
 
     Row(
@@ -548,7 +552,7 @@ fun ShiftDayPickers(
         Box {
             val left = used?.let { leftFor(it) }
             HeaderChip(
-                text = if (used == null) "휴가" else used + (left?.let { if (it >= 0) " ${it}일" else " ${-it}일 초과" } ?: ""),
+                text = if (used == null) "휴가" else used + (left?.let { if (it >= 0) " ${formatLeaveDays(it)}일" else " ${formatLeaveDays(-it)}일 초과" } ?: ""),
                 color = if (used != null) leaveColor(used) else TextSecondary,
                 filled = used != null,
                 enabled = onToggleLeave != null,
@@ -565,12 +569,13 @@ fun ShiftDayPickers(
                         if (used != null) onToggleLeave?.invoke(used)
                     }
                 )
-                LEAVE_TYPES.forEach { type ->
+                SELECTABLE_LEAVE_TYPES.forEach { type ->
                     val l = leftFor(type)
                     androidx.compose.material3.DropdownMenuItem(
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(type, color = leaveColor(type), fontWeight = FontWeight.SemiBold)
+                                Text(if (type in HALF_SICK_LEAVE_TYPES) "$type · 4시간" else type,
+                                    color = leaveColor(type), fontWeight = FontWeight.SemiBold)
                                 leftLabel(l)?.let {
                                     Spacer(Modifier.width(8.dp))
                                     Text(it, fontSize = 13.sp, color = if (l != null && l < 0) OverdueRed else TextSecondary)

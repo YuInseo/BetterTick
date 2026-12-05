@@ -40,7 +40,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.bettertick.data.model.LEAVE_TYPES
+import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.isShiftTask
 import com.bettertick.data.model.leaveOn
@@ -306,7 +306,7 @@ private fun DayCell(
     val maxVisibleTasks = MAX_CHIPS_PER_DAY
     val tasks = lookup.tasksOn(date)
     val leaveTypes = tasks.mapNotNull { task ->
-        task.takeIf { it.isShiftTask() }?.leaveOn(date)?.takeIf { it in LEAVE_TYPES }
+        task.takeIf { it.isShiftTask() }?.leaveOn(date)?.takeIf { it in SELECTABLE_LEAVE_TYPES }
     }.distinct()
     val leaveInk = leaveTypes.firstOrNull()?.let { calendarLeaveInk(it, ThemeState.isDark) }
     // Only the 1st of a month subscribes to the scrolling state.
@@ -469,6 +469,8 @@ fun CalendarTaskChip(
 internal fun calendarLeaveInk(type: String, dark: Boolean): Color =
     if (dark) leaveColor(type) else when (type) {
         "병가" -> Color(0xFFB82E25)
+        "전병가" -> Color(0xFFAB315A)
+        "후병가" -> Color(0xFF923877)
         "연차" -> Color(0xFF1D7440)
         "특휴" -> Color(0xFF8F5907)
         else -> Color(0xFF6D44C9) // 지휴

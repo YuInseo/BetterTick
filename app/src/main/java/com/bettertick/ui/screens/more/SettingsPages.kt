@@ -1,5 +1,6 @@
 package com.bettertick.ui.screens.more
 
+import com.bettertick.data.model.formatLeaveDays
 import android.content.Intent
 import android.media.RingtoneManager
 import android.net.Uri
@@ -655,7 +656,7 @@ private fun LeaveSummaryRow(type: String, today: java.time.LocalDate, onClick: (
             Spacer(Modifier.height(2.dp))
             Text(
                 (if (LeavePrefs.isAuto(type)) "빨간날 근무 자동 · " else "") +
-                    "${LeavePrefs.periodOf(type).label} · ${LeavePrefs.periodName(type)} ${used}일 사용" +
+                    "${LeavePrefs.periodOf(type).label} · ${LeavePrefs.periodName(type)} ${formatLeaveDays(used)}일 사용" +
                     (if (LeavePrefs.remaining(type, today) != null) " · ${LeavePrefs.remainingLabel(type, today)}" else "") +
                     (if (custom) " · 기간별 별도 설정" else ""),
                 fontSize = 12.sp, color = TextTertiary
@@ -817,7 +818,7 @@ fun LeaveTypeSettingsScreen(type: String, onBack: () -> Unit) {
         Text(
             (if (auto) "빨간날 근무 ${LeavePrefs.earnedIn(today)}일" +
                 (if (q - LeavePrefs.earnedIn(today) > 0) " + 추가 ${q - LeavePrefs.earnedIn(today)}일" else "") + " · " else "") +
-                "${LeavePrefs.periodName(type)} ${used}일 사용" +
+                "${LeavePrefs.periodName(type)} ${formatLeaveDays(used)}일 사용" +
                 (when {
                     period == LeavePeriod.SERVICE_YEAR && LeavePrefs.workStartDate == null -> " · 근무 시작일을 설정하세요."
                     period == LeavePeriod.SERVICE_YEAR && LeavePrefs.serviceYear(today) == 0 -> " · 시작일 이후부터 계산됩니다."

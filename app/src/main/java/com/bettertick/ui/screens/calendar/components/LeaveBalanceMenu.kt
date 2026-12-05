@@ -1,5 +1,6 @@
 package com.bettertick.ui.screens.calendar.components
 
+import com.bettertick.data.model.formatLeaveDays
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -56,7 +57,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
     fun label(type: String) = if (type == "연차") "연가" else type
     fun balance(type: String, day: LocalDate): String {
         val left = LeavePrefs.remaining(type, day) ?: return "설정"
-        return if (left < 0) "${-left}일 초과" else "${left}일"
+        return if (left < 0) "${formatLeaveDays(-left)}일 초과" else "${formatLeaveDays(left)}일"
     }
 
     Surface(
@@ -155,7 +156,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                                 Text(
                                     if (LeavePrefs.periodOf(type) == LeavePeriod.SERVICE_YEAR && LeavePrefs.workStartDate == null) "근무 시작일 미설정 · 눌러서 설정"
                                     else if (left == null) "지급 일수 미설정 · 눌러서 설정"
-                                    else "$period · 총 ${LeavePrefs.quota(type, day)}일 · 사용 ${LeavePrefs.used(type, day)}일",
+                                    else "$period · 총 ${LeavePrefs.quota(type, day)}일 · 사용 ${formatLeaveDays(LeavePrefs.used(type, day))}일",
                                     fontSize = 12.sp, color = TextTertiary
                                 )
                             }

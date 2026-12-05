@@ -93,6 +93,8 @@ private data class WidgetPalette(
  *  used as tints (like the shift chips), never as loud solid blocks. */
 private fun widgetLeaveColor(type: String): Color = when (type) {
     "병가" -> Color(0xFFFF8A80)
+    "전병가" -> Color(0xFFFF9DB7)
+    "후병가" -> Color(0xFFE9A0D3)
     "연차" -> Color(0xFF5FCB8F)
     "특휴" -> Color(0xFFF2B35B)
     else -> Color(0xFFA992F2)
