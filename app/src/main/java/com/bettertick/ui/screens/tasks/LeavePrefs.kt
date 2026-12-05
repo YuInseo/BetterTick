@@ -6,6 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bettertick.data.model.KoreanHolidays
 import com.bettertick.data.model.LEAVE_TYPES
+import com.bettertick.data.model.HALF_SICK_LEAVE_TYPES
+import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
+import com.bettertick.data.model.formatLeaveDays
+import com.bettertick.data.model.leaveAllowanceType
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.isWorkShift
 import com.bettertick.data.model.leaveEntries
@@ -70,7 +74,7 @@ data class LeaveHistoryPeriod(
     val label: String,
     /** Days given for the period; null when no allowance is set. */
     val allowance: Int?,
-    val used: Int,
+    val used: Double,
     /** Days the leave was taken, oldest first. */
     val days: List<LocalDate>,
     val firstDay: LocalDate
@@ -140,7 +144,7 @@ object LeavePrefs {
     val serviceQuotas: Map<String, Map<Int, Int>> get() = editing.serviceQuotas
 
     /** "type|period" → days used; period is "yyyy-MM", "yyyy" or "all". */
-    var usage by mutableStateOf<Map<String, Int>>(emptyMap())
+    var usage by mutableStateOf<Map<String, Double>>(emptyMap())
         private set
 
     /** 지휴 자동 계산: earned from shifts worked on red days. */
@@ -629,15 +633,23 @@ object LeavePrefs {
         return (java.time.temporal.ChronoUnit.DAYS.between(day, to.toLocalDate()) + 1).toInt().coerceIn(1, 7)
     }
 
-    /** Every leave taken, once per day and kind, with how many days it uses up ([leaveDays]). */
-    private fun weightedLeaves(tasks: List<Task>): List<Triple<LocalDate, String, Int>> =
+    /** Deduplicate each leave choice by day, then combine portions into the sick allowance. */
+    private fun weightedLeaves(tasks: List<Task>): List<Triple<LocalDate, String, Double>> =
         tasks.flatMap { t ->
-            t.leaveEntries().map { (day, type) -> Triple(day, type, leaveDays(t, day)) }
+            t.leaveEntries().map { (day, type) ->
+                Triple(day, type, if (type in HALF_SICK_LEAVE_TYPES) 0.5 else leaveDays(t, day).toDouble())
+            }
         }
             .groupBy { it.first to it.second }
             .map { (_, list) -> list.maxByOrNull { it.third }!! }
+            .groupBy { it.first to leaveAllowanceType(it.second) }
+            .map { (key, list) ->
+                // A whole sick day covers any same-day partial records, never charge twice.
+                val full = list.filterNot { it.second in HALF_SICK_LEAVE_TYPES }.maxOfOrNull { it.third }
+                Triple(key.first, key.second, full ?: list.sumOf { it.third })
+            }
 
-    fun countUsage(tasks: List<Task>): Map<String, Int> =
+    fun countUsage(tasks: List<Task>): Map<String, Double> =
         weightedLeaves(tasks)
             .filter { (day, type, _) ->
                 val wp = workplaceOn(day)
@@ -646,27 +658,31 @@ object LeavePrefs {
             .groupBy { (day, type, _) -> "$type|${periodKey(type, day)}" }
             .mapValues { (_, list) -> list.sumOf { it.third } }
 
-    fun used(type: String, day: LocalDate): Int =
-        periodKey(type, day)?.let { usage["$type|$it"] } ?: 0
+    fun used(type: String, day: LocalDate): Double {
+        val bucket = leaveAllowanceType(type)
+        return periodKey(bucket, day)?.let { usage["$bucket|$it"] } ?: 0.0
+    }
 
     /** Use the same weighted ledger for the editor draft as for saved leave. */
-    fun previewRemaining(day: LocalDate, saved: Task, draft: Task): Map<String, Int?> {
+    fun previewRemaining(day: LocalDate, saved: Task, draft: Task): Map<String, Double?> {
         val before = saved.leaveEntries()
         val after = draft.leaveEntries()
         val unchanged = before == after && (before.isEmpty() ||
             (saved.dueDate == draft.dueDate && saved.durationMinutes == draft.durationMinutes))
         val preview = if (unchanged) null else countUsage(lastTasks.filterNot { it.id == saved.id } + draft)
-        return LEAVE_TYPES.associateWith { type ->
-            val extra = if (preview == null) 0 else {
-                val key = periodKey(type, day)?.let { "$type|$it" }
-                (key?.let { preview[it] } ?: 0) - used(type, day)
+        return SELECTABLE_LEAVE_TYPES.associateWith { type ->
+            val bucket = leaveAllowanceType(type)
+            val extra = if (preview == null) 0.0 else {
+                val key = periodKey(bucket, day)?.let { "$bucket|$it" }
+                (key?.let { preview[it] } ?: 0.0) - used(bucket, day)
             }
-            remaining(type, day, extra)
+            remaining(bucket, day, extra)
         }
     }
 
     /** Days left in the period containing [day]; null when no allowance is set. */
-    fun remaining(type: String, day: LocalDate, extraUsed: Int = 0): Int? {
+    fun remaining(leave: String, day: LocalDate, extraUsed: Double = 0.0): Double? {
+        val type = leaveAllowanceType(leave)
         val wp = workplaceOn(day) ?: return null
         val q = quota(type, day)
         // A typed-in month total always counts as an allowance, even 0.
@@ -679,9 +695,9 @@ object LeavePrefs {
     }
 
     /** "3일 남음" / "1일 초과" for the chip; null when no allowance is set. */
-    fun remainingLabel(type: String, day: LocalDate, extraUsed: Int = 0): String? {
+    fun remainingLabel(type: String, day: LocalDate, extraUsed: Double = 0.0): String? {
         val r = remaining(type, day, extraUsed) ?: return null
-        return if (r >= 0) "${r}일 남음" else "${-r}일 초과"
+        return if (r >= 0) "${formatLeaveDays(r)}일 남음" else "${formatLeaveDays(-r)}일 초과"
     }
 
     /** "이번 달" / "올해" / "전체" — the period [day] falls in, for labels. */

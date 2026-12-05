@@ -1,5 +1,6 @@
 package com.bettertick.ui.screens.more
 
+import com.bettertick.data.model.formatLeaveDays
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -158,7 +159,7 @@ private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit) {
                                 Text(h.label, fontSize = 12.sp, color = TextTertiary)
                             }
                             Text(
-                                "${h.used}일 사용" + (h.allowance?.let { " / ${it}일" } ?: ""),
+                                "${formatLeaveDays(h.used)}일 사용" + (h.allowance?.let { " / ${it}일" } ?: ""),
                                 fontSize = 14.sp,
                                 color = if (h.allowance != null && h.used > h.allowance) DangerRed else TextSecondary
                             )

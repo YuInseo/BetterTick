@@ -180,6 +180,17 @@ val SHIFT_LABELS: Set<String> = setOf("주", "주간", "야", "야간", "비", "
 
 /** Leave kinds a shift can be marked with (특휴 = 특별휴가). */
 val LEAVE_TYPES: List<String> = listOf("지휴", "특휴", "병가", "연차")
+val HALF_SICK_LEAVE_TYPES: Set<String> = setOf("전병가", "후병가")
+val SELECTABLE_LEAVE_TYPES: List<String> = LEAVE_TYPES.flatMap {
+    if (it == "병가") listOf(it) + HALF_SICK_LEAVE_TYPES else listOf(it)
+}
+
+/** Both four-hour sick leave choices draw from the ordinary sick allowance. */
+fun leaveAllowanceType(type: String): String = if (type in HALF_SICK_LEAVE_TYPES) "병가" else type
+
+/** Leave amounts use whole and half days only, so avoid trailing .0 in the UI. */
+fun formatLeaveDays(days: Double): String =
+    if (days % 1.0 == 0.0) days.toLong().toString() else days.toString()
 
 /** "주", "야간 (병가)" … — a work-shift entry rather than a to-do. */
 fun Task.isShiftTask(): Boolean = normalizeShiftLabel(title) in SHIFT_LABELS
@@ -187,7 +198,7 @@ fun Task.isShiftTask(): Boolean = normalizeShiftLabel(title) in SHIFT_LABELS
 /** Leave written the old way, as "(병가)" at the end of the title. */
 private fun Task.legacyLeave(): String? {
     val m = Regex("""[(（]([^()（）]*)[)）]\s*$""").find(title.trim()) ?: return null
-    return LEAVE_TYPES.firstOrNull { m.groupValues[1].contains(it) }
+    return (HALF_SICK_LEAVE_TYPES + LEAVE_TYPES).firstOrNull { m.groupValues[1].contains(it) }
 }
 
 /** Leave used on [date] ("병가" / "지휴"), or null. */
