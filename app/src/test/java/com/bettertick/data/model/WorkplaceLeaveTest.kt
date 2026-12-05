@@ -44,10 +44,10 @@ class WorkplaceLeaveTest {
             val historyA = LeavePrefs.history(a.id)
             assertEquals(1, historyA.size)
             assertEquals("2030년", historyA[0].label)
-            assertEquals(2, historyA[0].used)
+            assertEquals(2.0, historyA[0].used, 0.0)
             assertEquals(5, historyA[0].allowance)
             assertEquals(listOf(day("2030-03-02"), day("2030-03-03")), historyA[0].days)
-            assertEquals(1, LeavePrefs.history(b.id).single().used)
+            assertEquals(1.0, LeavePrefs.history(b.id).single().used, 0.0)
 
             // A gap between jobs belongs to no workplace.
             LeavePrefs.updateWorkplaceDates(a.id, day("2030-01-01"), day("2030-05-31"))
