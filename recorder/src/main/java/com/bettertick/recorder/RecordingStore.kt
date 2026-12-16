@@ -14,6 +14,8 @@ data class Recording(
     val lastModified: Long,
     val uploaded: Boolean,
     val inProgress: Boolean,
+    val driveFirst: Boolean,
+    val driveReady: Boolean,
 )
 
 /**
@@ -25,6 +27,9 @@ class RecordingStore private constructor(private val context: Context) {
         context.applicationContext.getSharedPreferences("uploads", Context.MODE_PRIVATE)
     private val durations: SharedPreferences =
         context.applicationContext.getSharedPreferences("durations", Context.MODE_PRIVATE)
+
+    private val driveQueue: SharedPreferences =
+        context.applicationContext.getSharedPreferences("drive_first_queue", Context.MODE_PRIVATE)
 
     val dir: File = File(context.filesDir, "recordings").apply { mkdirs() }
 
@@ -44,17 +49,34 @@ class RecordingStore private constructor(private val context: Context) {
                     lastModified = it.lastModified(),
                     uploaded = uploads.contains(it.name),
                     inProgress = it.absolutePath == current,
+                    driveFirst = it.name.endsWith("_df.m4a"),
+                    driveReady = driveDestination(it.name) != null,
                 )
             }
     }
 
     fun newFile(name: String): File = File(dir, name)
 
+    /** Bound to the account selected when capture starts; never redirect on account switch. */
+    fun driveDestination(name: String): String? = driveQueue.getString(name, null)
+
+    fun bindDriveDestination(name: String, account: String): Boolean =
+        driveQueue.edit().putString(name, account).commit()
+
+    fun clearDriveDestination(name: String) {
+        driveQueue.edit().remove(name).apply()
+    }
+
+    fun hasPendingDriveFirst(account: String): Boolean =
+        dir.listFiles()?.any { it.isFile && it.name.endsWith(".m4a") &&
+            driveDestination(it.name) == account && !isUploaded(it.name) } == true
+
     fun isUploaded(name: String) = uploads.contains(name)
 
-    fun markUploaded(name: String, driveId: String) {
-        uploads.edit().putString(name, driveId).apply()
+    fun markUploaded(name: String, driveId: String): Boolean {
+        val committed = uploads.edit().putString(name, driveId).commit()
         refresh()
+        return committed
     }
 
     /** 업로드 기록을 지운다(다른 계정으로 바꿨을 때 다시 올리기 위해). */
@@ -64,7 +86,8 @@ class RecordingStore private constructor(private val context: Context) {
     }
 
     fun delete(file: File) {
-        file.delete()
+        if (!file.delete()) return
+        clearDriveDestination(file.name)
         durations.edit().remove(file.name).apply()
         refresh()
     }

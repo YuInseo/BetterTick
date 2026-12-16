@@ -26,7 +26,11 @@ class RecorderApp : Application() {
                 description = "새 버전 설치 안내"
             }
         )
-        if (Settings.get(this).autoBackup) BackupScheduler.schedulePeriodic(this)
+        val settings = Settings.get(this)
+        val account = settings.driveAccount
+        if (account != null && (settings.autoBackup || settings.driveFirst ||
+                RecordingStore.get(this).hasPendingDriveFirst(account))
+        ) BackupScheduler.schedulePeriodic(this)
         trackForeground()
     }
 

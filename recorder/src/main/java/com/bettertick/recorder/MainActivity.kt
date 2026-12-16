@@ -233,8 +233,15 @@ class MainActivity : ComponentActivity() {
     private suspend fun finishConnect(token: String) {
         val email = try {
             DriveClient.accountEmail(token)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: DriveClient.HttpException) {
+            val message = e.message ?: "드라이브에 연결하지 못했어요."
+            Settings.get(this).setLastBackupMessage(message)
+            toast(message)
+            return
         } catch (e: Exception) {
-            toast("계정 확인 실패: ${e.message}")
+            toast("드라이브 계정을 확인하지 못했어요.")
             return
         } ?: run {
             toast("계정 주소를 알 수 없어요")
@@ -247,7 +254,7 @@ class MainActivity : ComponentActivity() {
         }
         settings.setDriveAccount(email)
         settings.setLastBackupMessage("$email 에 연결됨")
-        if (settings.autoBackup) BackupScheduler.reschedule(this)
+        BackupScheduler.reschedule(this)
         toast("구글 드라이브에 연결했어요")
     }
 
@@ -348,6 +355,14 @@ private fun RecorderScreen(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("자동 분할 · ${splitIntervalLabel(settings.segmentMinutes)}")
+                }
+                if (settings.driveFirst && settings.driveAccount != null) {
+                    Text(
+                        "저장 위치 · Google Drive 우선",
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
                 }
                 if (settings.driveAccount == null) {
                     Spacer(Modifier.height(12.dp))
@@ -539,13 +554,49 @@ private fun BackupCard(settings: Settings.Values, onConnectDrive: () -> Unit) {
                 )
             }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            SwitchRow("파일이 끝나면 자동 백업", settings.autoBackup) {
+            Text("저장 위치", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !settings.driveFirst, onClick = {
+                    s.setDriveFirst(false)
+                    BackupScheduler.reschedule(ctx)
+                }, label = { Text("휴대폰 우선") })
+                FilterChip(selected = settings.driveFirst, enabled = settings.driveAccount != null, onClick = {
+                    if (s.driveAccount != null) {
+                        s.setDriveFirst(true)
+                        BackupScheduler.reschedule(ctx)
+                    }
+                }, label = { Text("Google Drive 우선") })
+            }
+            Text(
+                when {
+                    settings.driveFirst && settings.driveAccount == null ->
+                        "연결이 해제돼 새 녹음은 휴대폰에 저장돼요."
+                    settings.driveFirst ->
+                        "다음 녹음 파일부터 완료되는 즉시 우선 업로드해요. 연결이 안 되면 휴대폰에 남겨요."
+                    settings.driveAccount == null -> "Google Drive를 연결하면 우선 저장을 선택할 수 있어요."
+                    else -> "파일은 휴대폰에 먼저 저장돼요."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            settings.driveAccount?.let {
+                s.driveFolderId?.let { id ->
+                    TextButton(onClick = {
+                        val folder = Uri.Builder().scheme("https").authority("drive.google.com")
+                            .appendPath("drive").appendPath("folders").appendPath(id).build()
+                        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, folder)) }
+                            .onFailure { Toast.makeText(ctx, "드라이브 폴더를 열 수 없어요.", Toast.LENGTH_SHORT).show() }
+                    }) { Text("드라이브 폴더 열기") }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            SwitchRow(if (settings.driveFirst) "일반 녹음도 자동 백업" else "파일이 끝나면 자동 백업", settings.autoBackup) {
                 s.setAutoBackup(it); BackupScheduler.reschedule(ctx)
             }
-            SwitchRow("와이파이에서만", settings.wifiOnly, enabled = settings.autoBackup) {
+            SwitchRow("와이파이에서만", settings.wifiOnly) {
                 s.setWifiOnly(it); BackupScheduler.reschedule(ctx)
             }
-            SwitchRow("올린 뒤 휴대폰에서 지우기", settings.deleteAfterUpload) { s.setDeleteAfterUpload(it) }
+            SwitchRow("업로드 확인 후 휴대폰 사본 지우기", settings.deleteAfterUpload) { s.setDeleteAfterUpload(it) }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                 Text(
                     settings.lastBackupMessage ?: "",
@@ -555,7 +606,7 @@ private fun BackupCard(settings: Settings.Values, onConnectDrive: () -> Unit) {
                 )
                 OutlinedButton(
                     onClick = {
-                        BackupScheduler.backupNow(ctx)
+                        BackupScheduler.backupNow(ctx, manual = true)
                         Toast.makeText(ctx, "백업을 시작해요", Toast.LENGTH_SHORT).show()
                     },
                     enabled = settings.driveAccount != null,
@@ -572,6 +623,7 @@ private fun BackupCard(settings: Settings.Values, onConnectDrive: () -> Unit) {
                 TextButton(onClick = {
                     s.setDriveAccount(null)
                     s.setLastBackupMessage(null)
+                    BackupScheduler.reschedule(ctx)
                     confirmDisconnect = false
                 }) { Text("해제") }
             },
@@ -860,6 +912,9 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
                 Text(
                     buildString {
                         if (rec.inProgress) append("녹음 중 · ")
+                        if (rec.driveFirst && !rec.uploaded) {
+                            append(if (rec.driveReady) "드라이브 대기 · " else "휴대폰에 보관 · ")
+                        }
                         duration?.let { append(formatDuration(it)).append(" · ") }
                         append(formatSize(rec.sizeBytes))
                     },
