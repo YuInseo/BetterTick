@@ -32,6 +32,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -71,6 +74,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -95,6 +99,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,6 +109,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.auth.api.identity.Identity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -132,12 +138,14 @@ class MainActivity : ComponentActivity() {
     ) { res ->
         lifecycleScopeLaunch {
             try {
-                val data = res.data ?: error("연결을 취소했어요")
+                val data = res.data ?: return@lifecycleScopeLaunch
                 val result = Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data)
                 val token = result.accessToken ?: error("권한을 받지 못했어요")
                 finishConnect(token)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                toast("드라이브 연결 실패: ${e.message}")
+                showDriveConnectionError(e)
             }
         }
     }
@@ -203,10 +211,23 @@ class MainActivity : ComponentActivity() {
                 } else {
                     finishConnect(result.accessToken ?: error("권한을 받지 못했어요"))
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                toast("드라이브 연결 실패: ${e.message}")
+                showDriveConnectionError(e)
             }
         }
+    }
+
+    private fun showDriveConnectionError(error: Exception) {
+        val message = if (generateSequence<Throwable>(error) { it.cause }
+                .any { isDriveClientRegistrationError(it.message) }) {
+            "이 앱 버전의 구글 드라이브 인증 등록을 확인해야 해요. 녹음은 휴대폰에 남아 있어요."
+        } else {
+            "드라이브에 연결하지 못했어요. 녹음은 휴대폰에 남아 있어요."
+        }
+        Settings.get(this).setLastBackupMessage(message)
+        toast(message)
     }
 
     private suspend fun finishConnect(token: String) {
@@ -288,6 +309,7 @@ private fun RecorderScreen(
     DisposableEffect(Unit) { onDispose { player.stop() } }
 
     var tab by rememberSaveable { mutableStateOf(Tab.RECORD) }
+    var splitDialog by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         bottomBar = {
@@ -317,12 +339,19 @@ private fun RecorderScreen(
     ) { inner ->
         when (tab) {
             Tab.RECORD -> Column(
-                Modifier.fillMaxSize().padding(inner).padding(16.dp),
+                Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp),
             ) {
                 RecorderPanel(status, onRecord)
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = { splitDialog = true },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("자동 분할 · ${splitIntervalLabel(settings.segmentMinutes)}")
+                }
                 if (settings.driveAccount == null) {
                     Spacer(Modifier.height(12.dp))
-                    DriveHint(onConnectDrive)
+                    DriveHint(settings.lastBackupMessage, onConnectDrive)
                 }
             }
 
@@ -358,21 +387,33 @@ private fun RecorderScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item { BackupCard(settings, onConnectDrive) }
-                item { OptionsCard(settings, status.recording, onBatteryExempt) }
+                item { OptionsCard(settings, status.recording, onBatteryExempt) { splitDialog = true } }
                 item { StealthCard(settings) }
                 item { UpdateCard() }
             }
         }
     }
+    if (splitDialog) {
+        val context = LocalContext.current
+        SplitIntervalDialog(
+            selected = settings.segmentMinutes,
+            recording = status.recording,
+            onDismiss = { splitDialog = false },
+            onSave = {
+                Settings.get(context).setSegmentMinutes(it)
+                splitDialog = false
+            },
+        )
+    }
 }
 
 @Composable
-private fun DriveHint(onConnectDrive: () -> Unit) {
+private fun DriveHint(message: String?, onConnectDrive: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Cloud, null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.width(10.dp))
-            Text("구글 드라이브에 연결하면 녹음이 자동으로 백업돼요", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(message ?: "구글 드라이브에 연결하면 녹음이 자동으로 백업돼요", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             FilledTonalButton(onClick = onConnectDrive) { Text("연결") }
         }
     }
@@ -540,7 +581,65 @@ private fun BackupCard(settings: Settings.Values, onConnectDrive: () -> Unit) {
 }
 
 @Composable
-private fun OptionsCard(settings: Settings.Values, recording: Boolean, onBatteryExempt: () -> Unit) {
+private fun SplitIntervalDialog(selected: Int, recording: Boolean, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
+    var enabled by rememberSaveable { mutableStateOf(selected != 0) }
+    var hours by rememberSaveable { mutableStateOf(selected >= 60 && selected % 60 == 0) }
+    var amount by rememberSaveable {
+        mutableStateOf(if (hours) (selected / 60).toString() else (selected.takeIf { it > 0 } ?: 30).toString())
+    }
+    val value = if (enabled) parseSplitMinutes(amount, hours) else 0
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("녹음 자동 분할") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                SwitchRow("파일 자동으로 나누기", enabled) { enabled = it }
+                if (enabled) {
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = amount,
+                        onValueChange = { amount = it.filter { c -> c in '0'..'9' }.take(3) },
+                        label = { Text(if (hours) "간격 (시간)" else "간격 (분)") },
+                        supportingText = { Text(if (hours) "1~12시간" else "1~720분") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        isError = amount.isNotBlank() && value == null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    ChipRow(listOf(0 to "분", 1 to "시간"), if (hours) 1 else 0) { unit ->
+                        val newHours = unit == 1
+                        if (newHours != hours) {
+                            val current = parseSplitMinutes(amount, hours)
+                            amount = if (newHours) {
+                                current?.takeIf { it % 60 == 0 }?.div(60)?.toString() ?: "1"
+                            } else current?.toString() ?: "30"
+                            hours = newHours
+                        }
+                    }
+                    ChipRow(listOf(5 to "5분", 30 to "30분", 60 to "1시간"), value ?: -1) { preset ->
+                        hours = preset == 60
+                        amount = if (hours) "1" else preset.toString()
+                    }
+                }
+                Text(
+                    if (recording) "바뀐 간격은 다음 파일부터 적용돼요."
+                    else "중지할 때까지 새 파일로 이어서 녹음해요.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = value != null, onClick = { value?.let(onSave) }) { Text("저장") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
+    )
+}
+
+@Composable
+private fun OptionsCard(
+    settings: Settings.Values,
+    recording: Boolean,
+    onBatteryExempt: () -> Unit,
+    onSplit: () -> Unit,
+) {
     val s = Settings.get(LocalContext.current)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
@@ -554,9 +653,7 @@ private fun OptionsCard(settings: Settings.Values, recording: Boolean, onBattery
             }
             Spacer(Modifier.height(8.dp))
             Text("파일 나누기", style = MaterialTheme.typography.labelLarge)
-            ChipRow(listOf(0 to "안 나눔", 15 to "15분", 30 to "30분", 60 to "1시간"), settings.segmentMinutes) {
-                s.setSegmentMinutes(it)
-            }
+            OutlinedButton(onClick = onSplit) { Text(splitIntervalLabel(settings.segmentMinutes)) }
             Spacer(Modifier.height(4.dp))
             Text("음질 (비트레이트)", style = MaterialTheme.typography.labelLarge)
             ChipRow(
@@ -732,11 +829,11 @@ private class PlayerHolder {
     }
 }
 
-private val nameFormat = SimpleDateFormat("'rec_'yyyyMMdd_HHmmss'.m4a'", Locale.US)
+private val nameFormat = SimpleDateFormat("'rec_'yyyyMMdd_HHmmss", Locale.US)
 private val shownFormat = SimpleDateFormat("M월 d일 (E) a h:mm", Locale.KOREA)
 
 private fun displayName(file: File): String =
-    runCatching { nameFormat.parse(file.name)?.let { shownFormat.format(it) } }.getOrNull() ?: file.name
+    runCatching { nameFormat.parse(file.name.take(19))?.let { shownFormat.format(it) } }.getOrNull() ?: file.name
 
 @Composable
 private fun RecordingRow(rec: Recording, player: PlayerHolder) {
