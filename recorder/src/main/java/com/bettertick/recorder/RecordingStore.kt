@@ -40,8 +40,8 @@ class RecordingStore private constructor(private val context: Context) {
 
     fun refresh() {
         val current = RecorderState.status.value.currentFile
-        _items.value = (dir.listFiles { f -> f.isFile && f.name.endsWith(".m4a") } ?: emptyArray())
-            .sortedByDescending { it.name }
+        _items.value = (dir.listFiles { f -> f.isFile && (f.name.endsWith(".m4a") || isReplayWav(f.name)) } ?: emptyArray())
+            .sortedByDescending { it.name.removePrefix("rec_").removePrefix("replay_") }
             .map {
                 Recording(
                     file = it,

@@ -17,6 +17,12 @@ class RecorderApp : Application() {
             }
         )
         nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_REPLAY, "리플레이 녹음", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "리플레이 마이크 사용 상태, 저장, 종료를 표시합니다"
+                setShowBadge(false)
+            }
+        )
+        nm.createNotificationChannel(
             NotificationChannel(CHANNEL_BACKUP, "드라이브 백업", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "백업에 다시 로그인이 필요할 때 알립니다"
             }
@@ -59,6 +65,7 @@ class RecorderApp : Application() {
 
     companion object {
         const val CHANNEL_RECORDING = "recording"
+        const val CHANNEL_REPLAY = "replay"
         const val CHANNEL_BACKUP = "backup"
         const val CHANNEL_UPDATE = "update"
     }

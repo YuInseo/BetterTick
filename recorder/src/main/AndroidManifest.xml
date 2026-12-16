@@ -36,6 +36,12 @@
             android:foregroundServiceType="microphone"
             android:stopWithTask="false" />
 
+        <service
+            android:name=".ReplayService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"
+            android:stopWithTask="false" />
+
         <!-- 자체 업데이트 설치 세션의 결과를 받는다. -->
         <receiver
             android:name=".UpdateInstallReceiver"
