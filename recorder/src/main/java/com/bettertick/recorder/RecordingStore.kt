@@ -88,6 +88,7 @@ class RecordingStore private constructor(private val context: Context) {
     fun delete(file: File) {
         if (!file.delete()) return
         clearDriveDestination(file.name)
+        android.util.AtomicFile(File(context.filesDir, "transcripts/${file.name}.json")).delete()
         durations.edit().remove(file.name).apply()
         refresh()
     }
