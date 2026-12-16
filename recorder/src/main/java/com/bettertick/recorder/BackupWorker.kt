@@ -154,7 +154,9 @@ class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 }
                 if (isStopped || settings.driveAccount != account) return Result.success()
                 val recorded = store.markUploaded(file.name, result.id)
-                if (recorded && result.verified && settings.deleteAfterUpload && settings.driveAccount == account) {
+                if (recorded && result.verified && settings.deleteAfterUpload && settings.driveAccount == account &&
+                    !BookmarkStore(ctx).has(file.name)
+                ) {
                     store.delete(file)
                 }
                 if (!recorded || !result.verified) unverified++

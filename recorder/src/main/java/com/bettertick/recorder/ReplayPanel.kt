@@ -39,6 +39,10 @@ internal fun ReplayPanel(replay: ReplayState.Status, regularRecording: Boolean, 
                     onClick = { ReplayService.send(ctx, ReplayService.SAVE) },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(if (replay.saving) "저장 중…" else "직전 ${replay.seconds}초 저장") }
+                TextButton(
+                    enabled = replay.listening && replay.availableMs >= 100,
+                    onClick = { ReplayService.send(ctx, ReplayService.MARK) },
+                ) { Text("책갈피 표시") }
                 Text("끄면 아직 저장하지 않은 소리는 사라져요. 알림에서도 저장하거나 끌 수 있어요.",
                     style = MaterialTheme.typography.bodySmall)
             } else {

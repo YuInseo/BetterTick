@@ -21,6 +21,8 @@ class Settings private constructor(context: Context) {
         val stereo: Boolean,
         val sampleRate: Int,
         val stealth: Boolean,
+        val bookmarkShake: Boolean,
+        val bookmarkScreen: Boolean,
         val driveAccount: String?,
         val lastBackupMessage: String?,
     )
@@ -38,6 +40,8 @@ class Settings private constructor(context: Context) {
         stereo = prefs.getBoolean(K_STEREO, true),
         sampleRate = prefs.getInt(K_SAMPLE_RATE, 48_000),
         stealth = prefs.getBoolean(K_STEALTH, false),
+        bookmarkShake = prefs.getBoolean("bookmark_shake", false),
+        bookmarkScreen = prefs.getBoolean("bookmark_screen", false),
         driveAccount = prefs.getString(K_ACCOUNT, null),
         lastBackupMessage = prefs.getString(K_LAST_MSG, null),
     )
@@ -70,6 +74,8 @@ class Settings private constructor(context: Context) {
     fun setBitrateKbps(v: Int) = put { putInt(K_BITRATE, v) }
     fun setStereo(v: Boolean) = put { putBoolean(K_STEREO, v) }
     fun setSampleRate(v: Int) = put { putInt(K_SAMPLE_RATE, v) }
+    fun setBookmarkShake(v: Boolean) = put { putBoolean("bookmark_shake", v) }
+    fun setBookmarkScreen(v: Boolean) = put { putBoolean("bookmark_screen", v) }
     fun setStealth(v: Boolean) = put { putBoolean(K_STEALTH, v) }
     fun setLastBackupMessage(v: String?) = put { putString(K_LAST_MSG, v) }
     fun setDriveAccount(v: String?) = put {
