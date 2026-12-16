@@ -120,17 +120,19 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
-    private var pendingStart = false
+    // 0 means regular recording; positive values are replay buffer seconds.
+    private var pendingCapture: Int? = null
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted ->
+        val mode = pendingCapture
+        pendingCapture = null
         if (granted[Manifest.permission.RECORD_AUDIO] == true || hasMic()) {
-            if (pendingStart) RecordingService.send(this, RecordingService.ACTION_START)
+            if (mode != null) launchCapture(mode)
         } else {
             Toast.makeText(this, "녹음하려면 마이크 권한이 필요해요", Toast.LENGTH_LONG).show()
         }
-        pendingStart = false
     }
 
     private val authLauncher = registerForActivityResult(
@@ -152,18 +154,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingCapture = savedInstanceState?.getInt("pendingCapture", -1)?.takeIf { it >= 0 }
         enableEdgeToEdge()
         setContent {
             RecorderTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     RecorderScreen(
-                        onRecord = ::startRecording,
+                        onRecord = { requestCapture(0) },
+                        onReplay = ::requestCapture,
                         onConnectDrive = ::connectDrive,
                         onBatteryExempt = ::requestBatteryExemption,
                     )
                 }
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        pendingCapture?.let { outState.putInt("pendingCapture", it) }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onResume() {
@@ -185,7 +194,7 @@ class MainActivity : ComponentActivity() {
     private fun hasMic() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    private fun startRecording() {
+    private fun requestCapture(replaySeconds: Int) {
         val needed = buildList {
             if (!hasMic()) add(Manifest.permission.RECORD_AUDIO)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -194,11 +203,22 @@ class MainActivity : ComponentActivity() {
             ) add(Manifest.permission.POST_NOTIFICATIONS)
         }
         if (needed.isEmpty()) {
-            RecordingService.send(this, RecordingService.ACTION_START)
+            launchCapture(replaySeconds)
         } else {
-            pendingStart = true
+            pendingCapture = replaySeconds
             permissionLauncher.launch(needed.toTypedArray())
         }
+    }
+
+    private fun launchCapture(replaySeconds: Int) {
+        if (replaySeconds > 0 && !ReplayService.notificationsVisible(this)) {
+            toast("리플레이를 켜려면 Daydrift 녹음의 알림을 허용해 주세요.")
+            return
+        }
+        runCatching {
+            if (replaySeconds > 0) ReplayService.send(this, ReplayService.START, replaySeconds)
+            else RecordingService.send(this, RecordingService.ACTION_START)
+        }.onFailure { toast("마이크를 시작하지 못했어요. 앱 화면에서 다시 시도해 주세요.") }
     }
 
     private fun connectDrive() {
@@ -305,11 +325,13 @@ private enum class Tab(val label: String) { RECORD("녹음"), LIST("목록"), SE
 @Composable
 private fun RecorderScreen(
     onRecord: () -> Unit,
+    onReplay: (Int) -> Unit,
     onConnectDrive: () -> Unit,
     onBatteryExempt: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val status by RecorderState.status.collectAsState()
+    val replay by ReplayState.status.collectAsState()
     val settings by Settings.get(ctx).state.collectAsState()
     val items by RecordingStore.get(ctx).items.collectAsState()
     val player = remember { PlayerHolder() }
@@ -348,13 +370,21 @@ private fun RecorderScreen(
             Tab.RECORD -> Column(
                 Modifier.fillMaxSize().padding(inner).verticalScroll(rememberScrollState()).padding(16.dp),
             ) {
-                RecorderPanel(status, onRecord)
+                if (replay.active) {
+                    ReplayPanel(replay, regularRecording = false, onStart = onReplay)
+                } else {
+                    RecorderPanel(status, onRecord)
+                }
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(
                     onClick = { splitDialog = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("자동 분할 · ${splitIntervalLabel(settings.segmentMinutes)}")
+                }
+                if (!replay.active) {
+                    Spacer(Modifier.height(10.dp))
+                    ReplayPanel(replay, regularRecording = status.recording, onStart = onReplay)
                 }
                 if (settings.driveFirst && settings.driveAccount != null) {
                     Text(
@@ -884,8 +914,13 @@ private class PlayerHolder {
 private val nameFormat = SimpleDateFormat("'rec_'yyyyMMdd_HHmmss", Locale.US)
 private val shownFormat = SimpleDateFormat("M월 d일 (E) a h:mm", Locale.KOREA)
 
-private fun displayName(file: File): String =
-    runCatching { nameFormat.parse(file.name.take(19))?.let { shownFormat.format(it) } }.getOrNull() ?: file.name
+private fun displayName(file: File): String {
+    val replay = isReplayWav(file.name)
+    val dateName = if (replay) "rec_" + file.name.removePrefix("replay_") else file.name
+    val shown = runCatching { nameFormat.parse(dateName.take(19))?.let { shownFormat.format(it) } }.getOrNull()
+        ?: return file.name
+    return if (replay) "리플레이 · $shown" else shown
+}
 
 @Composable
 private fun RecordingRow(rec: Recording, player: PlayerHolder) {
@@ -894,6 +929,7 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
     val duration by produceState<Long?>(null, rec.file.name, rec.inProgress, rec.sizeBytes) {
         value = withContext(Dispatchers.IO) { store.durationMs(rec) }
     }
+    val replay = isReplayWav(rec.file.name)
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -922,7 +958,7 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Icon(
+            if (!replay) Icon(
                 when {
                     rec.uploaded -> Icons.Filled.CloudDone
                     else -> Icons.Filled.CloudUpload
@@ -943,7 +979,7 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
                             menu = false
                             val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", rec.file)
                             val send = Intent(Intent.ACTION_SEND)
-                                .setType("audio/mp4")
+                                .setType(if (replay) "audio/wav" else "audio/mp4")
                                 .putExtra(Intent.EXTRA_STREAM, uri)
                                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             ctx.startActivity(Intent.createChooser(send, "녹음 공유"))

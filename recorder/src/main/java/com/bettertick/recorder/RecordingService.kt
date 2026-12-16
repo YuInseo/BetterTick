@@ -68,6 +68,12 @@ class RecordingService : Service() {
 
     private fun startSession() {
         if (recorder != null) return
+        if (ReplayState.status.value.active) {
+            Settings.get(this).wasRecording = false
+            RecorderState.status.value = RecorderState.Status(error = "리플레이를 끈 뒤 일반 녹음을 시작해 주세요.")
+            stopSelf()
+            return
+        }
         if (!goForeground()) {
             Settings.get(this).wasRecording = false
             RecorderState.status.value = RecorderState.Status(error = "녹음을 시작할 수 없어요 (마이크 권한 확인)")

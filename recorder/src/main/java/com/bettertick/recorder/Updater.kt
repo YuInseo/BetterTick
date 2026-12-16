@@ -132,7 +132,7 @@ object Updater {
                 ?: return Outcome.Failed("다운로드 실패: ${lastDownloadError ?: "(원인 불명)"}")
 
             // 녹음 중일 수 있으니, 사용자가 직접 누른 게 아니면 앱을 나갈 때 조용히 설치.
-            if (trigger != Trigger.USER && canInstallSilently(app) && isForeground) {
+            if (ReplayState.status.value.active || (trigger != Trigger.USER && canInstallSilently(app) && isForeground)) {
                 pending = apk to release.versionName
                 return Outcome.Ready(release.versionName)
             }
@@ -147,6 +147,7 @@ object Updater {
     }
 
     fun onAppBackground(context: Context) {
+        if (ReplayState.status.value.active) return
         val (apk, name) = pending ?: return
         pending = null
         if (!apk.exists()) return
