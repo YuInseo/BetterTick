@@ -48,6 +48,10 @@ jobs:
           chmod +x ./gradlew
           ./gradlew :recorder:assembleDebug :recorder:testDebugUnitTest --console=plain
 
+      - name: Test transcript relay without API access
+        working-directory: recorder/transcript-relay
+        run: python3 -m unittest -v
+
       - name: Lint (참고용)
         continue-on-error: true
         run: ./gradlew :recorder:lintDebug --console=plain

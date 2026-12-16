@@ -313,6 +313,9 @@ private fun RecorderScreen(
     val settings by Settings.get(ctx).state.collectAsState()
     val items by RecordingStore.get(ctx).items.collectAsState()
     val player = remember { PlayerHolder() }
+    val transcriptSettings = remember(ctx) { TranscriptSettings(ctx) }
+    var transcriptConfig by remember { mutableStateOf(transcriptSettings.read()) }
+    var captionFile by remember { mutableStateOf<File?>(null) }
     DisposableEffect(Unit) { onDispose { player.stop() } }
 
     var tab by rememberSaveable { mutableStateOf(Tab.RECORD) }
@@ -392,7 +395,17 @@ private fun RecorderScreen(
                     }
                 }
                 items(items, key = { it.file.name }) { rec ->
-                    RecordingRow(rec, player)
+                    RecordingRow(
+                        rec, player,
+                        onPlay = {
+                            if (player.playing == rec.file.name) player.stop()
+                            else if (transcriptConfig?.automatic == true) {
+                                captionFile = rec.file
+                                player.playFrom(rec.file)
+                            } else player.playFrom(rec.file)
+                        },
+                        onTranscript = { captionFile = rec.file },
+                    )
                 }
             }
 
@@ -402,11 +415,27 @@ private fun RecorderScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item { BackupCard(settings, onConnectDrive) }
+                item {
+                    TranscriptSettingsCard(
+                        transcriptConfig,
+                        onSave = { config ->
+                            if (config == null) transcriptSettings.clear() else transcriptSettings.save(config)
+                            transcriptConfig = config
+                        },
+                    )
+                }
                 item { OptionsCard(settings, status.recording, onBatteryExempt) { splitDialog = true } }
                 item { StealthCard(settings) }
                 item { UpdateCard() }
             }
         }
+    }
+    captionFile?.let { file ->
+        TranscriptPlayer(
+            file = file, title = displayName(file), player = player, config = transcriptConfig,
+            onDismiss = { captionFile = null },
+            onSettings = { captionFile = null; tab = Tab.SETTINGS },
+        )
     }
     if (splitDialog) {
         val context = LocalContext.current
@@ -854,20 +883,42 @@ private fun ChipRow(options: List<Pair<Int, String>>, selected: Int, onSelect: (
 
 // ─── 목록 ───
 
-private class PlayerHolder {
+internal class PlayerHolder {
     var playing by mutableStateOf<String?>(null)
+        private set
+    private var loaded: String? = null
     private var mp: MediaPlayer? = null
 
-    fun toggle(file: File) {
-        if (playing == file.name) { stop(); return }
+    fun length(file: File): Long = if (loaded == file.name) runCatching { mp?.duration?.toLong() ?: 0L }.getOrDefault(0) else 0
+    fun position(file: File): Long =
+        if (loaded == file.name) runCatching { mp?.currentPosition?.toLong() ?: 0L }.getOrDefault(0) else 0
+
+    fun togglePause(file: File) {
+        if (loaded == file.name && playing == file.name) {
+            runCatching { mp?.pause() }.onSuccess { playing = null }
+        } else playFrom(file, position(file).takeIf { it < length(file) } ?: 0L)
+    }
+
+    fun playFrom(file: File, atMs: Long = 0L) {
+        if (loaded == file.name && mp != null) {
+            runCatching {
+                val active = checkNotNull(mp)
+                active.seekTo(atMs.coerceIn(0L, active.duration.toLong().coerceAtLeast(0)), MediaPlayer.SEEK_CLOSEST)
+                active.start()
+                playing = file.name
+            }.onFailure { stop() }
+            return
+        }
         stop()
         val p = MediaPlayer()
         try {
             p.setDataSource(file.absolutePath)
-            p.setOnCompletionListener { stop() }
+            p.setOnCompletionListener { if (mp === p) playing = null }
             p.prepare()
+            if (atMs > 0) p.seekTo(atMs.coerceAtMost(p.duration.toLong()), MediaPlayer.SEEK_CLOSEST)
             p.start()
             mp = p
+            loaded = file.name
             playing = file.name
         } catch (e: Exception) {
             p.release()
@@ -877,6 +928,7 @@ private class PlayerHolder {
     fun stop() {
         mp?.let { runCatching { it.stop() }; it.release() }
         mp = null
+        loaded = null
         playing = null
     }
 }
@@ -888,7 +940,7 @@ private fun displayName(file: File): String =
     runCatching { nameFormat.parse(file.name.take(19))?.let { shownFormat.format(it) } }.getOrNull() ?: file.name
 
 @Composable
-private fun RecordingRow(rec: Recording, player: PlayerHolder) {
+private fun RecordingRow(rec: Recording, player: PlayerHolder, onPlay: () -> Unit, onTranscript: () -> Unit) {
     val ctx = LocalContext.current
     val store = RecordingStore.get(ctx)
     val duration by produceState<Long?>(null, rec.file.name, rec.inProgress, rec.sizeBytes) {
@@ -904,7 +956,7 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { player.toggle(rec.file) }, enabled = !rec.inProgress) {
+            IconButton(onClick = onPlay, enabled = !rec.inProgress) {
                 Icon(if (isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow, if (isPlaying) "멈춤" else "재생")
             }
             Column(Modifier.weight(1f)) {
@@ -936,6 +988,10 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
                     Icon(Icons.Filled.MoreVert, "메뉴")
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("가사형 자막") },
+                        onClick = { menu = false; onTranscript() },
+                    )
                     DropdownMenuItem(
                         text = { Text("공유") },
                         leadingIcon = { Icon(Icons.Filled.Share, null) },
