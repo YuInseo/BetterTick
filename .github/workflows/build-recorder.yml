@@ -10,6 +10,8 @@ on:
     branches: [ recorder ]
     paths-ignore:
       - '**/*.md'
+  pull_request:
+    branches: [ recorder ]
   workflow_dispatch:
 
 concurrency:
@@ -38,13 +40,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Build recorder APK
+      - name: Build and test recorder APK
         env:
           CI_VERSION_CODE: ${{ github.run_number }}
           CI_VERSION_NAME: 0.1.${{ github.run_number }}
         run: |
           chmod +x ./gradlew
-          ./gradlew :recorder:assembleDebug --console=plain
+          ./gradlew :recorder:assembleDebug :recorder:testDebugUnitTest --console=plain
 
       - name: Lint (참고용)
         continue-on-error: true
@@ -59,6 +61,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Publish release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/recorder'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CODE: ${{ github.run_number }}

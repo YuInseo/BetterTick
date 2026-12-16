@@ -40,6 +40,10 @@ class RecordingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var recorder: MediaRecorder? = null
     private var currentFile: File? = null
+    private var finishedFile: File? = null
+    private var segmentStartMs = 0L
+    private var segmentLimitMs: Long? = null
+    private var splitJob: Job? = null
     private var levelJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -72,16 +76,16 @@ class RecordingService : Service() {
         acquireWakeLock()
         RecorderState.status.value = RecorderState.Status(recording = true)
         Settings.get(this).wasRecording = true
-        if (!startSegment()) {
-            stopSession()
-        }
+        if (!startSegment()) stopSession(RecorderState.status.value.error)
     }
 
-    private fun stopSession() {
-        finishSegment()
+    private fun stopSession(error: String? = null) {
+        val saved = finishSegment()
         levelJob?.cancel()
         RecorderState.level.value = 0f
-        RecorderState.status.value = RecorderState.Status()
+        RecorderState.status.value = RecorderState.Status(
+            error = error ?: if (!saved) SAVE_ERROR else null,
+        )
         Settings.get(this).wasRecording = false
         releaseWakeLock()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -99,6 +103,7 @@ class RecordingService : Service() {
             accumulatedMs = s.elapsedMs(),
             runningSince = null,
         )
+        splitJob?.cancel()
         RecorderState.level.value = 0f
         updateNotification()
     }
@@ -109,6 +114,7 @@ class RecordingService : Service() {
         if (!s.paused) return
         runCatching { r.resume() }.onFailure { Log.w(TAG, "resume", it); return }
         RecorderState.status.value = s.copy(paused = false, runningSince = SystemClock.elapsedRealtime())
+        scheduleSplit(r)
         updateNotification()
     }
 
@@ -118,7 +124,10 @@ class RecordingService : Service() {
         val settings = Settings.get(this)
         val store = RecordingStore.get(this)
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = store.newFile("rec_$stamp.m4a")
+        val id = java.util.UUID.randomUUID().toString().take(8)
+        val target = store.newFile("rec_${stamp}_$id.m4a")
+        // Backup and the saved list only scan .m4a; never expose an unfinished container.
+        val file = store.newFile("${target.name}.part")
 
         @Suppress("DEPRECATION")
         val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this) else MediaRecorder()
@@ -130,20 +139,10 @@ class RecordingService : Service() {
             r.setAudioSamplingRate(settings.sampleRate)
             r.setAudioEncodingBitRate(settings.bitrateKbps * 1000)
             r.setOutputFile(file.absolutePath)
-            if (settings.segmentMinutes > 0) {
-                r.setMaxDuration(settings.segmentMinutes * 60_000)
-            }
-            r.setOnInfoListener { _, what, _ ->
-                if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) {
-                    // 이 콜백 안에서 바로 release하지 않고 다음 차례에 조각을 바꾼다.
-                    scope.launch { rotateSegment() }
-                }
-            }
-            r.setOnErrorListener { _, what, extra ->
+            r.setOnErrorListener { failed, what, extra ->
                 Log.e(TAG, "recorder error $what/$extra")
                 scope.launch {
-                    RecorderState.status.value = RecorderState.status.value.copy(error = "녹음 오류 ($what)")
-                    rotateSegment()
+                    if (recorder === failed) stopSession("녹음이 중단됐어요 ($what)")
                 }
             }
             r.prepare()
@@ -158,7 +157,10 @@ class RecordingService : Service() {
 
         recorder = r
         currentFile = file
+        finishedFile = target
         val s = RecorderState.status.value
+        segmentStartMs = s.accumulatedMs
+        segmentLimitMs = splitDurationMs(settings.segmentMinutes)
         RecorderState.status.value = s.copy(
             recording = true,
             paused = false,
@@ -169,34 +171,64 @@ class RecordingService : Service() {
         )
         store.refresh()
         startLevelMeter()
+        scheduleSplit(r)
         updateNotification()
         return true
     }
 
-    /** 지금 조각을 마무리하고 새 조각을 시작한다. 시간은 이어서 센다. */
-    private fun rotateSegment() {
-        if (recorder == null) return
-        val s = RecorderState.status.value
-        val elapsed = s.elapsedMs()
-        finishSegment()
-        RecorderState.status.value = s.copy(accumulatedMs = elapsed, runningSince = null)
-        if (!startSegment()) stopSession()
+    /**
+     * setMaxDuration() stops asynchronously, so its callback may race with stop().
+     * Own the stopping boundary instead, and count recorded time only (not pauses).
+     */
+    private fun scheduleSplit(expected: MediaRecorder) {
+        splitJob?.cancel()
+        val limit = segmentLimitMs ?: return
+        splitJob = scope.launch {
+            while (recorder === expected && !RecorderState.status.value.paused) {
+                val left = splitRemainingMs(limit, segmentStartMs, RecorderState.status.value.elapsedMs())
+                if (left == 0L) {
+                    splitJob = null
+                    rotateSegment(expected)
+                    return@launch
+                }
+                delay(left)
+            }
+        }
     }
 
-    private fun finishSegment() {
-        val r = recorder ?: return
+    /** Finalize once, then immediately open the next AAC file in the same session. */
+    private fun rotateSegment(expected: MediaRecorder) {
+        if (recorder !== expected) return
+        val s = RecorderState.status.value
+        if (s.paused) return
+        val elapsed = s.elapsedMs()
+        if (!finishSegment()) {
+            stopSession(SAVE_ERROR)
+            return
+        }
+        RecorderState.status.value = s.copy(accumulatedMs = elapsed, runningSince = null, currentFile = null)
+        if (!startSegment()) stopSession(RecorderState.status.value.error)
+    }
+
+    private fun finishSegment(): Boolean {
+        splitJob?.cancel()
+        splitJob = null
+        val r = recorder ?: return true
         val file = currentFile
+        val target = finishedFile
         recorder = null
         currentFile = null
-        val ok = runCatching { r.stop() }.isSuccess
+        finishedFile = null
+        val ok = runCatching { r.stop() }.onFailure { Log.w(TAG, "stop", it) }.isSuccess
         runCatching { r.release() }
-        if (file != null) {
-            // 너무 짧아 stop()이 실패하면 깨진 파일이 남으므로 지운다.
-            if (!ok || file.length() < 1024) file.delete()
-        }
+        val saved = ok && file != null && target != null && file.length() > 0L &&
+            !target.exists() && file.renameTo(target)
+        if (!saved && file != null && file.length() == 0L) file.delete()
         RecorderState.status.value = RecorderState.status.value.copy(currentFile = null)
         RecordingStore.get(this).refresh()
-        if (Settings.get(this).autoBackup) BackupScheduler.backupNow(this)
+        val settings = Settings.get(this)
+        if (saved && settings.autoBackup && settings.driveAccount != null) BackupScheduler.backupNow(this)
+        return saved
     }
 
     /**
@@ -333,6 +365,7 @@ class RecordingService : Service() {
 
     companion object {
         private const val TAG = "RecordingService"
+        private const val SAVE_ERROR = "이번 파일을 완료하지 못해 녹음을 멈췄어요. 이전에 저장된 파일은 그대로예요."
         private const val NOTIFICATION_ID = 1
         const val ACTION_START = "start"
         const val ACTION_PAUSE = "pause"
