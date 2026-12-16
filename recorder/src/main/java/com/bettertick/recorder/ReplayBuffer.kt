@@ -7,9 +7,11 @@ internal class ReplayBuffer(private val capacity: Int) {
     private val pcm = ShortArray(capacity)
     private var next = 0
     private var used = 0
+    private var total = 0L
 
     @Synchronized fun append(source: ShortArray, count: Int) {
         require(count in 0..source.size)
+        total += count
         val n = count.coerceAtMost(capacity)
         val offset = count - n
         val first = minOf(n, capacity - next)
@@ -31,11 +33,14 @@ internal class ReplayBuffer(private val capacity: Int) {
     }
 
     @Synchronized fun size(): Int = used
+    @Synchronized fun frameAt(): Long = total
+    @Synchronized fun capture(): Pair<Long, ShortArray> = total to snapshot()
 
     @Synchronized fun clear() {
         pcm.fill(0)
         next = 0
         used = 0
+        total = 0
     }
 }
 

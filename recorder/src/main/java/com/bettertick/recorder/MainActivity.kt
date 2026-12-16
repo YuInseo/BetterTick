@@ -432,6 +432,7 @@ private fun RecorderScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item { BackupCard(settings, onConnectDrive) }
+                item { BookmarkOptionsCard(settings) }
                 item { OptionsCard(settings, status.recording, onBatteryExempt) { splitDialog = true } }
                 item { StealthCard(settings) }
                 item { UpdateCard() }
@@ -542,6 +543,13 @@ private fun RecorderPanel(status: RecorderState.Status, onRecord: () -> Unit) {
                     }
                 }
             }
+            if (status.recording) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    enabled = !status.paused,
+                    onClick = { RecordingService.send(ctx, RecordingService.ACTION_BOOKMARK) },
+                ) { Text("책갈피 추가 · ${status.bookmarkCount}개") }
+            }
             status.error?.let {
                 Spacer(Modifier.height(12.dp))
                 Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -627,6 +635,8 @@ private fun BackupCard(settings: Settings.Values, onConnectDrive: () -> Unit) {
                 s.setWifiOnly(it); BackupScheduler.reschedule(ctx)
             }
             SwitchRow("업로드 확인 후 휴대폰 사본 지우기", settings.deleteAfterUpload) { s.setDeleteAfterUpload(it) }
+            if (settings.deleteAfterUpload) Text("책갈피가 있는 녹음은 앱에서 다시 들을 수 있게 휴대폰에 남겨요.",
+                style = MaterialTheme.typography.bodySmall)
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                 Text(
                     settings.lastBackupMessage ?: "",
@@ -713,6 +723,24 @@ private fun SplitIntervalDialog(selected: Int, recording: Boolean, onDismiss: ()
         confirmButton = { TextButton(enabled = value != null, onClick = { value?.let(onSave) }) { Text("저장") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("취소") } },
     )
+}
+
+@Composable
+private fun BookmarkOptionsCard(settings: Settings.Values) {
+    val context = LocalContext.current
+    val prefs = Settings.get(context)
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text("녹음 책갈피", style = MaterialTheme.typography.titleMedium)
+            SwitchRow("폰을 흔들면 추가", settings.bookmarkShake) { prefs.setBookmarkShake(it) }
+            SwitchRow("화면을 켜면 추가", settings.bookmarkScreen) { prefs.setBookmarkScreen(it) }
+            Text(
+                "녹음 중에만 시점을 표시해요. 화면 켜기는 잠금화면을 깨우는 동작이며, 폰이 꺼져 있을 때는 동작하지 않아요.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
@@ -886,23 +914,44 @@ private fun ChipRow(options: List<Pair<Int, String>>, selected: Int, onSelect: (
 
 private class PlayerHolder {
     var playing by mutableStateOf<String?>(null)
+        private set
     private var mp: MediaPlayer? = null
 
     fun toggle(file: File) {
-        if (playing == file.name) { stop(); return }
+        if (playing == file.name) stop() else playAt(file, 0)
+    }
+
+    fun playAt(file: File, offsetMs: Long) {
+        if (playing == file.name) {
+            mp?.let { player ->
+                runCatching { player.seekTo(clampedOffset(player, offsetMs), MediaPlayer.SEEK_CLOSEST) }
+            }
+            return
+        }
         stop()
         val p = MediaPlayer()
         try {
             p.setDataSource(file.absolutePath)
-            p.setOnCompletionListener { stop() }
+            p.setOnCompletionListener { if (mp === p) stop() }
             p.prepare()
-            p.start()
+            if (offsetMs > 0) {
+                p.setOnSeekCompleteListener { player ->
+                    if (mp === player) {
+                        player.setOnSeekCompleteListener(null)
+                        runCatching { player.start() }.onFailure { stop() }
+                    }
+                }
+            }
             mp = p
             playing = file.name
-        } catch (e: Exception) {
-            p.release()
+            if (offsetMs > 0) p.seekTo(clampedOffset(p, offsetMs), MediaPlayer.SEEK_CLOSEST) else p.start()
+        } catch (_: Exception) {
+            if (mp === p) stop() else p.release()
         }
     }
+
+    private fun clampedOffset(player: MediaPlayer, offsetMs: Long) =
+        offsetMs.coerceIn(0, (player.duration.toLong() - 1).coerceAtLeast(0))
 
     fun stop() {
         mp?.let { runCatching { it.stop() }; it.release() }
@@ -930,66 +979,87 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
         value = withContext(Dispatchers.IO) { store.durationMs(rec) }
     }
     val replay = isReplayWav(rec.file.name)
+    val bookmarks = remember(rec.file.name, rec.inProgress) { BookmarkStore(ctx).read(rec.file.name) }
+    var showBookmarks by remember(rec.file.name) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val isPlaying = player.playing == rec.file.name
 
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { player.toggle(rec.file) }, enabled = !rec.inProgress) {
-                Icon(if (isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow, if (isPlaying) "멈춤" else "재생")
-            }
-            Column(Modifier.weight(1f)) {
-                Text(displayName(rec.file), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
-                Text(
-                    buildString {
-                        if (rec.inProgress) append("녹음 중 · ")
-                        if (rec.driveFirst && !rec.uploaded) {
-                            append(if (rec.driveReady) "드라이브 대기 · " else "휴대폰에 보관 · ")
-                        }
-                        duration?.let { append(formatDuration(it)).append(" · ") }
-                        append(formatSize(rec.sizeBytes))
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (!replay) Icon(
-                when {
-                    rec.uploaded -> Icons.Filled.CloudDone
-                    else -> Icons.Filled.CloudUpload
-                },
-                contentDescription = if (rec.uploaded) "백업됨" else "백업 전",
-                tint = if (rec.uploaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(20.dp),
-            )
-            Box {
-                IconButton(onClick = { menu = true }, enabled = !rec.inProgress) {
-                    Icon(Icons.Filled.MoreVert, "메뉴")
+    Column(Modifier.fillMaxWidth()) {
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        ) {
+            Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { player.toggle(rec.file) }, enabled = !rec.inProgress) {
+                    Icon(if (isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow, if (isPlaying) "멈춤" else "재생")
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("공유") },
-                        leadingIcon = { Icon(Icons.Filled.Share, null) },
-                        onClick = {
-                            menu = false
-                            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", rec.file)
-                            val send = Intent(Intent.ACTION_SEND)
-                                .setType(if (replay) "audio/wav" else "audio/mp4")
-                                .putExtra(Intent.EXTRA_STREAM, uri)
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            ctx.startActivity(Intent.createChooser(send, "녹음 공유"))
+                Column(Modifier.weight(1f)) {
+                    Text(displayName(rec.file), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                    Text(
+                        buildString {
+                            if (rec.inProgress) append("녹음 중 · ")
+                            if (rec.driveFirst && !rec.uploaded) {
+                                append(if (rec.driveReady) "드라이브 대기 · " else "휴대폰에 보관 · ")
+                            }
+                            duration?.let { append(formatDuration(it)).append(" · ") }
+                            append(formatSize(rec.sizeBytes))
                         },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    DropdownMenuItem(
-                        text = { Text("삭제") },
-                        leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                        onClick = { menu = false; confirmDelete = true },
-                    )
+                }
+                if (!replay) Icon(
+                    when {
+                        rec.uploaded -> Icons.Filled.CloudDone
+                        else -> Icons.Filled.CloudUpload
+                    },
+                    contentDescription = if (rec.uploaded) "백업됨" else "백업 전",
+                    tint = if (rec.uploaded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    modifier = Modifier.size(20.dp),
+                )
+                Box {
+                    IconButton(onClick = { menu = true }, enabled = !rec.inProgress) {
+                        Icon(Icons.Filled.MoreVert, "메뉴")
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("공유") },
+                            leadingIcon = { Icon(Icons.Filled.Share, null) },
+                            onClick = {
+                                menu = false
+                                val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", rec.file)
+                                val send = Intent(Intent.ACTION_SEND)
+                                    .setType(if (replay) "audio/wav" else "audio/mp4")
+                                    .putExtra(Intent.EXTRA_STREAM, uri)
+                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                ctx.startActivity(Intent.createChooser(send, "녹음 공유"))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("삭제") },
+                            leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                            onClick = { menu = false; confirmDelete = true },
+                        )
+                    }
+                }
+            }
+        }
+        if (bookmarks.isNotEmpty()) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 3.dp)) {
+                    TextButton(onClick = { showBookmarks = !showBookmarks }) {
+                        Text("책갈피 ${bookmarks.size}개 · ${if (showBookmarks) "접기" else "보기"}")
+                    }
+                    if (showBookmarks) {
+                        bookmarks.forEach { mark ->
+                            val wall = SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(java.util.Date(mark.atMs))
+                            TextButton(onClick = { player.playAt(rec.file, mark.offsetMs) }, enabled = !rec.inProgress) {
+                                Text("${formatDuration(mark.offsetMs)}부터 재생 · $wall · ${mark.kind.label}")
+                            }
+                        }
+                    }
                 }
             }
         }

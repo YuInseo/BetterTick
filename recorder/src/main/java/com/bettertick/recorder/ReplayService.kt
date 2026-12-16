@@ -20,7 +20,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -50,6 +57,12 @@ class ReplayService : Service() {
     private var buffer: ReplayBuffer? = null
     private var captureFinished = true
     private var destroyed = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val bookmarks by lazy { BookmarkStore(this) }
+    private val bookmarkTriggers by lazy { BookmarkTriggers(this, ::addBookmark) }
+    private val marks = mutableListOf<ReplayBookmark>()
+    private var bookmarkGate = BookmarkGate()
+    private var bookmarkJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -57,6 +70,7 @@ class ReplayService : Service() {
         when (intent?.action) {
             START -> arm(intent.getIntExtra(WINDOW, 30))
             SAVE -> if (buffer != null) saveRecent() else stopSelf()
+            MARK -> if (buffer != null) addBookmark(BookmarkKind.MANUAL) else stopSelf()
             STOP -> if (buffer != null) stopListening() else stopSelf()
             else -> stopSelf()
         }
@@ -92,6 +106,13 @@ class ReplayService : Service() {
         buffer = ring
         captureFinished = false
         captureWanted = true
+        marks.clear()
+        bookmarkGate = BookmarkGate()
+        bookmarkJob = scope.launch {
+            Settings.get(this@ReplayService).state.collect {
+                bookmarkTriggers.apply(it.bookmarkShake, it.bookmarkScreen)
+            }
+        }
         Thread({ capture(ring) }, "daydrift-replay-capture").start()
     }
 
@@ -154,6 +175,7 @@ class ReplayService : Service() {
             main.post {
                 if (!destroyed && buffer === ring) {
                     captureFinished = true
+                    stopBookmarkTriggers()
                     captureWanted = false
                     val s = ReplayState.status.value
                     ReplayState.status.value = s.copy(
@@ -166,16 +188,35 @@ class ReplayService : Service() {
         }
     }
 
+    private fun stopBookmarkTriggers() {
+        bookmarkJob?.cancel()
+        bookmarkTriggers.close()
+    }
+
+    private fun addBookmark(kind: BookmarkKind) {
+        val s = ReplayState.status.value
+        val ring = buffer ?: return
+        if (!s.listening || !captureWanted || ring.size() == 0) return
+        if (!bookmarkGate.allow(SystemClock.elapsedRealtime())) return
+        val at = ring.frameAt()
+        val firstRetained = at - s.seconds * RATE
+        marks.removeAll { it.atFrame < firstRetained }
+        marks += ReplayBookmark(at - 1, System.currentTimeMillis(), kind)
+        // Preserve any save progress feedback already being displayed.
+        if (!s.saving) ReplayState.status.value = s.copy(message = "책갈피를 표시했어요. 이 구간을 저장하면 같이 남아요.", error = false)
+    }
+
     private fun saveRecent() {
         val s = ReplayState.status.value
         if (!s.listening || s.stopping || s.saving || !captureWanted) return
-        val samples = buffer?.snapshot() ?: return
+        val (endFrame, samples) = buffer?.capture() ?: return
         if (samples.size < RATE / 10) {
             samples.fill(0)
             ReplayState.status.value = s.copy(message = "최근 소리가 쌓인 뒤에 저장할 수 있어요.")
             return
         }
         val capturedAt = Date()
+        val selectedMarks = replayBookmarksFor(marks, endFrame, samples.size, RATE)
         ReplayState.status.value = s.copy(saving = true, error = false, message = null)
         refreshNotification()
         // Capture continues during I/O; this immutable snapshot ends at the button press.
@@ -196,6 +237,7 @@ class ReplayService : Service() {
                 } finally {
                     if (partial.exists()) partial.delete()
                 }
+                bookmarks.set(file.name, selectedMarks)
                 store.refresh()
                 true
             } catch (_: Exception) {
@@ -220,6 +262,7 @@ class ReplayService : Service() {
 
     private fun stopListening() {
         captureWanted = false
+        stopBookmarkTriggers()
         ReplayState.status.value = ReplayState.status.value.copy(listening = false, stopping = true)
         if (captureFinished) endIfIdle() else refreshNotification()
     }
@@ -231,6 +274,7 @@ class ReplayService : Service() {
             return
         }
         buffer = null
+        marks.clear()
         ReplayState.status.value = s.copy(active = false, listening = false, stopping = false, availableMs = 0)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -260,6 +304,7 @@ class ReplayService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (s.listening && !s.saving) builder.addAction(0, "직전 ${s.seconds}초 저장", action(SAVE, 21))
+        if (s.listening) builder.addAction(0, "책갈피", action(MARK, 23))
         if (!s.stopping) builder.addAction(0, "끄기", action(STOP, 22))
         return builder.build()
     }
@@ -271,6 +316,9 @@ class ReplayService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        stopBookmarkTriggers()
+        scope.cancel()
+        marks.clear()
         captureWanted = false
         buffer?.clear()
         buffer = null
@@ -284,6 +332,7 @@ class ReplayService : Service() {
         private const val ID = 14
         const val START = "replay.start"
         const val SAVE = "replay.save"
+        const val MARK = "replay.mark"
         const val STOP = "replay.stop"
         private const val WINDOW = "window"
 

@@ -14,6 +14,7 @@ object RecorderState {
         val runningSince: Long? = null,
         val currentFile: String? = null,
         val segmentIndex: Int = 0,
+        val bookmarkCount: Int = 0,
         val error: String? = null,
     ) {
         fun elapsedMs(now: Long = SystemClock.elapsedRealtime()): Long =

@@ -24,6 +24,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -47,6 +48,10 @@ class RecordingService : Service() {
     private var splitJob: Job? = null
     private var levelJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private val bookmarks by lazy { BookmarkStore(this) }
+    private val bookmarkTriggers by lazy { BookmarkTriggers(this, ::addBookmark) }
+    private var bookmarkGate = BookmarkGate()
+    private var bookmarkJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -56,6 +61,7 @@ class RecordingService : Service() {
             ACTION_PAUSE -> if (recorder == null) stopSelf() else pause()
             ACTION_RESUME -> if (recorder == null) stopSelf() else resume()
             ACTION_STOP -> stopSession()
+            ACTION_BOOKMARK -> if (recorder == null) stopSelf() else addBookmark(BookmarkKind.MANUAL)
             null -> {
                 // 시스템이 서비스를 다시 살린 경우: 녹음 중이었으면 이어서 녹음한다.
                 if (Settings.get(this).wasRecording) startSession() else stopSelf()
@@ -84,9 +90,19 @@ class RecordingService : Service() {
         RecorderState.status.value = RecorderState.Status(recording = true)
         Settings.get(this).wasRecording = true
         if (!startSegment()) stopSession(RecorderState.status.value.error)
+        else {
+            bookmarkGate = BookmarkGate()
+            bookmarkJob = scope.launch {
+                Settings.get(this@RecordingService).state.collect {
+                    bookmarkTriggers.apply(it.bookmarkShake, it.bookmarkScreen)
+                }
+            }
+        }
     }
 
     private fun stopSession(error: String? = null) {
+        bookmarkJob?.cancel()
+        bookmarkTriggers.close()
         val saved = finishSegment()
         levelJob?.cancel()
         RecorderState.level.value = 0f
@@ -123,6 +139,17 @@ class RecordingService : Service() {
         RecorderState.status.value = s.copy(paused = false, runningSince = SystemClock.elapsedRealtime())
         scheduleSplit(r)
         updateNotification()
+    }
+
+    private fun addBookmark(kind: BookmarkKind) {
+        val file = finishedFile ?: return
+        val s = RecorderState.status.value
+        val now = SystemClock.elapsedRealtime()
+        val offset = bookmarkOffset(s.elapsedMs(now), segmentStartMs, recorder != null && !s.paused) ?: return
+        if (!bookmarkGate.allow(now)) return
+        if (bookmarks.append(file.name, RecordingBookmark(offset, System.currentTimeMillis(), kind))) {
+            RecorderState.status.value = s.copy(bookmarkCount = s.bookmarkCount + 1)
+        }
     }
 
     // ─── 조각(파일) ───
@@ -239,6 +266,7 @@ class RecordingService : Service() {
             store.bindDriveDestination(target.name, destination)
         val saved = ready && file != null && target != null && file.renameTo(target)
         if (!saved && bound && target != null) store.clearDriveDestination(target.name)
+        if (!saved && target != null) bookmarks.clear(target.name)
         if (!saved && file != null && file.length() == 0L) file.delete()
         RecorderState.status.value = RecorderState.status.value.copy(currentFile = null)
         store.refresh()
@@ -344,6 +372,7 @@ class RecordingService : Service() {
                 .setWhen(System.currentTimeMillis() - s.elapsedMs())
                 .setShowWhen(true)
                 .addAction(0, "일시정지", actionIntent(ACTION_PAUSE, 1))
+                .addAction(0, "책갈피", actionIntent(ACTION_BOOKMARK, 3))
         }
         b.addAction(0, "정지", actionIntent(ACTION_STOP, 2))
         return b.build()
@@ -373,6 +402,8 @@ class RecordingService : Service() {
     }
 
     override fun onDestroy() {
+        bookmarkJob?.cancel()
+        bookmarkTriggers.close()
         // 시스템이 서비스를 끝내도 지금까지 녹음한 부분은 저장한다.
         // wasRecording 표시는 남겨 두어 START_STICKY로 다시 살아나면 이어서 녹음한다.
         finishSegment()
@@ -390,6 +421,7 @@ class RecordingService : Service() {
         const val ACTION_PAUSE = "pause"
         const val ACTION_RESUME = "resume"
         const val ACTION_STOP = "stop"
+        const val ACTION_BOOKMARK = "bookmark"
 
         fun send(context: Context, action: String) {
             val i = Intent(context, RecordingService::class.java).setAction(action)
