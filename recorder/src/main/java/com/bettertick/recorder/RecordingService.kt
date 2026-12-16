@@ -41,6 +41,7 @@ class RecordingService : Service() {
     private var recorder: MediaRecorder? = null
     private var currentFile: File? = null
     private var finishedFile: File? = null
+    private var driveDestination: String? = null
     private var segmentStartMs = 0L
     private var segmentLimitMs: Long? = null
     private var splitJob: Job? = null
@@ -121,11 +122,13 @@ class RecordingService : Service() {
     // ─── 조각(파일) ───
 
     private fun startSegment(): Boolean {
-        val settings = Settings.get(this)
+        val settings = Settings.get(this).state.value
         val store = RecordingStore.get(this)
+        val destination = settings.driveAccount.takeIf { settings.driveFirst }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val id = java.util.UUID.randomUUID().toString().take(8)
-        val target = store.newFile("rec_${stamp}_$id.m4a")
+        val suffix = if (destination != null) "_df" else ""
+        val target = store.newFile("rec_${stamp}_$id$suffix.m4a")
         // Backup and the saved list only scan .m4a; never expose an unfinished container.
         val file = store.newFile("${target.name}.part")
 
@@ -158,6 +161,7 @@ class RecordingService : Service() {
         recorder = r
         currentFile = file
         finishedFile = target
+        driveDestination = destination
         val s = RecorderState.status.value
         segmentStartMs = s.accumulatedMs
         segmentLimitMs = splitDurationMs(settings.segmentMinutes)
@@ -216,18 +220,27 @@ class RecordingService : Service() {
         val r = recorder ?: return true
         val file = currentFile
         val target = finishedFile
+        val destination = driveDestination
+        val store = RecordingStore.get(this)
         recorder = null
         currentFile = null
         finishedFile = null
+        driveDestination = null
         val ok = runCatching { r.stop() }.onFailure { Log.w(TAG, "stop", it) }.isSuccess
         runCatching { r.release() }
-        val saved = ok && file != null && target != null && file.length() > 0L &&
-            !target.exists() && file.renameTo(target)
+        val ready = ok && file != null && target != null && file.length() > 0L && !target.exists()
+        val bound = ready && target != null && destination != null &&
+            store.bindDriveDestination(target.name, destination)
+        val saved = ready && file != null && target != null && file.renameTo(target)
+        if (!saved && bound && target != null) store.clearDriveDestination(target.name)
         if (!saved && file != null && file.length() == 0L) file.delete()
         RecorderState.status.value = RecorderState.status.value.copy(currentFile = null)
-        RecordingStore.get(this).refresh()
+        store.refresh()
         val settings = Settings.get(this)
-        if (saved && settings.autoBackup && settings.driveAccount != null) BackupScheduler.backupNow(this)
+        val account = settings.driveAccount
+        if (saved && account != null &&
+            (if (destination != null) bound && destination == account else settings.autoBackup)
+        ) BackupScheduler.backupNow(this)
         return saved
     }
 

@@ -13,6 +13,7 @@ class Settings private constructor(context: Context) {
 
     data class Values(
         val autoBackup: Boolean,
+        val driveFirst: Boolean,
         val wifiOnly: Boolean,
         val deleteAfterUpload: Boolean,
         val segmentMinutes: Int,
@@ -29,6 +30,7 @@ class Settings private constructor(context: Context) {
 
     private fun read() = Values(
         autoBackup = prefs.getBoolean(K_AUTO, true),
+        driveFirst = prefs.getBoolean(K_DRIVE_FIRST, false),
         wifiOnly = prefs.getBoolean(K_WIFI, false),
         deleteAfterUpload = prefs.getBoolean(K_DELETE, false),
         segmentMinutes = prefs.getInt(K_SEGMENT, 30),
@@ -41,6 +43,7 @@ class Settings private constructor(context: Context) {
     )
 
     val autoBackup get() = _state.value.autoBackup
+    val driveFirst get() = _state.value.driveFirst
     val wifiOnly get() = _state.value.wifiOnly
     val deleteAfterUpload get() = _state.value.deleteAfterUpload
     val segmentMinutes get() = _state.value.segmentMinutes
@@ -59,6 +62,7 @@ class Settings private constructor(context: Context) {
         get() = prefs.getBoolean(K_WAS_RECORDING, false)
         set(v) { prefs.edit().putBoolean(K_WAS_RECORDING, v).commit() }
 
+    fun setDriveFirst(v: Boolean) = put { putBoolean(K_DRIVE_FIRST, v) }
     fun setAutoBackup(v: Boolean) = put { putBoolean(K_AUTO, v) }
     fun setWifiOnly(v: Boolean) = put { putBoolean(K_WIFI, v) }
     fun setDeleteAfterUpload(v: Boolean) = put { putBoolean(K_DELETE, v) }
@@ -79,6 +83,7 @@ class Settings private constructor(context: Context) {
     }
 
     companion object {
+        private const val K_DRIVE_FIRST = "drive_first"
         private const val K_AUTO = "auto_backup"
         private const val K_WIFI = "wifi_only"
         private const val K_DELETE = "delete_after_upload"
