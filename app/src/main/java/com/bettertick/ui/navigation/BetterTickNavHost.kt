@@ -104,7 +104,7 @@ import com.bettertick.ui.theme.TextTertiary
 import kotlinx.coroutines.launch
 
 @Composable
-private fun BottomNavTab(
+internal fun BottomNavTab(
     modifier: Modifier = Modifier,
     icon: ImageVector,
     label: String,

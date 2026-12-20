@@ -117,8 +117,7 @@ class WidgetActionDispatcher : ComponentActivity() {
                                 }
                                 if (date != null) {
                                     Log.i(TAG, "SELECT_DATE $date")
-                                    prefs[ReminderWidget.SELECTED_DATE_KEY] = date.toString()
-                                    prefs[ReminderWidget.MENU_OPEN_KEY] = false
+                                    ReminderWidget.selectDate(prefs, date.toString())
                                 }
                             }
                             "action" -> when (arg) {

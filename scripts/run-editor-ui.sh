@@ -18,7 +18,7 @@ if [ -n "$ime" ] && [ "$ime" != "null" ]; then
   adb shell ime enable "$ime"
   adb shell ime set "$ime"
 fi
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.bettertick.ui.screens.tasks.components.EditorImeRegressionTest --build-cache --console=plain
+./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.bettertick.ui.screens.tasks.components.EditorImeRegressionTest,com.bettertick.HomeLayoutTest --build-cache --console=plain
 ui_result=$?
 mkdir -p app/build/reports/ui-regression
 adb pull /data/local/tmp/editor-ui/. app/build/reports/ui-regression/ || true

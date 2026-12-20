@@ -1,0 +1,262 @@
+package com.bettertick
+
+import android.appwidget.AppWidgetHostView
+import android.graphics.Rect
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.ListView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.core.view.descendants
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.mutablePreferencesOf
+import androidx.glance.appwidget.compose
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.bettertick.data.model.DiaryEntry
+import com.bettertick.data.model.Task
+import com.bettertick.ui.navigation.BottomNavItem
+import com.bettertick.ui.navigation.BottomNavTab
+import com.bettertick.ui.screens.diary.DiaryPage
+import com.bettertick.ui.theme.BetterTickTheme
+import com.bettertick.ui.theme.StyleSkin
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.widget.WidgetServiceLocator
+import com.bettertick.widget.calendar.ReminderWidget
+import com.google.firebase.Timestamp
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
+
+/** Real window coordinates and Android host views, with synthetic content and no user account. */
+@RunWith(AndroidJUnit4::class)
+class HomeLayoutTest {
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val automation get() = instrumentation.uiAutomation
+
+    private fun shell(command: String) {
+        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { it.readBytes() }
+    }
+
+    private fun capture(name: String) {
+        shell("screencap -p /data/local/tmp/editor-ui/$name.png")
+    }
+
+    private fun awaitCondition(label: String, predicate: () -> Boolean) {
+        val until = SystemClock.elapsedRealtime() + 12_000
+        while (!predicate()) {
+            if (SystemClock.elapsedRealtime() >= until) {
+                capture("host_failure")
+                error(label)
+            }
+            SystemClock.sleep(100)
+        }
+    }
+
+    private fun find(node: AccessibilityNodeInfo?, match: (AccessibilityNodeInfo) -> Boolean): Rect? {
+        if (node == null) return null
+        if (match(node)) return Rect().also(node::getBoundsInScreen)
+        for (i in 0 until node.childCount) find(node.getChild(i), match)?.let { return it }
+        return null
+    }
+
+    private fun bounds(label: String, match: (AccessibilityNodeInfo) -> Boolean): Rect {
+        var result: Rect? = null
+        awaitCondition(label) {
+            result = find(automation.rootInActiveWindow, match)
+            result?.isEmpty == false
+        }
+        return requireNotNull(result)
+    }
+
+    private fun tap(rect: Rect) = shell("input tap ${rect.centerX()} ${rect.centerY()}")
+
+    @Test fun openDiaryFromBottomTabAndKeepEditorInWindow() {
+        val oldSkin = ThemeState.styleSkin
+        val day = LocalDate.now()
+        val entry = DiaryEntry(id = "fixture", dateStr = day.toString(), content = "햇살이 비치는 오후", mood = 3)
+        val entries = (0L..3L).map { offset ->
+            entry.copy(dateStr = day.minusDays(offset).toString(), mood = listOf(3, 4, 2, 1)[offset.toInt()])
+        }.associateBy { it.dateStr }
+        val tabs = listOf(BottomNavItem.Tasks, BottomNavItem.Calendar, BottomNavItem.Diary, BottomNavItem.More)
+        val density = instrumentation.targetContext.resources.displayMetrics.density
+        try {
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+                    activity.enableEdgeToEdge()
+                    activity.setContent {
+                        BetterTickTheme {
+                            val nav = rememberNavController()
+                            val route = nav.currentBackStackEntryAsState().value?.destination?.route
+                            Scaffold(bottomBar = {
+                                Row(Modifier.fillMaxWidth().navigationBarsPadding().height(52.dp)) {
+                                    tabs.forEach { tab ->
+                                        val name = when (tab) {
+                                            BottomNavItem.Tasks -> "할 일"
+                                            BottomNavItem.Calendar -> "달력"
+                                            BottomNavItem.More -> "설정"
+                                            else -> tab.label
+                                        }
+                                        BottomNavTab(Modifier.weight(1f), tab.icon, name,
+                                            route == tab.route, MaterialTheme.colorScheme.primary) {
+                                            nav.navigate(tab.route)
+                                        }
+                                    }
+                                }
+                            }) { padding ->
+                                NavHost(nav, BottomNavItem.Tasks.route,
+                                    Modifier.padding(padding).consumeWindowInsets(padding)) {
+                                    composable(BottomNavItem.Tasks.route) { Box(Modifier.fillMaxSize()) }
+                                    composable(BottomNavItem.Diary.route) {
+                                        DiaryPage(day, entry, entries, null, 0, null,
+                                            { _, _, _ -> }, { _, _, _ -> }, {}, {}, {}, {})
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                tap(bounds("Diary tab") { it.contentDescription?.toString() == "일기" || it.text?.toString() == "일기" })
+                fun editor() = bounds("Diary editor") { it.isEditable }
+                editor()
+                SystemClock.sleep(600)
+                capture("journal_host")
+                tap(editor())
+                fun keyboardTop(): Int {
+                    var top = 0
+                    scenario.onActivity { activity ->
+                        val root = activity.window.decorView
+                        val ime = androidx.core.view.ViewCompat.getRootWindowInsets(root)
+                            ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0
+                        if (ime > 0) top = root.height - ime
+                    }
+                    return top
+                }
+                awaitCondition("Keyboard did not open") { keyboardTop() > 0 }
+                shell("input keyevent KEYCODE_MOVE_END")
+                shell("input text '!'")
+                fun checkEditor(name: String): Rect {
+                    SystemClock.sleep(500)
+                    capture(name)
+                    val area = editor()
+                    val save = bounds("Save button") { it.text?.toString() == "저장" }
+                    val gap = keyboardTop() - area.bottom
+                    assertTrue("Save $save above editor $area", save.top >= 0 && save.bottom <= area.top)
+                    assertTrue("Keyboard gap $gap, editor $area", gap in 0..(42f * density).toInt())
+                    return area
+                }
+                val initial = checkEditor("journal_host_keyboard")
+                // Reproduce a host panning the Android content after Compose already applied the IME.
+                scenario.onActivity { it.findViewById<View>(android.R.id.content).translationY = -116f * density }
+                val moved = checkEditor("journal_host_panned")
+                assertEquals(initial.top.toFloat(), moved.top.toFloat(), 2 * density)
+                scenario.onActivity { it.findViewById<View>(android.R.id.content).translationY = 0f }
+                shell("input keyevent BACK")
+                awaitCondition("Keyboard did not close") { keyboardTop() == 0 }
+                bounds("Date strip restored") { it.text?.toString() == "좋음" }
+            }
+        } finally {
+            instrumentation.runOnMainSync { ThemeState.applyStyleSkin(oldSkin) }
+        }
+    }
+
+    @Test fun widgetDateFollowsTodayAfterMidnight() {
+        val day = LocalDate.of(2026, 12, 31)
+        val prefs = mutablePreferencesOf()
+        val previous = day.minusWeeks(1)
+        prefs[ReminderWidget.SELECTED_DATE_KEY] = previous.toString()
+        assertEquals(day, ReminderWidget.displayedDate(prefs, day))
+        ReminderWidget.selectDate(prefs, previous.toString(), day)
+        assertEquals(previous, ReminderWidget.displayedDate(prefs, day))
+        val tomorrow = day.plusDays(1)
+        assertEquals(tomorrow, ReminderWidget.displayedDate(prefs, tomorrow))
+    }
+
+    @Test fun reminderWithSubtasksFitsWidgetHost() {
+        val day = LocalDate.now()
+        val oldSkin = ThemeState.styleSkin
+        val oldTasks = WidgetServiceLocator.tasksCache.value
+        val tasks = listOf("비", "산책하기", "책 읽기", "저녁 준비", "화분 물 주기", "하루 정리", "편지 쓰기").mapIndexed { i, title ->
+            val time = day.atTime(9 + i, 0).atZone(ZoneId.systemDefault())
+            Task(id = "w$i", title = title, parentId = if (i in 1..4) "w0" else "",
+                dueDate = Timestamp(Date.from(time.toInstant())), durationMinutes = 60, repeatRule = "daily")
+        }
+        try {
+            WidgetServiceLocator.publishTasks(tasks)
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                val context = instrumentation.targetContext
+                val density = context.resources.displayMetrics.density
+                for ((width, height) in listOf(336 to 286, 260 to 190, 250 to 110)) {
+                    scenario.onActivity { ThemeState.applyStyleSkin(StyleSkin.LAVENDER) }
+                    val remote = runBlocking {
+                        withTimeout(15_000) {
+                            ReminderWidget().compose(context, size = DpSize(width.dp, height.dp), state = emptyPreferences())
+                        }
+                    }
+                    lateinit var host: AppWidgetHostView
+                    scenario.onActivity { activity ->
+                        host = AppWidgetHostView(activity)
+                        val parent = android.widget.FrameLayout(activity)
+                        parent.setBackgroundColor(0xff708488.toInt())
+                        val w = minOf((width * density).toInt(), activity.resources.displayMetrics.widthPixels)
+                        parent.addView(host, android.widget.FrameLayout.LayoutParams(w, (height * density).toInt(), android.view.Gravity.CENTER))
+                        activity.setContentView(parent)
+                        host.addView(remote.apply(activity, host))
+                    }
+                    awaitCondition("Widget rows missing") {
+                        var loaded = false
+                        scenario.onActivity { loaded = host.descendants.filterIsInstance<ListView>().any { it.childCount > 0 } }
+                        loaded
+                    }
+                    capture("widgets_tasks_$height")
+                    scenario.onActivity {
+                        val list = host.descendants.filterIsInstance<ListView>().first()
+                        assertEquals(tasks.size, list.count)
+                        val last = list.getChildAt(list.childCount - 1)
+                        // Fractional dp density can round each child by one physical pixel.
+                        assertTrue("Partial task at ${list.height}, bottom ${last.bottom}",
+                            last.bottom <= list.height + list.childCount + 1)
+                        for (text in list.descendants.filterIsInstance<android.widget.TextView>()) {
+                            if (text.text.isEmpty()) continue
+                            val visible = Rect()
+                            val minInk = text.paint.fontMetrics.let { it.descent - it.ascent }
+                            assertTrue("Clipped label ${text.text} at ${height}dp",
+                                text.getGlobalVisibleRect(visible) && visible.height() + 2 >= minInk)
+                        }
+                        list.setSelection(tasks.lastIndex)
+                    }
+                    awaitCondition("Last task unreachable") {
+                        var end = false
+                        scenario.onActivity {
+                            end = host.descendants.filterIsInstance<ListView>().first().lastVisiblePosition == tasks.lastIndex
+                        }
+                        end
+                    }
+                }
+            }
+        } finally {
+            WidgetServiceLocator.publishTasks(oldTasks)
+            instrumentation.runOnMainSync { ThemeState.applyStyleSkin(oldSkin) }
+        }
+    }
+}
