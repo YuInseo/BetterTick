@@ -1,5 +1,9 @@
 package com.bettertick.ui.screens.diary
 
+import android.app.Activity
+import android.os.Build
+import android.view.WindowManager.LayoutParams
+import androidx.compose.ui.platform.LocalView
 import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.ThemeState
@@ -61,10 +65,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.material3.AlertDialog
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,6 +94,26 @@ import com.bettertick.ui.theme.TextSecondary
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+/** Compose handles the keyboard inset here. A second window pan can push the whole page offscreen. */
+@Composable
+private fun DiaryKeyboardMode() {
+    val window = (LocalView.current.context as? Activity)?.window
+    DisposableEffect(window) {
+        val original = window?.attributes?.softInputMode ?: 0
+        // Android 9–10 need resize for the compatibility IME insets.
+        @Suppress("DEPRECATION")
+        val adjustment = if (Build.VERSION.SDK_INT >= 30) LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            else LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        val mode = (original and LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or adjustment
+        if (window != null) window.attributes = window.attributes.apply { softInputMode = mode }
+        onDispose {
+            if (window != null && window.attributes.softInputMode == mode) {
+                window.attributes = window.attributes.apply { softInputMode = original }
+            }
+        }
+    }
+}
 
 @Composable
 fun DiaryScreen(
@@ -121,10 +146,11 @@ internal fun DiaryPage(
     deleteCurrentEntry: () -> Unit,
     onQuickAdd: () -> Unit
 ) {
+    DiaryKeyboardMode()
     val skin = ThemeState.styleSkin
     val cozy = skin.isCozy
     val compact = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.15f
-    val typing = cozy && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val accent = MaterialTheme.colorScheme.primary
     val fmt = remember { DateTimeFormatter.ofPattern("yyyy년 M월 d일 (E)", Locale.KOREAN) }
     var displayMonth by remember { mutableStateOf(selectedDate.withDayOfMonth(1)) }
@@ -195,7 +221,8 @@ internal fun DiaryPage(
         modifier = Modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .then(if (cozy) Modifier.imePadding().background(
+            .imePadding()
+            .then(if (cozy) Modifier.background(
                 Brush.verticalGradient(listOf(accent.copy(alpha = .035f), Color.Transparent, Color.Transparent))
             ) else Modifier)
     ) {
@@ -203,6 +230,7 @@ internal fun DiaryPage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .testTag("diary-header")
                 .skinHeader()
                 .padding(horizontal = 16.dp, vertical = if (cozy) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -224,8 +252,8 @@ internal fun DiaryPage(
                     }
                 }
             } else Text(
-                text = "일기",
-                style = MaterialTheme.typography.headlineMedium,
+                text = if (typing) selectedDate.format(fmt) else "일기",
+                style = if (typing) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.weight(1f)
@@ -323,7 +351,12 @@ internal fun DiaryPage(
                 ) {
                     items(days) { day ->
                         val isSelected = day == selectedDate
-                        val hasEntry = entriesMap.containsKey(day.toString())
+                        val key = day.toString()
+                        val editing = currentEntry?.takeIf { isSelected && it.dateStr == key }
+                        val entry = editing ?: entriesMap[key]
+                        val moodId = if (isSelected && (hasUnsaved || editing != null)) selectedMood
+                            else entry?.mood ?: 0
+                        val mood = if (moodId > 0) diaryMoods.getOrNull(moodId) else null
                         val isToday = day == LocalDate.now()
                         val dow = when (day.dayOfWeek.value) {
                             1 -> "월"; 2 -> "화"; 3 -> "수"; 4 -> "목"
@@ -343,6 +376,12 @@ internal fun DiaryPage(
                                     }
                                 )
                                 .then(if (cozy && isSelected) Modifier.border(1.dp, accent.copy(.5f), RoundedCornerShape(16.dp)) else Modifier)
+                                .testTag("diary-day-$key")
+                                .semantics {
+                                    selected = isSelected
+                                    if (mood != null) stateDescription = "기분 ${mood.label}"
+                                    else if (entry != null) stateDescription = "일기 있음"
+                                }
                                 .clickable {
                                     saveIfNeeded()
                                     selectDate(day)
@@ -354,6 +393,7 @@ internal fun DiaryPage(
                             Text(
                                 text = dow,
                                 fontSize = 10.sp,
+                                lineHeight = 14.sp,
                                 color = when {
                                     cozy && isSelected -> accent
                                     isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
@@ -362,10 +402,11 @@ internal fun DiaryPage(
                                     else -> TextSecondary
                                 }
                             )
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(1.dp))
                             Text(
                                 text = day.dayOfMonth.toString(),
                                 fontSize = 14.sp,
+                                lineHeight = 19.sp,
                                 fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
                                 color = when {
                                     cozy && isSelected -> accent
@@ -376,19 +417,18 @@ internal fun DiaryPage(
                                     else -> MaterialTheme.colorScheme.onBackground
                                 }
                             )
-                            Spacer(Modifier.height(3.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(4.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            isSelected && hasEntry && !cozy -> MaterialTheme.colorScheme.onPrimary
-                                            hasEntry -> MaterialTheme.colorScheme.primary
-                                            else -> Color.Transparent
-                                        }
-                                    )
-                            )
+                            // Reserve the same space on every day so scrolling never shifts the editor.
+                            Box(Modifier.size(23.dp), contentAlignment = Alignment.Center) {
+                                when {
+                                    mood != null && cozy -> MoodSticker(moodId, mood.fill, isSelected, Modifier.fillMaxSize())
+                                    mood != null -> Text(mood.emoji, fontSize = 15.sp, lineHeight = 20.sp,
+                                        maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
+                                    entry != null -> Box(Modifier.size(4.dp).background(
+                                        if (isSelected && !cozy) MaterialTheme.colorScheme.onPrimary else accent,
+                                        CircleShape
+                                    ))
+                                }
+                            }
                         }
                     }
                 }
@@ -413,7 +453,6 @@ internal fun DiaryPage(
                     modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 6.dp))
             }
             // Mood selector
-            val moods = listOf("😶" to 0, "😔" to 1, "😐" to 2, "🙂" to 3, "😄" to 4)
             if (cozy) {
                 CozyMoodPicker(selectedMood) { value ->
                     selectedMood = value
@@ -425,13 +464,13 @@ internal fun DiaryPage(
                     .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                moods.forEach { (emoji, value) ->
+                diaryMoods.forEachIndexed { value, mood ->
                     val isSel = selectedMood == value
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .size(44.dp)
-                            .semantics { contentDescription = listOf("선택 안 함", "아쉬움", "보통", "좋음", "아주 좋음")[value] }
+                            .semantics { contentDescription = mood.description }
                             .clip(CircleShape)
                             .background(
                                 if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
@@ -447,7 +486,7 @@ internal fun DiaryPage(
                                 hasUnsaved = true
                             }
                     ) {
-                        Text(emoji, fontSize = 20.sp)
+                        Text(mood.emoji, fontSize = 20.sp)
                     }
                 }
             }
@@ -540,7 +579,8 @@ internal fun DiaryPage(
                         textContent = it
                         hasUnsaved = true
                     },
-                    modifier = Modifier.fillMaxSize().testTag("diary-writing").verticalScroll(rememberScrollState()),
+                    // BasicTextField owns the bounded scroll viewport and follows the cursor.
+                    modifier = Modifier.fillMaxSize().testTag("diary-writing"),
                     onTextLayout = { textHeight = it.getLineBottom(it.lineCount - 1).toInt() },
                     textStyle = TextStyle(
                         fontFamily = if (cozy) Pretendard else null,
