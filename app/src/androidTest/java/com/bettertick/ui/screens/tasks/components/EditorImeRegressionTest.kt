@@ -15,8 +15,15 @@ import com.bettertick.widget.QuickAddWidget
 import com.bettertick.widget.calendar.ReminderWidget
 import com.bettertick.widget.theme.WidgetPalette
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
@@ -79,11 +86,15 @@ class EditorImeRegressionTest {
         instrumentation.waitForIdleSync()
     }
 
-    private fun showEditor(page: Boolean) {
+    private fun observeKeyboardWindows() {
         val automation = instrumentation.uiAutomation
         automation.serviceInfo = automation.serviceInfo.apply {
             flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
+    }
+
+    private fun showEditor(page: Boolean) {
+        observeKeyboardWindows()
         val open = mutableStateOf(true)
         compose.runOnUiThread { ThemeState.applyTheme("어둠", TickBlue, true) }
         compose.setContent {
@@ -318,9 +329,17 @@ class EditorImeRegressionTest {
         val follow = ThemeState.followSystemDark
         val name = ThemeState.themeName
         val accent = ThemeState.colorThemeAccent
-        val day = LocalDate.now()
+        val day = LocalDate.now().withDayOfMonth(21)
         val entry = DiaryEntry(id = "fixture", dateStr = day.toString(), mood = 3,
             content = "햇살이 예뻐서 천천히 걸었다.\n작은 꽃집에서 튤립 한 송이를 샀다.")
+        val entries = listOf(2, 1, 4, 3, 0).mapIndexed { index, mood ->
+            entry.copy(id = "fixture-$index", dateStr = day.plusDays(index - 3L).toString(), mood = mood)
+        }.associateBy { it.dateStr }
+        val selectedDate = mutableStateOf(day)
+        fun checkDay(offset: Long, expected: String?) {
+            val cell = compose.onNodeWithTag("diary-day-${day.plusDays(offset)}").assertIsDisplayed()
+            assertEquals(expected, cell.fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+        }
         var result: Triple<String, Int, LocalDate>? = null
         var quickAdd = false
         try {
@@ -332,15 +351,21 @@ class EditorImeRegressionTest {
             compose.setContent {
                 BetterTickTheme {
                     com.bettertick.ui.screens.diary.DiaryPage(
-                        day, entry, mapOf(day.toString() to entry), null, 0, null,
+                        selectedDate.value, entries[selectedDate.value.toString()], entries, null, 0, null,
                         saveDraft = { _, _, _ -> },
                         saveEntry = { text, mood, date -> result = Triple(text, mood, date) },
-                        selectDate = {}, deleteDraft = {}, deleteCurrentEntry = {},
+                        selectDate = { selectedDate.value = it }, deleteDraft = {}, deleteCurrentEntry = {},
                         onQuickAdd = { quickAdd = true }
                     )
                 }
             }
             compose.onNodeWithTag("skin-mood-3").assertIsSelected()
+            checkDay(-3, "기분 보통")
+            checkDay(-2, "기분 속상")
+            checkDay(-1, "기분 행복")
+            checkDay(0, "기분 좋음")
+            checkDay(1, "일기 있음")
+            checkDay(2, null)
             compose.onNodeWithTag("diary-writing").assertIsDisplayed()
             compose.onNodeWithContentDescription("할 일 추가").performClick()
             compose.runOnIdle { assertTrue(quickAdd) }
@@ -353,7 +378,14 @@ class EditorImeRegressionTest {
                 ThemeState.applyTheme(name, accent, true)
             }
             captureJournal("journal_sage_night", StyleSkin.SAGE, dark = true)
+            compose.onNodeWithTag("diary-day-${day.minusDays(2)}").performClick()
+            compose.onNodeWithTag("skin-mood-1").assertIsSelected()
+            compose.onNodeWithTag("diary-day-$day").performClick()
+            compose.onNodeWithTag("skin-mood-0").performClick()
+            checkDay(0, "일기 있음")
             compose.onNodeWithTag("skin-mood-4").performClick()
+            checkDay(0, "기분 행복")
+            checkDay(-2, "기분 속상")
             compose.onNodeWithTag("diary-writing").performTextReplacement("긴 하루의 기록\n".repeat(48))
             compose.onNodeWithTag("diary-margin-sticker").assertDoesNotExist()
             compose.onNodeWithTag("diary-writing").performTextReplacement("새로운 하루")
@@ -365,6 +397,68 @@ class EditorImeRegressionTest {
                 ThemeState.updateFollowSystemDark(follow)
                 ThemeState.applyStyleSkin(skin)
             }
+        }
+    }
+
+    @Test fun diaryKeyboardKeepsHeaderAndWritingAreaInView() {
+        val oldSkin = ThemeState.styleSkin
+        val day = LocalDate.now()
+        val density = compose.activity.resources.displayMetrics.density
+        observeKeyboardWindows()
+        try {
+            compose.runOnUiThread {
+                compose.activity.enableEdgeToEdge()
+                ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    // Match the bars and consumed bottom tab padding of the real NavHost.
+                    val tabs = PaddingValues(bottom = 52.dp)
+                    Box(Modifier.statusBarsPadding().navigationBarsPadding().padding(tabs).consumeWindowInsets(tabs)) {
+                        com.bettertick.ui.screens.diary.DiaryPage(
+                            day, null, emptyMap(), null, 0, null,
+                            saveDraft = { _, _, _ -> }, saveEntry = { _, _, _ -> },
+                            selectDate = {}, deleteDraft = {}, deleteCurrentEntry = {}, onQuickAdd = {}
+                        )
+                    }
+                }
+            }
+            val field = compose.onNodeWithTag("diary-writing")
+            val header = compose.onNodeWithTag("diary-header")
+            val top = header.fetchSemanticsNode().boundsInWindow.top
+            val deadline = System.currentTimeMillis() + 20_000
+            while (imeBounds() == null && System.currentTimeMillis() < deadline) {
+                field.performTouchInput { click() }
+                runCatching { compose.waitUntil(4_000) { imeBounds() != null } }
+            }
+            assertNotNull("Keyboard did not open", imeBounds())
+            compose.waitUntil(10_000) {
+                val keyboard = imeBounds() ?: return@waitUntil false
+                val bottom = field.fetchSemanticsNode().boundsInWindow.bottom
+                keyboard.top - bottom in 0f..(40f * density)
+            }
+            field.performTextInput("첫 문장을 적어 봅니다.")
+            fun checkViewport() {
+                val bar = header.assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+                val editor = field.assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+                val keyboard = requireNotNull(imeBounds())
+                assertEquals("Header moved above the screen", top, bar.top, 2f * density)
+                assertTrue("Editor overlaps the header", editor.top >= bar.bottom)
+                assertTrue("Editor must end just above the keyboard: $editor, $keyboard",
+                    keyboard.top - editor.bottom in 0f..(40f * density))
+                compose.onNodeWithText("저장").assertIsDisplayed()
+            }
+            checkViewport()
+            capture("journal_keyboard")
+            field.performTextInput((1..48).joinToString("") { "\n${it}번째 줄" } + "\n마지막 문장")
+            checkViewport()
+            capture("journal_keyboard_long")
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(10_000) { imeBounds() == null }
+            compose.onNodeWithTag("diary-day-$day").assertIsDisplayed()
+            field.assertTextContains("마지막 문장", substring = true)
+        } finally {
+            compose.runOnUiThread { ThemeState.applyStyleSkin(oldSkin) }
         }
     }
 
