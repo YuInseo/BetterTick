@@ -26,7 +26,7 @@ fun Modifier.skinHeader(
         val ink = skin.accent(dark) ?: Color.White
         val wash = ink.copy(alpha = if (dark) .11f else .105f)
         val thread = ink.copy(alpha = .32f)
-        val highlight = if (dark) Color(0xFFFFDC99) else Color(0xFFE6A257)
+        val highlight = if (dark) ink.copy(alpha = .55f) else Color(0xFFE6A257)
         val radius = 9.dp.toPx()
         val star = Path().apply {
             moveTo(0f, -radius)
@@ -51,7 +51,7 @@ fun Modifier.skinHeader(
                                 drawCircle(wash, radius * .47f, Offset(x, y - radius * .64f))
                             }
                         }
-                        drawCircle(highlight.copy(alpha = .65f), radius * .22f, center)
+                        drawCircle(highlight, radius * .22f, center, alpha = .65f)
                     }
                     StyleSkin.SAGE -> repeat(4) { petal ->
                         rotate(90f * petal + 30f, center) {

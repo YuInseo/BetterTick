@@ -1,7 +1,11 @@
 package com.bettertick.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
+import com.bettertick.ui.screens.calendar.components.calendarLeaveInk
+import com.bettertick.ui.screens.calendar.skinFilledChip
 import com.bettertick.widget.theme.WidgetPalette
 import org.junit.Assert.*
 import org.junit.Test
@@ -41,6 +45,32 @@ class StyleSkinTest {
         }
     }
 
+    @Test fun mutedSurfacesKeepCalendarLabelsReadable() {
+        val samples = listOf(Color(0xFFF2994A), Color(0xFF5C6BC0), Color(0xFF8A94A6),
+            Color(0xFF26A69A), Color(0xFFB997EB), Color.White, Color.Black)
+        for (skin in StyleSkin.entries.filter { it.isCozy }) {
+            val light = skin.palette(false)
+            assertTrue(light.background.luminance() < .5f)
+            assertTrue(light.card.luminance() < .6f)
+            assertTrue(light.surface.luminance() < .65f)
+            for (dark in listOf(false, true)) {
+                val p = skin.palette(dark)
+                for (kind in SELECTABLE_LEAVE_TYPES) {
+                    val ink = calendarLeaveInk(kind, dark, cozy = true)
+                    val selected = ink.copy(alpha = .12f).compositeOver(p.background)
+                    assertTrue("$skin $dark $kind", contrast(ink, selected) >= 4.5)
+                }
+                for (base in samples + requireNotNull(skin.accent(dark))) {
+                    for (completed in listOf(false, true)) {
+                        val chip = skinFilledChip(base, completed, p)
+                        if (dark) assertTrue(chip.background.luminance() < .15f)
+                        assertTrue("$skin $dark $base $completed", contrast(chip.content, chip.background) >= 4.5)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun widgetSkinsKeepOpacityAndContrastWithIndependentBrightness() {
         for (skin in StyleSkin.entries.filter { it.isCozy }) {
             for (dark in listOf(false, true)) {
@@ -58,6 +88,12 @@ class StyleSkinTest {
                     assertTrue(contrast(pal.accent, pal.background) >= 4.5)
                     assertTrue(contrast(pal.text, pal.menu) >= 4.5)
                     assertTrue(contrast(pal.complete, pal.background) >= 4.5)
+                    if (!night) {
+                        for (tint in listOf(Color(0xFFF2994A), Color(0xFF5C6BC0), Color(0xFF5FCB8F), Color.White)) {
+                            val pill = tint.copy(alpha = .22f).compositeOver(pal.background)
+                            assertTrue(contrast(pal.label(tint), pill) >= 4.5)
+                        }
+                    }
                     for (ink in listOf(pal.sunday, pal.saturday)) {
                         assertTrue(contrast(ink, pal.menu) >= 4.5)
                         assertTrue(contrast(ink, pal.background) >= 4.5)

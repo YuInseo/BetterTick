@@ -10,11 +10,15 @@ import android.widget.ListView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
@@ -32,10 +36,18 @@ import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.model.Task
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
+import com.bettertick.ui.screens.calendar.LocalChipShowTime
+import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
+import com.bettertick.ui.screens.calendar.components.TaskDateLookup
+import com.bettertick.ui.screens.calendar.components.WeekRow
 import com.bettertick.ui.screens.diary.DiaryPage
 import com.bettertick.ui.theme.BetterTickTheme
+import com.bettertick.ui.theme.DarkBackground
+import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.StyleSkin
+import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.skinHeader
 import com.bettertick.widget.WidgetServiceLocator
 import com.bettertick.widget.calendar.ReminderWidget
 import com.bettertick.widget.theme.WidgetPalette
@@ -91,6 +103,96 @@ class HomeLayoutTest {
     }
 
     private fun tap(rect: Rect) = shell("input tap ${rect.centerX()} ${rect.centerY()}")
+
+    @Test fun calendarKeepsSkinAcrossSelectedWeekAndDarkMonth() {
+        val oldSkin = ThemeState.styleSkin
+        val oldDark = ThemeState.darkTheme
+        val oldFollow = ThemeState.followSystemDark
+        val name = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        val weeks = List(42) { LocalDate.of(2026, 11, 29).plusDays(it.toLong()) }.chunked(7)
+        val week = weeks[3]
+        val day = week[1]
+        val shifts = listOf("비", "주간", "야간", "주간", "야간", "휴", "일근")
+        val plans = listOf("산책", "독서", "요가", "장보기", "수영", "도서관", "청소")
+        val lookup = TaskDateLookup(weeks.flatten().associateWith { date ->
+            val index = date.dayOfWeek.value % 7
+            val start = date.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant()
+            val task = Task(id = "day-$date", title = shifts[index], dueDate = Timestamp(Date.from(start)),
+                durationMinutes = 480, leaves = mapOf(week[3].toString() to "연차", day.toString() to "병가"))
+            listOf(task.copy(notes = "가방에 책과 수첩 챙기기"),
+                Task(id = "plan-$date", title = plans[index], parentId = task.id,
+                    dueDate = Timestamp(Date.from(start.plusSeconds(7200))), durationMinutes = 30))
+        })
+        val tabs = listOf(BottomNavItem.Tasks to "할 일", BottomNavItem.Calendar to "달력",
+            BottomNavItem.Diary to "일기", BottomNavItem.More to "설정")
+        try {
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    ThemeState.updateFollowSystemDark(false)
+                    ThemeState.applyTheme(name, accent, false)
+                    ThemeState.applyStyleSkin(StyleSkin.PEACH)
+                    activity.setContent {
+                        BetterTickTheme {
+                            Column(Modifier.fillMaxSize().background(DarkBackground).systemBarsPadding()) {
+                                Text("2026년 12월", Modifier.fillMaxWidth().skinHeader().padding(16.dp),
+                                    color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleLarge)
+                                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                                    "일월화수목금토".forEach {
+                                        Text(it.toString(), Modifier.weight(1f), color = TextSecondary,
+                                            textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                                if (ThemeState.isDark) {
+                                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                                        weeks.forEachIndexed { i, days ->
+                                            WeekRow(days, i, weeks, day, null, lookup, {}, showMonthChips = true)
+                                        }
+                                    }
+                                } else {
+                                    Box(Modifier.padding(horizontal = 8.dp)) {
+                                        CompositionLocalProvider(LocalChipShowTime provides false) {
+                                            WeekRow(week, 0, listOf(week), day, day, lookup, {}, height = 84.dp)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    SelectedDatePanel(lookup.tasksOn(day), day, {}, {}, Modifier.weight(1f))
+                                }
+                                Row(Modifier.fillMaxWidth().background(DarkSurface).height(52.dp)) {
+                                    tabs.forEach { (tab, label) ->
+                                        BottomNavTab(Modifier.weight(1f), tab.icon, label,
+                                            tab == BottomNavItem.Calendar, MaterialTheme.colorScheme.primary) {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                bounds("Selected date panel") { it.text?.toString()?.contains("수첩") == true }
+                fun checkFrame(dark: Boolean, label: String) {
+                    val expected = StyleSkin.PEACH.palette(dark).background.toArgb()
+                    awaitCondition("Wrong background beside the calendar in $label") {
+                        val frame = automation.takeScreenshot() ?: return@awaitCondition false
+                        try {
+                            frame.getPixel(3, frame.height / 2) == expected
+                        } finally {
+                            frame.recycle()
+                        }
+                    }
+                    capture(label)
+                }
+                checkFrame(false, "calendar_peach")
+                scenario.onActivity { ThemeState.applyTheme(name, accent, true) }
+                checkFrame(true, "calendar_peach_dark")
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                ThemeState.applyStyleSkin(oldSkin)
+                ThemeState.applyTheme(name, accent, oldDark)
+                ThemeState.updateFollowSystemDark(oldFollow)
+            }
+        }
+    }
 
     @Test fun openDiaryFromBottomTabAndKeepEditorInWindow() {
         val oldSkin = ThemeState.styleSkin

@@ -33,6 +33,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -53,6 +55,7 @@ import com.bettertick.ui.screens.tasks.components.leaveColor
 import com.bettertick.ui.theme.DarkSurfaceVariant
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
+import com.bettertick.ui.theme.sundayInk
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import java.time.LocalDate
@@ -433,7 +436,11 @@ fun CalendarTaskChip(
     val isShift = day != null && task.isShiftTask()
     val leave = if (isShift) task.leaveOn(day) else null
     val title = if (isShift) task.shiftTitleOn(day) else task.title
-    val label = if (leave != null) "${normalizeShiftLabel(title)} $leave" else title
+    val label = when {
+        leave == null -> title
+        androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.2f -> leave
+        else -> "${normalizeShiftLabel(title)} $leave"
+    }
     val colors = chipColors(
         com.bettertick.ui.screens.tasks.components.shiftAwareColor(task, day, LocalTaskColor.current(task)),
         task.isCompleted
@@ -453,21 +460,34 @@ fun CalendarTaskChip(
         if (colors.bar != null) {
             Box(Modifier.width(2.dp).height(13.dp).background(colors.bar))
         }
-        Text(
-            text = time + label,
-            fontSize = 9.sp,
-            lineHeight = 11.sp,
-            color = colors.content,
-            maxLines = 1,
-            overflow = TextOverflow.Clip,
-            textDecoration = if (task.isCompleted) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-            modifier = Modifier.padding(horizontal = 2.dp, vertical = 1.dp)
-        )
+        val decoration = if (task.isCompleted) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
+        Spacer(Modifier.width(2.dp))
+        if (time.isNotEmpty()) {
+            // A large font or the +N badge can squeeze out the entire title.
+            // Measure in the actual cell and reserve room for two Korean characters.
+            Text(time, fontSize = 9.sp, lineHeight = 11.sp, color = colors.content,
+                maxLines = 1, softWrap = false, textDecoration = decoration,
+                modifier = Modifier.layout { measurable, constraints ->
+                    val prefix = measurable.measure(constraints)
+                    val minTitle = 8.sp.roundToPx() * minOf(2, label.length) + 2.dp.roundToPx()
+                    if (prefix.width + minTitle <= constraints.maxWidth) {
+                        layout(prefix.width, prefix.height) { prefix.placeRelative(0, 0) }
+                    } else layout(0, 0) {}
+                })
+        }
+        Text(label, fontSize = 9.sp, lineHeight = 11.sp, color = colors.content,
+            maxLines = 1, overflow = TextOverflow.Clip, textDecoration = decoration,
+            modifier = Modifier.padding(top = 1.dp, bottom = 1.dp, end = 2.dp))
     }
 }
 
-internal fun calendarLeaveInk(type: String, dark: Boolean): Color =
-    if (dark) leaveColor(type) else when (type) {
+internal fun calendarLeaveInk(type: String, dark: Boolean, cozy: Boolean = ThemeState.styleSkin.isCozy): Color {
+    if (dark) {
+        if (!cozy) return leaveColor(type)
+        if (type == "특휴") return Color(0xFFE4A397)
+        return Color.White.copy(alpha = .35f).compositeOver(leaveColor(type))
+    }
+    val ink = when (type) {
         "병가" -> Color(0xFFB82E25)
         "전병가" -> Color(0xFFAB315A)
         "후병가" -> Color(0xFF923877)
@@ -475,8 +495,12 @@ internal fun calendarLeaveInk(type: String, dark: Boolean): Color =
         "특휴" -> Color(0xFF8F5907)
         else -> Color(0xFF6D44C9) // 지휴
     }
+    // The selected date has an additional 12% tint behind its number.
+    return if (cozy) Color.Black.copy(alpha = .42f).compositeOver(ink) else ink
+}
 
-internal val CalendarRedDay = Color(0xFFE5483F)
+internal val CalendarRedDay: Color
+    get() = if (ThemeState.styleSkin.isCozy) ThemeState.palette.sundayInk else Color(0xFFE5483F)
 
 /** Sundays and Korean public holidays (with the user's own corrections) show in red. */
 internal fun isCalendarRedDay(date: LocalDate): Boolean =

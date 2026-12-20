@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import com.bettertick.data.model.Tag
@@ -18,6 +19,7 @@ import com.bettertick.ui.theme.PriorityHigh
 import com.bettertick.ui.theme.PriorityLow
 import com.bettertick.ui.theme.PriorityMedium
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.TickPalette
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -280,6 +282,20 @@ val LocalChipShowTime = compositionLocalOf { true }
 
 data class ChipColors(val background: Color, val content: Color, val bar: Color? = null)
 
+/** Blend only the on-screen fill. The list, tag and shift colours remain user preferences. */
+internal fun skinFilledChip(base: Color, completed: Boolean, palette: TickPalette): ChipColors {
+    if (completed) {
+        val faded = base.copy(alpha = if (palette.isDark) .14f else .08f).compositeOver(palette.background)
+        return ChipColors(faded, palette.textSecondary)
+    }
+    // A whole month of pastel accents at full strength overwhelms the dark page.
+    if (palette.isDark || base.luminance() > .18f) {
+        val fill = base.copy(alpha = .32f).compositeOver(palette.background)
+        return ChipColors(fill, palette.textPrimary)
+    }
+    return ChipColors(base, Color.White)
+}
+
 /**
  * Background / text colors for a task chip or timeline block, following the
  * chosen 스타일. Light base colors get dark text so labels stay readable
@@ -289,6 +305,7 @@ fun chipColors(base: Color, completed: Boolean): ChipColors {
     val dark = ThemeState.isDark
     return when (CalendarPrefs.chipStyle) {
         CalendarChipStyle.FILLED -> {
+            if (ThemeState.styleSkin.isCozy) return skinFilledChip(base, completed, ThemeState.palette)
             val bg = if (completed) base.copy(alpha = 0.4f) else base
             val fg = if (base.luminance() > 0.62f && !completed) Color(0xFF191919) else Color.White
             ChipColors(bg, if (completed) fg.copy(alpha = 0.8f) else fg)

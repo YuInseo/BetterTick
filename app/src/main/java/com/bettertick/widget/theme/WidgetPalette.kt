@@ -24,8 +24,13 @@ internal data class WidgetPalette(
     fun backdrop(opacity: Int) = background.copy(alpha = opacity.coerceIn(0, 100) / 100f)
 
     // Shift and leave colours were chosen for black. Preserve their hue in light mode.
-    fun label(tint: Color): Color = if (background.luminance() > .5f && tint.luminance() > .12f)
-        Color(tint.red * .46f, tint.green * .46f, tint.blue * .46f) else tint
+    fun label(tint: Color): Color {
+        if (text.luminance() >= background.luminance()) return tint
+        val classic = background == Color.White
+        if (tint.luminance() <= (if (classic) .12f else .04f)) return tint
+        val scale = if (classic) .46f else .30f
+        return Color(tint.red * scale, tint.green * scale, tint.blue * scale)
+    }
 
     companion object {
         fun current(theme: String = "app") = resolve(
@@ -54,7 +59,7 @@ internal data class WidgetPalette(
             }
             return WidgetPalette(backdrop, p.textPrimary, p.textSecondary, p.textSecondary,
                 if (dark) p.surfaceVariant else p.surface, requireNotNull(skin.accent(dark)), skin.onAccent(dark),
-                p.sundayInk, p.saturdayInk, if (dark) Color(0xFFA0D8BD) else Color(0xFF2C614F))
+                p.sundayInk, p.saturdayInk, if (dark) Color(0xFFA0D8BD) else Color(0xFF1D4D3E))
         }
     }
 }
