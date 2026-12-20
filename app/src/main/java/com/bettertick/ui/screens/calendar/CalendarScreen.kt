@@ -243,6 +243,7 @@ fun CalendarScreen(
 
     var createPreset by remember { mutableStateOf<CreatePreset?>(null) }
     var selectedTask by remember { mutableStateOf<Task?>(null) }
+    var selectedTaskDay by remember { mutableStateOf<java.time.LocalDate?>(null) }
     val tags by viewModel.tags.collectAsState()
 
     val monthFormatter = DateTimeFormatter.ofPattern("M월", Locale.KOREAN)
@@ -263,7 +264,8 @@ fun CalendarScreen(
     val onTimelineDatePick: (java.time.LocalDate) -> Unit = { d ->
         if (arrangeTask != null) onDatePick(d) else viewModel.setSelectedDate(d)
     }
-    val openTask: (Task) -> Unit = { t ->
+    val openTask: (Task, java.time.LocalDate) -> Unit = { t, day ->
+        selectedTaskDay = day
         val parentId = parentTaskId(t.id)
         selectedTask = if (parentId == t.id) t
             else viewModel.allTasks.value.firstOrNull { it.id == parentId } ?: t
@@ -880,7 +882,8 @@ fun CalendarScreen(
             listName = viewModel.listNameFor(task.listId),
             onDismiss = { selectedTask = null },
             onUpdateTask = { updated -> viewModel.updateTask(updated); selectedTask = null },
-            onToggleComplete = { viewModel.toggleTaskCompleteOn(task, selectedDate) },
+            onToggleComplete = { viewModel.toggleTaskCompleteOn(task, selectedTaskDay ?: selectedDate) },
+            occurrenceDate = selectedTaskDay ?: selectedDate,
             tags = tags,
             onCreateTag = { name -> viewModel.createTag(name) },
             lists = calLists,

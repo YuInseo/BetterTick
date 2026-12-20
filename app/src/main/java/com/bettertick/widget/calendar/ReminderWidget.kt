@@ -169,12 +169,12 @@ class ReminderWidget : GlanceAppWidget() {
             // reflects every date the task applies to — not just the due
             // date. Daily/weekly/monthly/yearly/weekdays all handled.
             val visible = tasks.filter {
-                settings.accepts(it) &&
-                    (settings.showCompleted || (!it.isCompleted && !it.isAbandoned))
+                settings.accepts(it)
             }
             // How many (non-shift) tasks each day has, for the little dots (max 3).
             val taskCount = weekDates.associateWith { d ->
-                visible.count { !it.isShiftTask() && it.occursOn(d) }.coerceAtMost(3)
+                visible.count { !it.isShiftTask() && it.occursOn(d) &&
+                    (settings.showCompleted || it.forDay(d).let { row -> !row.isCompleted && !row.isAbandoned }) }.coerceAtMost(3)
             }
             // 근무 그 날의 종류 (주간/야간/비번/휴무) — shown as a small chip under each date.
             val shiftOn = weekDates.associateWith { d ->
@@ -206,7 +206,7 @@ class ReminderWidget : GlanceAppWidget() {
             val sortedTasks = (overdue + visible.filter { it.occursOn(selectedDate) }
                 // 날짜별 체크: a repeat shows that day's done state.
                 .map { it.forDay(selectedDate) }
-                .filter { settings.showCompleted || !it.isCompleted })
+                .filter { settings.showCompleted || (!it.isCompleted && !it.isAbandoned) })
                 .distinctBy { it.id }
                 // Finished tasks sink to the bottom.
                 .sortedWith(

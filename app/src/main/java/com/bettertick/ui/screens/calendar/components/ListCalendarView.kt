@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.occursOn
+import com.bettertick.data.model.forDay
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
@@ -50,14 +51,14 @@ fun ListCalendarView(
     onDateSelected: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
     occurrenceFilter: (Task, LocalDate) -> Boolean = { _, _ -> true },
-    onTaskClick: (Task) -> Unit = {}
+    onTaskClick: (Task, LocalDate) -> Unit = { _, _ -> }
 ) {
     val groupedTasks: List<Pair<LocalDate, List<Task>>> = remember(allTasks, today, occurrenceFilter) {
         val endDate = today.plusMonths(12)
         val byDate = mutableMapOf<LocalDate, MutableList<Task>>()
         var day = today
         while (!day.isAfter(endDate)) {
-            val dayTasks = allTasks.filter { it.occursOn(day) && !it.isAbandoned && occurrenceFilter(it, day) }
+            val dayTasks = allTasks.filter { it.occursOn(day) && occurrenceFilter(it, day) }.map { it.forDay(day) }.filter { !it.isAbandoned }
             if (dayTasks.isNotEmpty()) byDate[day] = dayTasks.toMutableList()
             day = day.plusDays(1)
         }
@@ -89,7 +90,7 @@ fun ListCalendarView(
                 )
             }
             items(tasks, key = { "${date.toEpochDay()}_${it.id}" }) { task ->
-                ListTaskRow(task = task, onClick = { onTaskClick(task) })
+                ListTaskRow(task = task, onClick = { onTaskClick(task, date) })
                 Spacer(modifier = Modifier.height(4.dp))
             }
             item(key = "spacer_${date.toEpochDay()}") {

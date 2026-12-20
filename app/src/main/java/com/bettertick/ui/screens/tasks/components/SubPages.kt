@@ -48,5 +48,8 @@ internal class SubPages(context: Context) {
 
     suspend fun update(task: Task) = repo.updateTask(task)
 
-    suspend fun toggle(task: Task) = repo.toggleComplete(task.id, !task.isCompleted)
+    suspend fun toggle(task: Task, day: java.time.LocalDate?) = repo.toggleCompleteOn(task, day)
+
+    suspend fun status(task: Task, action: com.bettertick.data.model.TaskStatusAction, day: java.time.LocalDate?) =
+        repo.applyStatus(task, action, day)
 }

@@ -1,6 +1,7 @@
 package com.bettertick.data.repository
 
 import com.bettertick.data.model.checksPerDay
+import com.bettertick.data.model.statusDay
 import com.bettertick.data.model.completedOn
 
 import android.content.Context
@@ -347,33 +348,32 @@ class TaskRepository @Inject constructor(
      * moves that one occurrence.
      */
     suspend fun applyStatus(task: Task, action: com.bettertick.data.model.TaskStatusAction, shownDate: LocalDate?) {
+        val day = task.statusDay(shownDate)
         when (action) {
             com.bettertick.data.model.TaskStatusAction.COMPLETE -> {
-                if (shownDate != null && task.checksPerDay()) {
-                    // Only this day: lift its 취소 (and an old whole-series one) and check it.
-                    setOccurrenceAbandoned(task.id, shownDate, false)
-                    if (stored(task).isAbandoned) setAbandoned(task.id, false)
-                    setOccurrenceComplete(task.id, shownDate, true)
+                if (day != null) {
+                    // Only this day: lift its 취소 and check it.
+                    setOccurrenceAbandoned(task.id, day, false)
+                    setOccurrenceComplete(task.id, day, true)
                 } else {
                     if (task.isAbandoned) setAbandoned(task.id, false)
                     toggleComplete(task.id, true)
                 }
             }
             com.bettertick.data.model.TaskStatusAction.REOPEN -> {
-                if (shownDate != null && task.checksPerDay()) {
-                    setOccurrenceAbandoned(task.id, shownDate, false)
-                    if (stored(task).isAbandoned) setAbandoned(task.id, false)
-                    setOccurrenceComplete(task.id, shownDate, false)
+                if (day != null) {
+                    setOccurrenceAbandoned(task.id, day, false)
+                    setOccurrenceComplete(task.id, day, false)
                 } else {
                     if (task.isAbandoned) setAbandoned(task.id, false)
                     if (task.isCompleted) toggleComplete(task.id, false)
                 }
             }
             com.bettertick.data.model.TaskStatusAction.CANCEL -> {
-                if (shownDate != null && task.checksPerDay()) {
+                if (day != null) {
                     // 반복 일정: cancel just this day, the other days stay as they are.
-                    setOccurrenceComplete(task.id, shownDate, false)
-                    setOccurrenceAbandoned(task.id, shownDate, true)
+                    setOccurrenceComplete(task.id, day, false)
+                    setOccurrenceAbandoned(task.id, day, true)
                 } else {
                     if (task.isCompleted) toggleComplete(task.id, false)
                     setAbandoned(task.id, true)
@@ -438,6 +438,12 @@ class TaskRepository @Inject constructor(
     }
 
     suspend fun toggleComplete(taskId: String, isCompleted: Boolean) {
+        val repeating = cachedTask(taskId)?.takeIf { it.checksPerDay() }
+        if (repeating != null) {
+            applyStatus(repeating, if (isCompleted) com.bettertick.data.model.TaskStatusAction.COMPLETE
+                else com.bettertick.data.model.TaskStatusAction.REOPEN, null)
+            return
+        }
         // 1) 즉시 optimistic 반영 → UI 곧바로 토글
         _optimisticCompleted.update { it + (taskId to isCompleted) }
         // 2) 양 필드명에 동시 write (Kotlin is* Boolean 매퍼 필드명 SDK별 차이 우회)
@@ -457,9 +463,6 @@ class TaskRepository @Inject constructor(
     }
 
     /** 날짜별 체크: marks only the occurrence on [day] done / not done. */
-    /** The task as stored (the shown copy may be a per-day view from [forDay]). */
-    private suspend fun stored(task: Task): Task = cachedTask(task.id) ?: task
-
     /** 날짜별 취소: mark / unmark only [day] of a repeating task as cancelled. */
     suspend fun setOccurrenceAbandoned(taskId: String, day: LocalDate, abandoned: Boolean) {
         val key = com.bettertick.data.model.abandonedKey(day)
@@ -498,14 +501,15 @@ class TaskRepository @Inject constructor(
      * per day only flips that occurrence, anything else flips the task.
      */
     suspend fun toggleCompleteOn(task: Task, day: LocalDate?) {
-        if (day != null && task.checksPerDay()) {
-            if (task.abandonedOn(day)) {
-                applyStatus(task, com.bettertick.data.model.TaskStatusAction.REOPEN, day)
+        val occurrence = task.statusDay(day)
+        if (occurrence != null) {
+            if (task.abandonedOn(occurrence)) {
+                applyStatus(task, com.bettertick.data.model.TaskStatusAction.REOPEN, occurrence)
                 return
             }
-            setOccurrenceComplete(task.id, day, !task.completedOn(day))
+            setOccurrenceComplete(task.id, occurrence, !task.completedOn(occurrence))
         } else {
-            toggleComplete(task.id, !task.isCompleted)
+            applyStatus(task, if (task.isCompleted || task.isAbandoned) com.bettertick.data.model.TaskStatusAction.REOPEN else com.bettertick.data.model.TaskStatusAction.COMPLETE, day)
         }
     }
 

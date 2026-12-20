@@ -433,7 +433,7 @@ fun TasksScreen(
                             SwipeableTaskItem(
                                 task = task,
                                 onToggleComplete = {
-                                    if (task.isAbandoned) viewModel.updateTask(task.copy(isAbandoned = false))
+                                    if (task.isAbandoned) viewModel.applyStatus(task, com.bettertick.data.model.TaskStatusAction.REOPEN, null)
                                     else viewModel.toggleComplete(task.id, !task.isCompleted)
                                 },
                                 onMove = { moveFor = task },
@@ -453,7 +453,7 @@ fun TasksScreen(
                                     viewModel.updateTask(task.withLeaveToggled(day, type))
                                 },
                                 onPin = { viewModel.updateTask(task.copy(isPinned = !task.isPinned)) },
-                                onWontDo = { viewModel.updateTask(task.copy(isAbandoned = true)) },
+                                onWontDo = { viewModel.applyStatus(task, com.bettertick.data.model.TaskStatusAction.CANCEL, null) },
                                 onStatusAction = { action -> viewModel.applyStatus(task, action, null) }
                             )
                         }

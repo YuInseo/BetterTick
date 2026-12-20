@@ -53,6 +53,7 @@ import com.bettertick.ui.screens.calendar.parseColorOrNull
 import com.bettertick.ui.screens.calendar.zoneOffsetLabel
 import androidx.compose.runtime.snapshotFlow
 import com.bettertick.data.model.occursOn
+import com.bettertick.data.model.forDay
 import com.bettertick.ui.theme.OverdueRed
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
@@ -82,7 +83,7 @@ fun WeekTimelineView(
     showDayHeader: Boolean = true,
     hourHeight: Dp = 52.dp,
     onCreateTask: ((date: LocalDate, startTime: LocalTime, durationMinutes: Int) -> Unit)? = null,
-    onTaskClick: (Task) -> Unit = {},
+    onTaskClick: (Task, LocalDate) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     /** 전념 기록 보기 — focus sessions drawn as background blocks. */
     focusSessions: List<FocusSession> = emptyList(),
@@ -106,7 +107,7 @@ fun WeekTimelineView(
     data class PerDay(val allDay: List<Task>, val timed: List<Task>)
     val byDay: Map<LocalDate, PerDay> = remember(weekDates, allTasks) {
         weekDates.associateWith { d ->
-            val dayTasks = allTasks.filter { it.occursOn(d) && !it.isAbandoned && occurrenceFilter(it, d) }
+            val dayTasks = allTasks.filter { it.occursOn(d) && occurrenceFilter(it, d) }.map { it.forDay(d) }.filter { !it.isAbandoned }
             val (allDay, timed) = dayTasks.partition { task ->
                 val lt = task.dueDate?.toDate()?.toInstant()
                     ?.atZone(ZoneId.systemDefault())?.toLocalTime()
@@ -267,7 +268,7 @@ private fun AllDayStrip(
     timeGutter: Dp,
     height: Dp,
     secondaryZoneId: String? = null,
-    onTaskClick: (Task) -> Unit = {}
+    onTaskClick: (Task, LocalDate) -> Unit = { _, _ -> }
 ) {
     Row(
         modifier = Modifier
@@ -296,7 +297,7 @@ private fun AllDayStrip(
                             .padding(bottom = 2.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(colors.background)
-                            .clickable { onTaskClick(task) },
+                            .clickable { onTaskClick(task, d) },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (colors.bar != null) {
@@ -408,7 +409,7 @@ private fun DayColumn(
     focus: List<FocusSession> = emptyList(),
     hourHeight: Dp,
     onCreateTask: ((startTime: LocalTime, durationMinutes: Int) -> Unit)? = null,
-    onTaskClick: (Task) -> Unit = {},
+    onTaskClick: (Task, LocalDate) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
@@ -567,7 +568,7 @@ private fun DayColumn(
 }
 
 @Composable
-private fun TimedBlock(task: Task, date: LocalDate, onTaskClick: (Task) -> Unit = {}) {
+private fun TimedBlock(task: Task, date: LocalDate, onTaskClick: (Task, LocalDate) -> Unit = { _, _ -> }) {
     val lt = task.dueDate?.toDate()?.toInstant()
         ?.atZone(ZoneId.systemDefault())?.toLocalDateTime()
     val startLabel = lt?.let { formatShortTime(it.toLocalTime()) } ?: ""
@@ -583,7 +584,7 @@ private fun TimedBlock(task: Task, date: LocalDate, onTaskClick: (Task) -> Unit 
             .padding(horizontal = 1.dp, vertical = 1.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(colors.background)
-            .clickable { onTaskClick(task) }
+            .clickable { onTaskClick(task, date) }
     ) {
         if (colors.bar != null) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(colors.bar))

@@ -1,5 +1,10 @@
 package com.bettertick.ui.screens.tasks.components
 
+import com.bettertick.data.model.statusDay
+import com.bettertick.data.model.completedOn
+import com.bettertick.data.model.abandonedOn
+import com.bettertick.data.model.TaskStatusAction
+
 import com.bettertick.ui.theme.TextPrimary
 import android.content.Intent
 import android.net.Uri
@@ -330,6 +335,19 @@ fun TaskDetailSheet(
     var isPinned by remember(task.id) { mutableStateOf(task.isPinned) }
     var isAbandoned by remember(task.id) { mutableStateOf(task.isAbandoned) }
     var checkWholeSeries by remember(task.id) { mutableStateOf(task.checkWholeSeries) }
+    val statusDay = task.statusDay(occurrenceDate)
+    var occurrenceDone by remember(task.id, statusDay, task.completedDates) {
+        mutableStateOf(statusDay?.let { task.completedOn(it) } ?: task.isCompleted)
+    }
+    var occurrenceCancelled by remember(task.id, statusDay, task.completedDates) {
+        mutableStateOf(statusDay?.let { task.abandonedOn(it) } ?: task.isAbandoned)
+    }
+    fun setOccurrenceStatus(action: TaskStatusAction) {
+        val day = statusDay ?: return
+        occurrenceDone = action == TaskStatusAction.COMPLETE
+        occurrenceCancelled = action == TaskStatusAction.CANCEL
+        pageScope.launch { runCatching { subPages.value.status(task, action, day) } }
+    }
     var showBlockActions by remember(task.id) { mutableStateOf(false) }
     var moreMenuOpen by remember { mutableStateOf(false) }
     var showListPicker by remember { mutableStateOf(false) }
@@ -542,15 +560,20 @@ fun TaskDetailSheet(
                         }
                         if (!task.copy(title = title).isShiftTask()) {
                             DetailMenuItem(
-                                if (task.isCompleted) "완료 취소" else "완료",
+                                if (occurrenceDone) "완료 취소" else "완료",
                                 Icons.Outlined.CheckCircle
                             ) {
                                 moreMenuOpen = false
-                                onToggleComplete()
+                                if (statusDay != null) setOccurrenceStatus(
+                                    if (occurrenceDone) TaskStatusAction.REOPEN else TaskStatusAction.COMPLETE
+                                ) else onToggleComplete()
                             }
                         }
-                        DetailMenuItem(if (isAbandoned) "하지 않음 취소" else "하지 않음", Icons.Outlined.DoNotDisturbOn) {
-                            isAbandoned = !isAbandoned; moreMenuOpen = false
+                        DetailMenuItem(if (if (statusDay != null) occurrenceCancelled else isAbandoned) "하지 않음 취소" else "하지 않음", Icons.Outlined.DoNotDisturbOn) {
+                            if (statusDay != null) setOccurrenceStatus(
+                                if (occurrenceCancelled) TaskStatusAction.REOPEN else TaskStatusAction.CANCEL
+                            ) else isAbandoned = !isAbandoned
+                            moreMenuOpen = false
                         }
                         // 반복 할일: 날짜별로 체크할지, 한 번에 반복 전체를 체크할지.
                         if (!repeatRule.isNullOrBlank()) {
@@ -935,10 +958,11 @@ fun TaskDetailSheet(
                     blocks[i] = blocks[i].copy(text = updated.title)
                 }
             },
-            onToggleComplete = { pageScope.launch { runCatching { subPages.value.toggle(page) } } },
+            onToggleComplete = { pageScope.launch { runCatching { subPages.value.toggle(page, occurrenceDate) } } },
             tags = tags,
             onCreateTag = onCreateTag,
             lists = lists,
+            occurrenceDate = occurrenceDate,
             // Shown as the page path under the date instead of "/ 부모".
             breadcrumb = breadcrumb + title,
             ancestorIds = ancestorIds + task.id,
