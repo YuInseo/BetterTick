@@ -1,0 +1,32 @@
+name: Android cache
+description: Publish shared state from main only. Other builds only restore it.
+inputs:
+  path:
+    required: true
+    description: Cache paths including exclusions
+  prefix:
+    required: true
+    description: Restore prefix for compatible builds
+  suffix:
+    required: true
+    description: Snapshot identifier
+outputs:
+  exact-hit:
+    description: Whether main already has this exact snapshot
+    value: ${{ steps.shared.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      id: shared
+      if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.prefix }}${{ inputs.suffix }}
+        restore-keys: ${{ inputs.prefix }}
+    - uses: actions/cache/restore@v4
+      if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && github.event_name != 'schedule')
+      with:
+        path: ${{ inputs.path }}
+        key: ${{ inputs.prefix }}${{ inputs.suffix }}
+        restore-keys: ${{ inputs.prefix }}

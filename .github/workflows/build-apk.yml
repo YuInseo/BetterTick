@@ -15,22 +15,37 @@ on:
       - 'build-logs/**'
       - '**/*.md'
   workflow_dispatch:
+    inputs:
+      small:
+        description: 'R8 축소판만 만들어 Actions 아티팩트에 저장 (배포 안 함)'
+        type: boolean
+        default: false
+  # Restore main's caches twice a week, even during breaks between pushes.
+  schedule:
+    - cron: '23 4 * * 1,4'
 
 # 연속으로 push하면 진행 중이던 이전 빌드를 취소하고 최신만 빌드한다.
 concurrency:
-  group: build-apk-${{ github.ref }}
+  group: build-apk-${{ github.ref }}-${{ inputs.small && 'small' || github.event_name == 'schedule' && 'warm' || 'publish' }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  issues: write
+  contents: read
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule' && !inputs.small
+    permissions:
+      actions: read
+      contents: write
+      issues: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
+      - name: Start timer
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -63,19 +78,70 @@ jobs:
           CI_VERSION_NAME: ${{ steps.meta.outputs.name }}
         run: |
           set -o pipefail
-          chmod +x ./gradlew
-          ./gradlew assembleDebug -x lint -x test \
-            --build-cache --parallel --console=plain 2>&1 | tee build.log
-          echo "exit=$?" > build.exit
+          start=$(date +%s)
+          status=0
+          ./gradlew :app:assembleDebug --build-cache --parallel --console=plain 2>&1 | tee build.log || status=$?
+          echo "exit=$status" > build.exit
+          echo "seconds=$(($(date +%s) - start))" >> "$GITHUB_OUTPUT"
+          exit "$status"
 
-      - name: Show build log inline
-        if: always()
+      - name: Stage release assets
+        if: steps.build.outcome == 'success'
         run: |
-          echo "::group::build.log tail (last 200 lines)"
-          tail -n 200 build.log || echo "no build.log"
-          echo "::endgroup::"
-          ls -la build*.log build.exit 2>/dev/null || true
+          cp app/build/outputs/apk/debug/app-debug.apk Daydrift.apk
+          cat > version.json <<EOF
+          {
+            "versionCode": ${{ steps.meta.outputs.code }},
+            "versionName": "${{ steps.meta.outputs.name }}",
+            "sha": "${{ steps.meta.outputs.sha }}",
+            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/latest-debug/Daydrift.apk",
+            "notes": "Auto build ${{ steps.meta.outputs.sha }}"
+          }
+          EOF
+          cat version.json
+          ls -la Daydrift.apk
 
+      # gh stages both assets in a draft and publishes only after both uploads.
+      # Recreate the tag so the commit and publication date follow this build.
+      - name: Publish APK and update metadata
+        if: steps.build.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > release-notes.md <<EOF
+          Debug APK built automatically from the latest push to main.
+          Version: ${{ steps.meta.outputs.name }} (code ${{ steps.meta.outputs.code }})
+          Commit: ${{ steps.meta.outputs.sha }}
+
+          https://github.com/$GITHUB_REPOSITORY/releases/download/latest-debug/Daydrift.apk
+          EOF
+          gh release delete latest-debug --yes --cleanup-tag || echo "No previous release removed"
+          gh release create latest-debug Daydrift.apk version.json \
+            --target "$GITHUB_SHA" --title "Latest Debug Build" --prerelease --latest=false \
+            --notes-file release-notes.md
+          echo "READY=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Report update availability
+        if: env.READY != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GRADLE_SECONDS: ${{ steps.build.outputs.seconds }}
+        run: |
+          {
+            echo "### Daydrift ${{ steps.meta.outputs.name }}"
+            echo "- Gradle 빌드 ${GRADLE_SECONDS}초"
+            echo "- 러너 시작부터 배포까지 $((READY - STARTED))초"
+            if [[ "$GITHUB_RUN_ATTEMPT" == 1 ]] && created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at); then
+              elapsed=$((READY - $(date -d "$created" +%s)))
+              echo "- 대기 포함 배포까지 ${elapsed}초 (목표 120초)"
+              if (( elapsed > 120 )); then
+                echo "::notice::Update took ${elapsed}s including queue time (target 120s)" >&2
+              fi
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Keep log archiving off the update path.
       - name: Upload full build log artifact
         if: always()
         uses: actions/upload-artifact@v4
@@ -125,7 +191,7 @@ jobs:
           git -C "$LOG_WORKTREE" push origin HEAD:refs/heads/build-logs
 
       - name: Open issue with build log on failure
-        if: steps.build.outcome == 'failure'
+        if: always() && steps.build.outcome == 'failure'
         uses: actions/github-script@v7
         with:
           script: |
@@ -151,90 +217,41 @@ jobs:
               core.error('Issue creation failed: ' + (err.message || String(err)));
             }
 
-      - name: Stage release assets
-        if: steps.build.outcome == 'success'
-        run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Daydrift.apk
-          cat > version.json <<EOF
-          {
-            "versionCode": ${{ steps.meta.outputs.code }},
-            "versionName": "${{ steps.meta.outputs.name }}",
-            "sha": "${{ steps.meta.outputs.sha }}",
-            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/latest-debug/Daydrift.apk",
-            "notes": "Auto build ${{ steps.meta.outputs.sha }}"
-          }
-          EOF
-          cat version.json
-          ls -la Daydrift.apk
-
-      # 기존 release에 asset만 덮어쓰면 태그는 처음 커밋에, 게시일은 처음 날짜에
-      # 그대로 남아 릴리즈 페이지에서 새 빌드가 안 올라간 것처럼 보인다.
-      # 매번 release + 태그를 지우고 이번 커밋에서 새로 만든다.
-      - name: Remove previous latest-debug release
-        if: steps.build.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete latest-debug --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag \
-            || echo "no previous latest-debug release"
-
-      - name: Publish to GitHub Release (latest-debug)
-        if: steps.build.outcome == 'success'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: latest-debug
-          target_commitish: ${{ github.sha }}
-          name: Latest Debug Build
-          body: |
-            Debug APK built automatically from the latest push to `main`.
-            Version: ${{ steps.meta.outputs.name }} (code ${{ steps.meta.outputs.code }})
-            Commit: ${{ steps.meta.outputs.sha }}
-
-            Direct download (no login required):
-            https://github.com/${{ github.repository }}/releases/download/latest-debug/Daydrift.apk
-
-            Smaller test build (same app, code shrunk with R8 — not used by auto-update yet):
-            https://github.com/${{ github.repository }}/releases/download/latest-debug/Daydrift-small.apk
-          # version.json goes up in the next step, only after the APK has
-          # finished uploading — the app treats version.json as "ready".
-          files: |
-            Daydrift.apk
-          prerelease: true
-          make_latest: "false"
-
-      - name: Upload version.json (after APK)
-        if: steps.build.outcome == 'success'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload latest-debug version.json --clobber --repo "$GITHUB_REPOSITORY"
-
-      # 테스트용 작은 APK (R8 축소) — 일반 APK·version.json을 다 올린 뒤에 만든다.
-      # R8은 오래 걸리므로 업데이트 배포를 늦추지 않게 맨 뒤에서, 실패해도 무시.
-      - name: Build small test APK (R8)
-        id: small
-        if: steps.build.outcome == 'success'
-        continue-on-error: true
-        env:
-          CI_VERSION_CODE: ${{ steps.meta.outputs.code }}
-          CI_VERSION_NAME: ${{ steps.meta.outputs.name }}
-        run: |
-          set -o pipefail
-          ./gradlew assembleSmall -x lint -x test \
-            --build-cache --parallel --console=plain 2>&1 | tail -n 80
-          cp app/build/outputs/apk/small/app-small.apk Daydrift-small.apk
-          ls -la Daydrift-small.apk
-
-      - name: Upload small test APK
-        if: steps.small.outcome == 'success'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload latest-debug Daydrift-small.apk --clobber --repo "$GITHUB_REPOSITORY"
-
       - name: Fail the job if build failed
-        if: steps.build.outcome == 'failure'
+        if: always() && steps.build.outcome == 'failure'
         run: |
           echo "::error::Gradle build failed - see build-logs branch and issues tab"
           exit 1
+
+  maintenance:
+    if: github.event_name == 'schedule' || inputs.small
+    name: ${{ inputs.small && 'Build small test APK' || 'Refresh Android caches' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/android-build
+        id: setup
+      - name: Build requested variant or repopulate missing caches
+        if: inputs.small || steps.setup.outputs.warm != 'true'
+        env:
+          TASK: ${{ inputs.small && 'assembleSmall' || 'assembleDebug' }}
+        run: |
+          code=$(git rev-list --count HEAD)
+          export CI_VERSION_CODE="$code"
+          export CI_VERSION_NAME="0.$((code / 100)).$((code % 100))"
+          ./gradlew ":app:$TASK" --build-cache --parallel --console=plain
+      - name: Stage test APK
+        if: inputs.small
+        run: cp app/build/outputs/apk/small/app-small.apk Daydrift-small.apk
+      - uses: actions/upload-artifact@v4
+        if: inputs.small
+        with:
+          name: Daydrift-small
+          path: Daydrift-small.apk
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

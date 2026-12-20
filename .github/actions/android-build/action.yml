@@ -1,5 +1,9 @@
 name: Android build environment
 description: Shared JDK and non-overlapping, refreshed Gradle and incremental build caches
+outputs:
+  warm:
+    description: Whether both snapshots for this main commit are available
+    value: ${{ steps.gradle.outputs.exact-hit == 'true' && steps.android.outputs.exact-hit == 'true' }}
 runs:
   using: composite
   steps:
@@ -9,24 +13,25 @@ runs:
         distribution: temurin
         java-version: '17'
 
-    # One owner for Gradle User Home. A new key per commit keeps build-cache
-    # outputs fresh instead of restoring the same immutable dependency snapshot.
+    # Gradle dependencies and transforms are shared until the build inputs change.
+    # Keep the v2 prefix to reuse existing per-commit caches during migration.
     - name: Cache Gradle state
-      uses: actions/cache@v4
+      id: gradle
+      uses: ./.github/actions/android-cache
       with:
         path: |
           ~/.gradle/caches
           ~/.gradle/wrapper
           !~/.gradle/caches/**/*.lock
           !~/.gradle/caches/**/gc.properties
-        key: gradle-v2-${{ runner.os }}-jdk17-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}-${{ github.sha }}
-        restore-keys: |
-          gradle-v2-${{ runner.os }}-jdk17-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}-
+        prefix: gradle-v2-${{ runner.os }}-jdk17-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}-
+        suffix: deps
 
     # Kotlin/KSP need task history AND their previous outputs for incremental
     # compilation. APKs and reports are delivered separately, not cached twice.
     - name: Cache Android incremental state
-      uses: actions/cache@v4
+      id: android
+      uses: ./.github/actions/android-cache
       with:
         path: |
           .gradle
@@ -34,9 +39,8 @@ runs:
           !.gradle/configuration-cache
           !app/build/outputs
           !app/build/reports
-        key: android-v2-${{ runner.os }}-jdk17-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}-${{ github.sha }}
-        restore-keys: |
-          android-v2-${{ runner.os }}-jdk17-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}-
+        prefix: android-v2-${{ runner.os }}-jdk17-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties') }}-
+        suffix: ${{ github.sha }}
 
     - name: Make Gradle wrapper executable
       shell: bash
