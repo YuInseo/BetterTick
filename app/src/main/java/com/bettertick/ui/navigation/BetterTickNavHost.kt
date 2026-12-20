@@ -600,7 +600,7 @@ private fun MainContent(
                     HabitsScreen()
                 }
                 composable(BottomNavItem.Diary.route) {
-                    DiaryScreen()
+                    DiaryScreen(onQuickAdd = { showTaskInput = true })
                 }
                 composable(CUSTOM_TAB_ROUTE) { entry ->
                     com.bettertick.ui.screens.custom.CustomTabScreen(
@@ -734,6 +734,7 @@ private fun MainContent(
             // 오른쪽 아래, 하단 네비게이션 바 바로 위에 떠 있는 플로팅 버튼.
             if (isTabRoute && currentRoute != "more" &&
                 currentRoute != BottomNavItem.Habits.route &&
+                !(currentRoute == BottomNavItem.Diary.route && com.bettertick.ui.theme.ThemeState.styleSkin.isCozy) &&
                 currentRoute != BottomNavItem.Money.route &&
                 !com.bettertick.ui.screens.calendar.CalendarPrefs.arrangePanelOpen &&
                 !com.bettertick.ui.screens.tasks.TaskListPrefs.selectionActive

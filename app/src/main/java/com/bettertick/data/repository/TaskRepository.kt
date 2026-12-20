@@ -10,6 +10,7 @@ import com.bettertick.data.firebase.FirestoreProvider
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.noteBlocks
 import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -216,6 +217,14 @@ class TaskRepository @Inject constructor(
         docRef.set(task.copy(id = docRef.id))  // no .await() → instant local write
         refreshWidget()
         return docRef.id
+    }
+
+    /** Confirm that the overlay's write is visible on this device before closing it.
+     * Waiting for set().await() instead would leave an offline user stuck in the sheet. */
+    suspend fun saveOverlayTask(task: Task, id: String) {
+        val ref = firestoreProvider.tasksCollection().document(id)
+        ref.putOverlayTask(task)
+        refreshWidget()
     }
 
     suspend fun updateTask(task: Task) {
@@ -662,4 +671,11 @@ class TaskRepository @Inject constructor(
         }
         refreshWidget()
     }
+}
+
+internal suspend fun DocumentReference.putOverlayTask(task: Task) {
+    val pending = set(task.copy(id = id))
+    val local = get(Source.CACHE).await()
+    if (pending.isComplete) pending.await()
+    check(local.exists() && local.getString("title") == task.title)
 }

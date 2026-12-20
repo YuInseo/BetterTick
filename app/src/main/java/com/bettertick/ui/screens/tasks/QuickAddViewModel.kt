@@ -14,6 +14,8 @@ import com.bettertick.widget.calendar.ReminderWidget
 import com.google.firebase.Timestamp
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -116,6 +118,34 @@ class QuickAddViewModel @Inject constructor(
         kanbanColumn: String = ""
     ) = addDraft(QuickAddDraft(title = title, date = date), contextListId = listId, kanbanColumn = kanbanColumn)
 
+    enum class OverlaySave { IDLE, SAVING, SAVED, FAILED }
+
+    private val _overlaySave = MutableStateFlow(OverlaySave.IDLE)
+    val overlaySave: StateFlow<OverlaySave> = _overlaySave
+    private val overlayId by lazy { java.util.UUID.randomUUID().toString() }
+
+    private suspend fun prepareTask(draft: QuickAddDraft, contextListId: String = "", kanbanColumn: String = ""): Task {
+        val ids = draft.newTagNames.map { createTag(it) }.filter { it.isNotBlank() }
+        return draft.toTask(draft.tagIds + ids, contextListId, kanbanColumn)
+    }
+
+    // One task per overlay. Repeated taps and retries must not create duplicate documents.
+    fun saveFromOverlay(draft: QuickAddDraft) {
+        if (draft.title.isBlank() || _overlaySave.value == OverlaySave.SAVING ||
+            _overlaySave.value == OverlaySave.SAVED) return
+        _overlaySave.value = OverlaySave.SAVING
+        viewModelScope.launch {
+            try {
+                taskRepository.saveOverlayTask(prepareTask(draft), overlayId)
+                _overlaySave.value = OverlaySave.SAVED
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _overlaySave.value = OverlaySave.FAILED
+            }
+        }
+    }
+
     fun addDraft(
         draft: QuickAddDraft,
         contextListId: String = "",
@@ -123,9 +153,7 @@ class QuickAddViewModel @Inject constructor(
     ) {
         if (draft.title.isBlank()) return
         viewModelScope.launch {
-            val createdTagIds = draft.newTagNames.map { createTag(it) }.filter { it.isNotBlank() }
-            val task = draft.toTask(draft.tagIds + createdTagIds, contextListId, kanbanColumn)
-            taskRepository.addTask(task)
+            taskRepository.addTask(prepareTask(draft, contextListId, kanbanColumn))
             runCatching { ReminderWidget().updateAll(context) }
         }
     }

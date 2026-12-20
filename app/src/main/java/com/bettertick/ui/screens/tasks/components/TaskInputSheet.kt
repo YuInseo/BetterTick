@@ -114,8 +114,8 @@ fun TaskInputSheet(
     var noteFocus by remember { mutableStateOf<String?>(null) }
 
     // Manual picks; a manual pick always wins over smart recognition.
-    var dateTouched by remember { mutableStateOf(false) }
-    var manualDate by remember { mutableStateOf(initialDate) }
+    var dateTouched by remember(initialDate) { mutableStateOf(false) }
+    var manualDate by remember(initialDate) { mutableStateOf(initialDate) }
     var manualTime by remember { mutableStateOf(initialTime) }
     var duration by remember { mutableStateOf(initialDuration) }
     var manualRepeat by remember { mutableStateOf<String?>(null) }
@@ -135,8 +135,10 @@ fun TaskInputSheet(
     val markdownTransformation = remember { MarkdownInlineTransformation() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
-    val parsed = remember(text, smartRecognition) {
-        if (smartRecognition && text.isNotBlank()) QuickAddParser.parse(text) else null
+    val parsed = remember(text, smartRecognition, initialDate) {
+        if (smartRecognition && text.isNotBlank()) {
+            QuickAddParser.parse(text, defaultDate = initialDate ?: LocalDate.now())
+        } else null
     }
 
     // Effective values (manual > recognized > defaults).
