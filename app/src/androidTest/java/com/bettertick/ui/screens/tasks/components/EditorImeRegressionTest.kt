@@ -259,6 +259,11 @@ class EditorImeRegressionTest {
                     val quick = add(QuickAddWidget.buildViews(activity, 91), 150)
                     val title = quick.findViewById<android.widget.TextView>(com.bettertick.R.id.widget_quickadd_title)
                     assertEquals(pal.text.toArgb(), title.currentTextColor)
+                    val add = quick.findViewById<android.widget.TextView>(com.bettertick.R.id.btn_add_task)
+                    assertEquals(pal.text.toArgb(), add.currentTextColor)
+                    if (android.os.Build.VERSION.SDK_INT >= 31) {
+                        assertEquals(ThemeState.palette.surfaceVariant.toArgb(), add.backgroundTintList?.defaultColor)
+                    }
                     activity.setContentView(column)
                     listOf(reminder, quick)
                 }
@@ -348,7 +353,7 @@ class EditorImeRegressionTest {
         compose.waitForIdle()
         val card = compose.onNodeWithTag("skin-mood-3").assertIsSelected()
             .fetchSemanticsNode().boundsInWindow
-        val expected = requireNotNull(skin.accent(dark)).toArgb()
+        val expected = skin.palette(dark).card.toArgb()
         // Compose can be idle while screencap still sees the previous frame. Sample
         // the solid fill to the left of the sticker on the actual emulator display.
         compose.waitUntil(5_000) {

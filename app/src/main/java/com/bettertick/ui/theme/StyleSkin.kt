@@ -27,12 +27,12 @@ enum class StyleSkin(val key: String, val label: String, val subtitle: String, v
 
     fun headerColors(dark: Boolean): List<Color> = when (this) {
         CLASSIC -> listOf(Color.Transparent, Color.Transparent)
-        PEACH -> if (dark) listOf(Color(0xFF513441), Color(0xFF64424D))
-            else listOf(Color(0xFFF8D2CE), Color(0xFFFBE3D4))
-        LAVENDER -> if (dark) listOf(Color(0xFF403450), Color(0xFF554461))
-            else listOf(Color(0xFFE0D1F5), Color(0xFFF1DCF1))
-        SAGE -> if (dark) listOf(Color(0xFF29433D), Color(0xFF3C554A))
-            else listOf(Color(0xFFCBE8D9), Color(0xFFE6EED3))
+        PEACH -> if (dark) listOf(Color(0xFF513441), Color(0xFF523840))
+            else listOf(Color(0xFFF9DDD6), Color(0xFFFBE3D4))
+        LAVENDER -> if (dark) listOf(Color(0xFF403450), Color(0xFF473A52))
+            else listOf(Color(0xFFE9DDF8), Color(0xFFF1DCF1))
+        SAGE -> if (dark) listOf(Color(0xFF29433D), Color(0xFF31483F))
+            else listOf(Color(0xFFD7EDE1), Color(0xFFE6EED3))
     }
 
     fun onAccent(dark: Boolean): Color =

@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.ui.theme.DarkSurface
+import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.TextSecondary
 
@@ -37,8 +38,8 @@ import com.bettertick.ui.theme.TextSecondary
 internal fun CozyMoodPicker(selectedMood: Int, onMood: (Int) -> Unit) {
     val labels = listOf("선택 안 함", "아쉬움", "보통", "좋음", "아주 좋음")
     val shortLabels = listOf("아직", "속상", "보통", "좋음", "행복")
-    val colors = listOf(Color(0xFFD7B2FF), Color(0xFF91CBFF), Color(0xFFFFD155),
-        Color(0xFFFFAB70), Color(0xFFFF95BC))
+    val colors = listOf(Color(0xFFE1C8FA), Color(0xFFB0D8EF), Color(0xFFFFDC8E),
+        Color(0xFFFAC298), Color(0xFFFFB1C7))
     val accent = MaterialTheme.colorScheme.primary
     Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -47,15 +48,15 @@ internal fun CozyMoodPicker(selectedMood: Int, onMood: (Int) -> Unit) {
             val shape = RoundedCornerShape(19.dp)
             val scale by animateFloatAsState(if (active) 1.12f else 1f, label = "mood sticker")
             Column(Modifier.weight(1f).testTag("skin-mood-$index").clip(shape)
-                .background(if (active) accent else DarkSurface)
-                .border(if (active) 1.6.dp else 1.dp, if (active) accent else DividerColor, shape)
+                .background(if (active) DarkCard else DarkSurface)
+                .border(if (active) 1.4.dp else 1.dp, if (active) accent else DividerColor, shape)
                 .selectable(selected = active, role = Role.RadioButton, onClick = { onMood(index) })
                 .semantics { contentDescription = label }
                 .padding(top = 6.dp, bottom = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(1.dp)) {
                 MoodSticker(index, colors[index], active, Modifier.size(37.dp).scale(scale))
-                Text(shortLabels[index], color = if (active) MaterialTheme.colorScheme.onPrimary else TextSecondary,
+                Text(shortLabels[index], color = if (active) accent else TextSecondary,
                     fontSize = 11.sp, lineHeight = 15.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1)
             }

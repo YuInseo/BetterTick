@@ -705,9 +705,9 @@ private fun SectionHeader(
         Text(
             text = count.toString(),
             fontSize = 13.sp,
-            modifier = if (ThemeState.styleSkin.isCozy) Modifier.background(ThemeState.accentColor, RoundedCornerShape(50))
+            modifier = if (ThemeState.styleSkin.isCozy) Modifier.background(ThemeState.palette.card, RoundedCornerShape(50))
                 .padding(horizontal = 7.dp, vertical = 1.dp) else Modifier,
-            color = if (ThemeState.styleSkin.isCozy) ThemeState.onAccentColor else TextTertiary
+            color = if (ThemeState.styleSkin.isCozy) ThemeState.accentColor else TextTertiary
         )
         Spacer(modifier = Modifier.weight(1f))
         Icon(
