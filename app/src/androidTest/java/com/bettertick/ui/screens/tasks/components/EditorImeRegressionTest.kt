@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import androidx.core.view.descendants
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.ComponentActivity
@@ -228,16 +229,14 @@ class EditorImeRegressionTest {
             compose.onNodeWithTag("diary-writing").assertIsDisplayed()
             compose.onNodeWithContentDescription("할 일 추가").performClick()
             compose.runOnIdle { assertTrue(quickAdd) }
-            capture("journal_lavender")
+            captureJournal("journal_lavender", StyleSkin.LAVENDER, dark = false)
             compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.PEACH) }
-            compose.waitForIdle()
-            capture("journal_peach")
+            captureJournal("journal_peach", StyleSkin.PEACH, dark = false)
             compose.runOnUiThread {
                 ThemeState.applyStyleSkin(StyleSkin.SAGE)
                 ThemeState.applyTheme(name, accent, true)
             }
-            compose.waitForIdle()
-            capture("journal_sage_night")
+            captureJournal("journal_sage_night", StyleSkin.SAGE, dark = true)
             compose.onNodeWithTag("skin-mood-4").performClick()
             compose.onNodeWithTag("diary-writing").performTextReplacement("새로운 하루")
             compose.onNodeWithText("저장").performClick()
@@ -249,6 +248,27 @@ class EditorImeRegressionTest {
                 ThemeState.applyStyleSkin(skin)
             }
         }
+    }
+
+    private fun captureJournal(name: String, skin: StyleSkin, dark: Boolean) {
+        compose.waitForIdle()
+        val card = compose.onNodeWithTag("skin-mood-3").assertIsSelected()
+            .fetchSemanticsNode().boundsInWindow
+        val expected = requireNotNull(skin.accent(dark)).toArgb()
+        // Compose can be idle while screencap still sees the previous frame. Sample
+        // the solid fill to the left of the sticker on the actual emulator display.
+        compose.waitUntil(5_000) {
+            val screen = instrumentation.uiAutomation.takeScreenshot() ?: return@waitUntil false
+            try {
+                val actual = screen.getPixel((card.left + card.width * 0.12f).toInt(), card.center.y.toInt())
+                listOf(16, 8, 0).all { shift ->
+                    abs(((actual shr shift) and 255) - ((expected shr shift) and 255)) <= 3
+                }
+            } finally {
+                screen.recycle()
+            }
+        }
+        capture(name)
     }
 
     @Test fun cozyMoodChoiceUsesExistingMoodValues() {
