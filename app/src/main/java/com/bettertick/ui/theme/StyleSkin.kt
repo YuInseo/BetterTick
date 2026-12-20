@@ -1,6 +1,7 @@
 package com.bettertick.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import com.bettertick.R
 
 /** Optional presentation only. The saved color theme and light/dark preference are independent. */
 enum class StyleSkin(val key: String, val label: String, val subtitle: String, val mark: String) {
@@ -10,6 +11,14 @@ enum class StyleSkin(val key: String, val label: String, val subtitle: String, v
     SAGE("sage", "초록 정원", "세이지 · 버터", "❋");
 
     val isCozy: Boolean get() = this != CLASSIC
+
+    /** Small vector stickers can be used by Compose and by the home screen launcher. */
+    val stickerRes: Int? get() = when (this) {
+        CLASSIC -> null
+        LAVENDER -> R.drawable.skin_moon_bunny
+        PEACH -> R.drawable.skin_peach_kitten
+        SAGE -> R.drawable.skin_garden_bear
+    }
 
     fun palette(dark: Boolean): TickPalette = when (this) {
         CLASSIC -> if (dark) TickDarkPalette else TickLightPalette

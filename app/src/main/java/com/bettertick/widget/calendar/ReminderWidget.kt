@@ -18,6 +18,8 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionStartActivity as actionStartActivityWithIntent
@@ -53,6 +55,7 @@ import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.widget.WidgetServiceLocator
 import com.bettertick.widget.theme.WidgetPalette
 import com.bettertick.widget.theme.WidgetColorValues
+import com.bettertick.ui.theme.ThemeState
 import com.bettertick.data.model.forDay
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.isShiftTask
@@ -94,6 +97,7 @@ private fun fontScale(size: String): Float = when (size) {
 private val LocalWidgetId = androidx.compose.runtime.staticCompositionLocalOf { 0 }
 
 class ReminderWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         Log.i("ReminderWidget", "provideGlance start id=$id")
@@ -223,6 +227,12 @@ class ReminderWidget : GlanceAppWidget() {
         val pal = WidgetPalette.current(settings.theme)
         val fs = fontScale(settings.fontSize)
         val baseBg = pal.backdrop(settings.opacity)
+        val sticker = ThemeState.styleSkin.stickerRes
+        val compact = sticker != null && LocalSize.current.height < (if (settings.showWeek) 195.dp else 150.dp)
+        val short = compact && LocalSize.current.height < 148.dp
+        val showMarks = shiftOn.values.any { it != null } || leaveOnDay.values.any { it != null } ||
+            taskCount.values.any { it > 0 }
+        val inset = ColorProvider(pal.menu.copy(alpha = baseBg.alpha * .73f))
         val context = LocalContext.current
         // Outer Box stacks the menu overlay on top of the main Column.
         // NOTE: do not set `contentAlignment` on this Box — Glance applies
@@ -243,52 +253,76 @@ class ReminderWidget : GlanceAppWidget() {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .padding(vertical = 12.dp)
+                    .padding(vertical = if (compact) 4.dp else 12.dp)
             ) {
                 // Horizontal padding is applied per-section so the LazyColumn
                 // below can reach the widget's right edge — otherwise its
                 // ListView scrollbar ends up ~12dp inside the widget chrome.
                 Column(modifier = GlanceModifier.padding(horizontal = 12.dp)) {
                     HeaderRow(today, selectedDate, pal, fs)
-                    Spacer(GlanceModifier.height(8.dp))
+                    if (!compact) Spacer(GlanceModifier.height(if (sticker != null) 5.dp else 8.dp))
                     if (settings.showWeek) {
-                        DayOfWeekRow(pal, fs)
-                        Spacer(GlanceModifier.height(4.dp))
-                        DatesRow(today, selectedDate, weekDates, pal, fs)
-                        Spacer(GlanceModifier.height(4.dp))
-                        DotsRow(weekDates, taskCount, shiftOn, leaveOnDay, selectedDate, fs, pal)
+                        // Group the strip: Glance only keeps the first ten children per column.
+                        Column(modifier = if (sticker != null) GlanceModifier.fillMaxWidth()
+                            .background(inset).cornerRadius(16.dp).padding(horizontal = 4.dp, vertical = if (compact) 0.dp else 6.dp)
+                            else GlanceModifier.fillMaxWidth()) {
+                            if (!short) {
+                                DayOfWeekRow(pal, fs)
+                                Spacer(GlanceModifier.height(4.dp))
+                            }
+                            DatesRow(today, selectedDate, weekDates, pal, fs)
+                            if (sticker == null || (showMarks && !compact)) {
+                                Spacer(GlanceModifier.height(4.dp))
+                                DotsRow(weekDates, taskCount, shiftOn, leaveOnDay, selectedDate, fs, pal)
+                            }
+                        }
+                        Spacer(GlanceModifier.height(if (compact) 3.dp else 6.dp))
+                    }
+                    if (sticker == null || !settings.showWeek) {
+                        Box(modifier = GlanceModifier.fillMaxWidth().height(1.dp)
+                            .background(ColorProvider(pal.text3.copy(alpha = 0.18f)))) {}
+                        Spacer(GlanceModifier.height(8.dp))
+                    }
+                    if (!compact && (tasks.isNotEmpty() || sticker == null || !settings.showWeek)) {
+                        DaySummary(today, selectedDate, tasks, pal, fs)
                         Spacer(GlanceModifier.height(6.dp))
                     }
-                    // Hairline under the week strip, then which day the list is for and how much is left.
-                    Box(modifier = GlanceModifier.fillMaxWidth().height(1.dp).background(ColorProvider(pal.text3.copy(alpha = 0.18f)))) {}
-                    Spacer(GlanceModifier.height(8.dp))
-                    DaySummary(today, selectedDate, tasks, pal, fs)
-                    Spacer(GlanceModifier.height(6.dp))
                 }
 
                 if (tasks.isEmpty()) {
                     val addIntent = QuickAddActivity.widgetIntent(context, selectedDate, LocalWidgetId.current)
                     val holiday = com.bettertick.data.model.KoreanHolidays.name(selectedDate)
                     Column(
-                        modifier = GlanceModifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                        modifier = (if (sticker != null) GlanceModifier.fillMaxSize()
+                            else GlanceModifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp))
                             .clickable(actionStartActivityWithIntent(addIntent)),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
+                        if (sticker != null && !compact) {
+                            // Give the illustration only the space left by the label and add action.
+                            Image(ImageProvider(sticker), contentDescription = null,
+                                modifier = GlanceModifier.width(152.dp).defaultWeight())
+                        }
+                        if (!short) Text(
                             text = when {
                                 settings.isFiltered -> "필터에 맞는 할 일이 없어요"
                                 holiday != null -> "$holiday · 쉬는 날이에요"
                                 selectedDate == today -> "오늘은 여유로운 날이에요"
+                                sticker != null -> "${selectedDate.monthValue}월 ${selectedDate.dayOfMonth}일은 할 일이 없어요"
                                 else -> "할 일이 없어요"
                             },
                             style = TextStyle(color = ColorProvider(pal.text2), fontSize = (12 * fs).sp)
                         )
-                        Spacer(GlanceModifier.height(4.dp))
+                        if (!short) Spacer(GlanceModifier.height(if (sticker != null && !compact) 7.dp else 4.dp))
                         Text(
-                            text = "+ 눌러서 할 일 추가",
-                            style = TextStyle(color = ColorProvider(pal.accent), fontSize = (11 * fs).sp, fontWeight = FontWeight.Medium)
+                            text = when {
+                                short && settings.isFiltered -> "필터에 맞는 할 일이 없어요"
+                                sticker != null -> "＋ 할 일 추가"
+                                else -> "+ 눌러서 할 일 추가"
+                            },
+                            modifier = if (sticker != null && !compact) GlanceModifier.background(inset)
+                                .cornerRadius(16.dp).padding(horizontal = 18.dp, vertical = 6.dp) else GlanceModifier,
+                            style = TextStyle(color = ColorProvider(pal.accent), fontSize = (if (sticker != null) 12 * fs else 11 * fs).sp, fontWeight = FontWeight.Medium)
                         )
                     }
                 } else {
@@ -496,7 +530,8 @@ class ReminderWidget : GlanceAppWidget() {
                             .clickable(actionStartActivityWithIntent(addIntent)),
                         contentAlignment = Alignment.Center
                     ) {
-                        com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_add, pal.text, (20 * fs).dp)
+                        com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_add,
+                            if (ThemeState.styleSkin.isCozy) pal.accent else pal.text, (20 * fs).dp)
                     }
                     Box(
                         modifier = GlanceModifier

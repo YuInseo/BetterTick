@@ -232,15 +232,17 @@ class EditorImeRegressionTest {
                     ThemeState.applyStyleSkin(skin)
                 }
                 val pal = WidgetPalette.current()
-                val calendar = runBlocking {
+                fun calendar(width: Int, height: Int) = runBlocking {
                     withTimeout(15_000) {
                         ReminderWidget().compose(
                             context = activity.applicationContext,
-                            size = DpSize(360.dp, 300.dp),
+                            size = DpSize(width.dp, height.dp),
                             state = androidx.datastore.preferences.core.emptyPreferences()
                         )
                     }
                 }
+                val fullCalendar = calendar(360, 300)
+                val smallCalendar = calendar(250, 110)
                 val widgets = compose.runOnUiThread {
                     val column = android.widget.LinearLayout(activity).apply {
                         orientation = android.widget.LinearLayout.VERTICAL
@@ -248,15 +250,20 @@ class EditorImeRegressionTest {
                         val pad = (16 * density).toInt()
                         setPadding(pad, pad, pad, pad)
                     }
-                    fun add(views: android.widget.RemoteViews, height: Int): android.view.View {
+                    fun add(views: android.widget.RemoteViews, height: Int, width: Int? = null): android.view.View {
                         val view = views.apply(activity, column)
-                        val params = android.widget.LinearLayout.LayoutParams(-1, (density * height).toInt())
+                        val params = android.widget.LinearLayout.LayoutParams(
+                            width?.let { (it * density).toInt() } ?: -1, (density * height).toInt())
+                        params.gravity = android.view.Gravity.CENTER_HORIZONTAL
                         params.bottomMargin = (16 * density).toInt()
                         column.addView(view, params)
                         return view
                     }
-                    val reminder = add(calendar, 300)
+                    val reminder = add(fullCalendar, 300)
                     val quick = add(QuickAddWidget.buildViews(activity, 91), 150)
+                    val compact = add(smallCalendar, 110, 250)
+                    val letter = quick.findViewById<android.view.View>(com.bettertick.R.id.widget_quickadd_letter)
+                    assertEquals(android.view.View.VISIBLE, letter.visibility)
                     val title = quick.findViewById<android.widget.TextView>(com.bettertick.R.id.widget_quickadd_title)
                     assertEquals(pal.text.toArgb(), title.currentTextColor)
                     val add = quick.findViewById<android.widget.TextView>(com.bettertick.R.id.btn_add_task)
@@ -265,15 +272,15 @@ class EditorImeRegressionTest {
                         assertEquals(ThemeState.palette.surfaceVariant.toArgb(), add.backgroundTintList?.defaultColor)
                     }
                     activity.setContentView(column)
-                    listOf(reminder, quick)
+                    listOf(reminder, quick, compact)
                 }
                 instrumentation.waitForIdleSync()
                 compose.waitUntil(5_000) {
                     val samples = compose.runOnUiThread {
-                        widgets.mapIndexed { index, view ->
+                        widgets.take(2).mapIndexed { index, view ->
                             val location = IntArray(2)
                             view.getLocationOnScreen(location)
-                            location[0] + view.width * 3 / 4 to
+                            location[0] + (if (index == 0) view.width / 8 else view.width / 2) to
                                 location[1] + view.height * (if (index == 0) 9 else 2) / 10
                         }
                     }
@@ -283,6 +290,15 @@ class EditorImeRegressionTest {
                         samples.all { (x, y) -> display.getPixel(x, y) == pal.background.toArgb() }
                     } finally {
                         display.recycle()
+                    }
+                }
+                compose.runOnUiThread {
+                    for (view in listOf(widgets.first(), widgets.last())) {
+                        val action = (view as ViewGroup).descendants.filterIsInstance<android.widget.TextView>()
+                            .first { it.text.toString().contains("할 일 추가") }
+                        val rect = Rect()
+                        assertTrue("Add action is visible at height ${view.height}", action.getGlobalVisibleRect(rect))
+                        assertTrue("Add action is not clipped", rect.height() >= action.height - 1)
                     }
                 }
                 capture("widgets_${skin.key}")
@@ -328,6 +344,7 @@ class EditorImeRegressionTest {
             compose.onNodeWithTag("diary-writing").assertIsDisplayed()
             compose.onNodeWithContentDescription("할 일 추가").performClick()
             compose.runOnIdle { assertTrue(quickAdd) }
+            compose.onNodeWithTag("diary-margin-sticker").assertIsDisplayed()
             captureJournal("journal_lavender", StyleSkin.LAVENDER, dark = false)
             compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.PEACH) }
             captureJournal("journal_peach", StyleSkin.PEACH, dark = false)
@@ -337,6 +354,8 @@ class EditorImeRegressionTest {
             }
             captureJournal("journal_sage_night", StyleSkin.SAGE, dark = true)
             compose.onNodeWithTag("skin-mood-4").performClick()
+            compose.onNodeWithTag("diary-writing").performTextReplacement("긴 하루의 기록\n".repeat(48))
+            compose.onNodeWithTag("diary-margin-sticker").assertDoesNotExist()
             compose.onNodeWithTag("diary-writing").performTextReplacement("새로운 하루")
             compose.onNodeWithText("저장").performClick()
             compose.runOnIdle { assertEquals(Triple("새로운 하루", 4, day), result) }
