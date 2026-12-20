@@ -1,7 +1,6 @@
 package com.bettertick.widget.calendar
 
 import com.bettertick.data.model.checksPerDay
-import com.bettertick.data.model.completedOn
 
 import android.content.Intent
 import android.os.Bundle
@@ -71,10 +70,11 @@ class WidgetActionDispatcher : ComponentActivity() {
         // stream repaints every widget once the write lands.
         if (kind == "toggle" && arg != null) {
             if (!com.bettertick.widget.WidgetServiceLocator.isInitialized) return
-            val task = com.bettertick.widget.WidgetServiceLocator.tasksCache.value.firstOrNull { it.id == arg }
+            val task = com.bettertick.widget.WidgetServiceLocator.tasksCache.value.firstOrNull { it.id == arg } ?: return
             // The widget's day (날짜별 체크 for repeating tasks).
             val day = segments.getOrNull(2)?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() }
-            if (task != null && day != null && task.checksPerDay() && !task.isAbandoned) {
+            if (task.checksPerDay()) {
+                if (day == null) return
                 // A cancelled day (날짜별 취소) is reopened by the tap, like a cancelled one-off task.
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     runCatching {
@@ -83,12 +83,12 @@ class WidgetActionDispatcher : ComponentActivity() {
                 }
                 return
             }
-            val complete = task?.let { !(it.isCompleted || it.isAbandoned) } ?: true
+            val complete = !(task.isCompleted || task.isAbandoned)
             Log.i(TAG, "TOGGLE task=$arg complete=$complete")
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 runCatching {
                     val repo = com.bettertick.widget.WidgetServiceLocator.taskRepository
-                    if (task?.isAbandoned == true) repo.setAbandoned(arg, false)
+                    if (task.isAbandoned) repo.setAbandoned(arg, false)
                     else repo.toggleComplete(arg, complete)
                 }.onFailure { Log.e(TAG, "toggle failed", it) }
             }

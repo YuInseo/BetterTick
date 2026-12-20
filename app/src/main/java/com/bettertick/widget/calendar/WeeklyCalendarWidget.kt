@@ -45,6 +45,7 @@ import com.bettertick.QuickAddActivity
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.occursOn
+import com.bettertick.data.model.forDay
 import com.bettertick.widget.WidgetServiceLocator
 import com.bettertick.widget.theme.WidgetColors
 import com.bettertick.widget.theme.WidgetColorValues
@@ -88,7 +89,8 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
             val weekDates = WidgetDateUtils.weekDates(anchorDate)
             val tasksByDate = weekDates.associateWith { d ->
                 tasks
-                    .filter { (!it.isCompleted && !it.isAbandoned) && it.occursOn(d) }
+                    .filter { it.occursOn(d) }.map { it.forDay(d) }
+                    .filter { !it.isCompleted && !it.isAbandoned }
                     .take(3)
             }
             CalendarContent(today, anchorDate, weekDates, tasksByDate, listById)

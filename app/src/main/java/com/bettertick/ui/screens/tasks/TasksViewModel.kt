@@ -1,7 +1,6 @@
 package com.bettertick.ui.screens.tasks
 
 import com.bettertick.data.model.checksPerDay
-import com.bettertick.data.model.completedOn
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -149,7 +148,7 @@ class TasksViewModel @Inject constructor(
             // 날짜별 체크인 반복 할일은 오늘 것만 체크한다.
             val task = allTasks.value.firstOrNull { it.id == taskId }
             if (task != null && task.checksPerDay()) {
-                taskRepository.setOccurrenceComplete(taskId, LocalDate.now(), !task.completedOn(LocalDate.now()))
+                taskRepository.toggleCompleteOn(task, LocalDate.now())
             } else {
                 taskRepository.toggleComplete(taskId, isCompleted)
             }

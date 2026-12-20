@@ -22,9 +22,13 @@ fun abandonedKey(day: LocalDate): String = "x:$day"
 
 /** Is the occurrence on [day] cancelled (취소됨)? */
 fun Task.abandonedOn(day: LocalDate): Boolean =
-    isAbandoned || (checksPerDay() && abandonedKey(day) in completedDates)
+    if (checksPerDay()) abandonedKey(day) in completedDates else isAbandoned
 
 /** The task as it stands on [day]: done / cancelled reflect that occurrence only. */
 fun Task.forDay(day: LocalDate): Task =
-    if (checksPerDay()) copy(isCompleted = day.toString() in completedDates, isAbandoned = abandonedOn(day))
+    if (checksPerDay()) copy(isCompleted = completedOn(day), isAbandoned = abandonedOn(day))
     else this
+
+/** A list without a selected date uses today; a dated entry always uses its own day. */
+fun Task.statusDay(shownDate: LocalDate?, today: LocalDate = LocalDate.now()): LocalDate? =
+    if (checksPerDay()) shownDate ?: today else null
