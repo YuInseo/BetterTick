@@ -6,7 +6,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.LocalContext
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.widget.theme.WidgetPalette
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
@@ -33,6 +34,8 @@ import java.util.Locale
 class DiaryWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
+            val pal = WidgetPalette.current()
+            val cozy = ThemeState.styleSkin.isCozy
             val today = LocalDate.now()
             val dateLabel = today.format(
                 DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
@@ -41,13 +44,13 @@ class DiaryWidget : GlanceAppWidget() {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .background(Color(0xFF191A1D))
+                    .background(pal.background)
                     .padding(16.dp)
             ) {
                 Text(
                     text = "일기",
                     style = TextStyle(
-                        color = ColorProvider(Color.White),
+                        color = ColorProvider(pal.text),
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -56,7 +59,7 @@ class DiaryWidget : GlanceAppWidget() {
                 Text(
                     text = dateLabel,
                     style = TextStyle(
-                        color = ColorProvider(Color(0xFF8A8A8E)),
+                        color = ColorProvider(if (cozy) pal.text2 else Color(0xFF8A8A8E)),
                         fontSize = 12.sp
                     )
                 )
@@ -64,7 +67,7 @@ class DiaryWidget : GlanceAppWidget() {
                 Box(
                     modifier = GlanceModifier
                         .fillMaxWidth()
-                        .background(Color(0xFF4257B2))
+                        .background(if (cozy) pal.accent else Color(0xFF4257B2))
                         .cornerRadius(8.dp)
                         .clickable(actionStartActivity<QuickMemoActivity>())
                         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -73,7 +76,7 @@ class DiaryWidget : GlanceAppWidget() {
                     Text(
                         text = "오늘 일기 쓰기",
                         style = TextStyle(
-                            color = ColorProvider(Color.White),
+                            color = ColorProvider(pal.onAccent),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )

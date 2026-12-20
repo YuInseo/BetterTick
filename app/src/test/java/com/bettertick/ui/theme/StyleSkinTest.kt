@@ -2,6 +2,7 @@ package com.bettertick.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import com.bettertick.widget.theme.WidgetPalette
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -32,10 +33,37 @@ class StyleSkinTest {
                 assertTrue(contrast(accent, p.background) >= 4.5)
                 assertTrue(contrast(p.textTertiary, p.background) >= 4.5)
                 assertTrue(contrast(p.textPrimary, p.surface) >= 4.5)
-                skin.headerColors(dark).forEach { assertTrue(contrast(Color.White, it) >= 4.5) }
+                skin.headerColors(dark).forEach { assertTrue(contrast(p.textPrimary, it) >= 4.5) }
             }
             assertNotEquals(skin.palette(false), skin.palette(true))
         }
+    }
+
+    @Test fun widgetSkinsKeepOpacityAndContrastWithIndependentBrightness() {
+        for (skin in StyleSkin.entries.filter { it.isCozy }) {
+            for (dark in listOf(false, true)) {
+                for (theme in listOf("app", "black", "gray", "white")) {
+                    val pal = WidgetPalette.resolve(theme, skin, dark, TickBlue)
+                    val night = when (theme) {
+                        "black", "gray" -> true
+                        "white" -> false
+                        else -> dark
+                    }
+                    assertEquals(skin.accent(night), pal.accent)
+                    assertEquals(skin.palette(night).textPrimary, pal.text)
+                    assertTrue(contrast(pal.text, pal.background) >= 4.5)
+                    assertTrue(contrast(pal.text2, pal.background) >= 4.5)
+                    assertTrue(contrast(pal.accent, pal.background) >= 4.5)
+                    assertTrue(contrast(pal.text, pal.menu) >= 4.5)
+                    assertEquals(0f, pal.backdrop(-1).alpha, 0f)
+                    assertEquals(.6f, pal.backdrop(60).alpha, .005f)
+                    assertEquals(pal.background, pal.backdrop(120))
+                }
+            }
+        }
+        val original = WidgetPalette.resolve("app", StyleSkin.CLASSIC, false, TickBlue)
+        assertEquals(Color(0xFF191A1D), original.background)
+        assertEquals(TickBlue, original.accent)
     }
 
     private fun contrast(a: Color, b: Color): Double {

@@ -3,6 +3,7 @@ package com.bettertick.ui.screens.diary
 import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.SkinHeaderInk
 import com.bettertick.ui.theme.Pretendard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.WindowInsets
@@ -187,7 +188,7 @@ internal fun DiaryPage(
             .fillMaxSize()
             .background(DarkBackground)
             .then(if (cozy) Modifier.imePadding().background(
-                Brush.verticalGradient(listOf(accent.copy(alpha = .07f), Color.Transparent, Color.Transparent))
+                Brush.verticalGradient(listOf(accent.copy(alpha = .035f), Color.Transparent, Color.Transparent))
             ) else Modifier)
     ) {
         // Header
@@ -202,9 +203,9 @@ internal fun DiaryPage(
                 Column(Modifier.weight(1f)) {
                     Text(if (typing) selectedDate.format(fmt) else "일기",
                         style = if (typing) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold, color = Color.White)
+                        fontWeight = FontWeight.Bold, color = SkinHeaderInk)
                     if (!typing) Text("하루하루, 작은 마음의 기록", style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, color = Color.White)
+                        maxLines = 1, color = TextSecondary)
                 }
                 if (!typing && !hasUnsaved && saveError == null) {
                     DiaryBunny(skin, Modifier.width(92.dp).height(52.dp))
@@ -223,7 +224,7 @@ internal fun DiaryPage(
             )
             if (currentEntry != null && !typing) {
                 IconButton(onClick = { confirmDelete = true }) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "삭제", tint = if (cozy) Color.White else TextSecondary)
+                    Icon(Icons.Outlined.Delete, contentDescription = "삭제", tint = if (cozy) SkinHeaderInk else TextSecondary)
                 }
             }
             if (hasUnsaved || saveError != null) {
@@ -231,7 +232,7 @@ internal fun DiaryPage(
                     saveEntry(textContent, selectedMood, selectedDate)
                     hasUnsaved = false
                 }) {
-                    Text("저장", color = if (cozy) Color.White else accent)
+                    Text("저장", color = if (cozy) SkinHeaderInk else accent)
                 }
             }
         }

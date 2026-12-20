@@ -410,7 +410,7 @@ private fun StyleSkinCard(skin: StyleSkin, modifier: Modifier = Modifier) {
             if (skin.isCozy) Text(skin.mark, fontSize = 28.sp, color = accent,
                 modifier = Modifier.align(Alignment.CenterEnd).padding(top = 20.dp, end = 10.dp))
             if (selected) {
-                Icon(Icons.Default.Check, contentDescription = "적용됨", tint = if (skin.isCozy) Color.White else accent,
+                Icon(Icons.Default.Check, contentDescription = "적용됨", tint = if (skin.isCozy) palette.textPrimary else accent,
                     modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 10.dp).size(16.dp))
             }
         }

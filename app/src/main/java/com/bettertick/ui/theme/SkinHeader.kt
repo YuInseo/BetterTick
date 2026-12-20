@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.dp
 
-val SkinHeaderInk: Color get() = if (ThemeState.styleSkin.isCozy) Color.White else TextPrimary
+val SkinHeaderInk: Color get() = TextPrimary
 
 /** Flower, starlight and four-leaf clover prints shared by the top bars and skin previews. */
 fun Modifier.skinHeader(
@@ -23,9 +23,10 @@ fun Modifier.skinHeader(
     if (!skin.isCozy) return this
     return clip(RoundedCornerShape(bottomStart = 23.dp, bottomEnd = 23.dp)).drawWithCache {
         val color = Brush.horizontalGradient(skin.headerColors(dark))
-        val wash = Color.White.copy(alpha = if (dark) .10f else .14f)
-        val thread = Color.White.copy(alpha = .46f)
-        val highlight = Color(0xFFFFDC79)
+        val ink = skin.accent(dark) ?: Color.White
+        val wash = ink.copy(alpha = if (dark) .11f else .105f)
+        val thread = ink.copy(alpha = .32f)
+        val highlight = if (dark) Color(0xFFFFDC99) else Color(0xFFE6A257)
         val radius = 9.dp.toPx()
         val star = Path().apply {
             moveTo(0f, -radius)

@@ -76,7 +76,7 @@ class FocusDistributionWidget : GlanceAppWidget() {
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(ColorProvider(Color(0xFF191A1D)))
+                .background(WidgetColors.background)
                 .cornerRadius(20.dp)
                 .clickable(actionStartActivity<MainActivity>())
         ) {
@@ -216,7 +216,7 @@ class FocusDistributionWidget : GlanceAppWidget() {
             modifier = GlanceModifier
                 .width(14.dp)
                 .height(max(totalDp, 2).dp)
-                .background(ColorProvider(Color(0xFF26272B)))
+                .background(WidgetColors.chartTrack)
                 .cornerRadius(3.dp),
             verticalAlignment = Alignment.Bottom
         ) {

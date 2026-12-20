@@ -51,7 +51,7 @@ import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
 import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.widget.WidgetServiceLocator
-import com.bettertick.widget.theme.WidgetColors
+import com.bettertick.widget.theme.WidgetPalette
 import com.bettertick.widget.theme.WidgetColorValues
 import com.bettertick.data.model.forDay
 import com.bettertick.data.model.occursOn
@@ -68,27 +68,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 
-/**
- * Samsung Reminder-style widget: week strip with event dots + today's task list.
- * Each task row shows a checkbox, title, time info, and list name.
- */
-/** Colors for 위젯 설정 > 테마. */
-private data class WidgetPalette(
-    val background: Color,
-    val text: Color,
-    val text2: Color,
-    val text3: Color,
-    val menu: Color
-) {
-    companion object {
-        fun of(theme: String): WidgetPalette = when (theme) {
-            "white" -> WidgetPalette(Color.White, Color(0xFF191919), Color(0xFF7F7F7F), Color(0xFFADADAD), Color(0xFFF2F3F5))
-            "gray" -> WidgetPalette(Color(0xFF27282C), Color.White, Color(0xFFB0B0B0), Color(0xFF8E8E93), Color(0xFF3A3A3C))
-            else -> WidgetPalette(Color(0xFF191A1D), Color.White, Color(0xFFB0B0B0), Color(0xFF707070), Color(0xFF27282C))
-        }
-    }
-}
-
 /** Leave colours for the widget: soft coral 병가, mint 연차, amber 특휴, lilac 지휴 —
  *  used as tints (like the shift chips), never as loud solid blocks. */
 private fun widgetLeaveColor(type: String): Color = when (type) {
@@ -99,9 +78,6 @@ private fun widgetLeaveColor(type: String): Color = when (type) {
     "특휴" -> Color(0xFFF2B35B)
     else -> Color(0xFFA992F2)
 }
-
-/** The app's own accent (테마 색), so the widget matches the app instead of a fixed blue. */
-private fun widgetAccent(): Color = com.bettertick.ui.theme.ThemeState.accentColor
 
 /** 공휴일·일요일 red, 토요일 blue — the usual calendar colours. */
 private val SundayRed = Color(0xFFE5483F)
@@ -244,9 +220,9 @@ class ReminderWidget : GlanceAppWidget() {
         settings: WidgetServiceLocator.ReminderSettings,
         menuOpen: Boolean
     ) {
-        val pal = WidgetPalette.of(settings.theme)
+        val pal = WidgetPalette.current(settings.theme)
         val fs = fontScale(settings.fontSize)
-        val baseBg = pal.background.copy(alpha = (settings.opacity / 100f).coerceIn(0f, 1f))
+        val baseBg = pal.backdrop(settings.opacity)
         val context = LocalContext.current
         // Outer Box stacks the menu overlay on top of the main Column.
         // NOTE: do not set `contentAlignment` on this Box — Glance applies
@@ -280,7 +256,7 @@ class ReminderWidget : GlanceAppWidget() {
                         Spacer(GlanceModifier.height(4.dp))
                         DatesRow(today, selectedDate, weekDates, pal, fs)
                         Spacer(GlanceModifier.height(4.dp))
-                        DotsRow(weekDates, taskCount, shiftOn, leaveOnDay, selectedDate, fs)
+                        DotsRow(weekDates, taskCount, shiftOn, leaveOnDay, selectedDate, fs, pal)
                         Spacer(GlanceModifier.height(6.dp))
                     }
                     // Hairline under the week strip, then which day the list is for and how much is left.
@@ -312,7 +288,7 @@ class ReminderWidget : GlanceAppWidget() {
                         Spacer(GlanceModifier.height(4.dp))
                         Text(
                             text = "+ 눌러서 할 일 추가",
-                            style = TextStyle(color = ColorProvider(widgetAccent()), fontSize = (11 * fs).sp, fontWeight = FontWeight.Medium)
+                            style = TextStyle(color = ColorProvider(pal.accent), fontSize = (11 * fs).sp, fontWeight = FontWeight.Medium)
                         )
                     }
                 } else {
@@ -604,14 +580,14 @@ class ReminderWidget : GlanceAppWidget() {
                             Box(
                                 modifier = GlanceModifier
                                     .size(28.dp)
-                                    .background(ColorProvider(widgetAccent()))
+                                    .background(ColorProvider(pal.accent))
                                     .cornerRadius(14.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = date.dayOfMonth.toString(),
                                     style = TextStyle(
-                                        color = ColorProvider(com.bettertick.ui.theme.ThemeState.onAccentColor),
+                                        color = ColorProvider(pal.onAccent),
                                         fontSize = (14 * fs).sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -623,7 +599,7 @@ class ReminderWidget : GlanceAppWidget() {
                             Text(
                                 text = date.dayOfMonth.toString(),
                                 style = TextStyle(
-                                    color = ColorProvider(widgetAccent()),
+                                    color = ColorProvider(pal.accent),
                                     fontSize = (14 * fs).sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -659,7 +635,8 @@ class ReminderWidget : GlanceAppWidget() {
         shiftOn: Map<LocalDate, String?>,
         leaveOnDay: Map<LocalDate, String?>,
         selectedDate: LocalDate,
-        fs: Float
+        fs: Float,
+        pal: WidgetPalette
     ) {
         // Under each date: that day's shift chip (주·야·비·휴), then up to three
         // small dots for its other tasks.
@@ -684,12 +661,12 @@ class ReminderWidget : GlanceAppWidget() {
                             ) {
                                 Text(
                                     text = leave.take(1),
-                                    style = TextStyle(color = ColorProvider(tint), fontSize = (9 * fs).sp, fontWeight = FontWeight.Bold),
+                                    style = TextStyle(color = ColorProvider(pal.label(tint)), fontSize = (9 * fs).sp, fontWeight = FontWeight.Bold),
                                     maxLines = 1
                                 )
                             }
                         } else if (kind != null) {
-                            val tint = com.bettertick.ui.screens.tasks.components.shiftColor(kind) ?: widgetAccent()
+                            val tint = com.bettertick.ui.screens.tasks.components.shiftColor(kind) ?: pal.accent
                             Box(
                                 modifier = GlanceModifier
                                     .padding(horizontal = 6.dp, vertical = 1.dp)
@@ -699,7 +676,7 @@ class ReminderWidget : GlanceAppWidget() {
                             ) {
                                 Text(
                                     text = kind.take(1),
-                                    style = TextStyle(color = ColorProvider(tint), fontSize = (9 * fs).sp, fontWeight = FontWeight.Bold),
+                                    style = TextStyle(color = ColorProvider(pal.label(tint)), fontSize = (9 * fs).sp, fontWeight = FontWeight.Bold),
                                     maxLines = 1
                                 )
                             }
@@ -708,7 +685,7 @@ class ReminderWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.height(4.dp))
                     val n = taskCount[date] ?: 0
                     if (n > 0) Row(verticalAlignment = Alignment.CenterVertically) {
-                        val dot = if (date == selectedDate) widgetAccent() else widgetAccent().copy(alpha = 0.55f)
+                        val dot = if (date == selectedDate) pal.accent else pal.accent.copy(alpha = 0.55f)
                         repeat(n) { i ->
                             if (i > 0) Spacer(GlanceModifier.width(3.dp))
                             Box(
@@ -753,7 +730,7 @@ class ReminderWidget : GlanceAppWidget() {
             if (isShift) {
                 // The bar keeps the shift's own colour; the leave shows as the small badge.
                 val tint = com.bettertick.ui.screens.tasks.components.shiftColor(task.shiftKindOn(today))
-                    ?: widgetAccent()
+                    ?: pal.accent
                 // Slim coloured bar, like the shift card accent in the app.
                 Box(
                     modifier = GlanceModifier
@@ -837,7 +814,7 @@ class ReminderWidget : GlanceAppWidget() {
                         ) {
                             Text(
                                 text = leave,
-                                style = TextStyle(color = ColorProvider(tint), fontSize = (10 * fs).sp, fontWeight = FontWeight.Bold),
+                                style = TextStyle(color = ColorProvider(pal.label(tint)), fontSize = (10 * fs).sp, fontWeight = FontWeight.Bold),
                                 maxLines = 1
                             )
                         }
@@ -871,7 +848,7 @@ class ReminderWidget : GlanceAppWidget() {
                                 style = TextStyle(
                                     color = ColorProvider(
                                         if (isOverdue) WidgetColorValues.red
-                                        else widgetAccent()
+                                        else pal.accent
                                     ),
                                     fontSize = (11 * fs).sp
                                 ),

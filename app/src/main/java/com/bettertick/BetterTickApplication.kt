@@ -1,6 +1,12 @@
 package com.bettertick
 
 import android.app.Application
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.res.Configuration
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.widget.QuickAddWidget
+import com.bettertick.widget.diary.DiaryWidget
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
@@ -41,6 +47,11 @@ class BetterTickApplication : Application() {
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        ThemeState.systemInDark = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun onCreate() {
         // Hilt injects repositories in super.onCreate(), which can initialize Firestore.
@@ -53,7 +64,8 @@ class BetterTickApplication : Application() {
         super.onCreate()
         // Restore the user's TickTick-style appearance (light/dark + accent)
         // before any Compose content reads the palette.
-        com.bettertick.ui.theme.ThemeState.init(this)
+        ThemeState.init(this)
+        ThemeState.systemInDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         com.bettertick.ui.theme.AppPrefs.init(this)
         com.bettertick.ui.theme.UserColors.init(this)
         CalendarPrefs.init(this)
@@ -70,8 +82,23 @@ class BetterTickApplication : Application() {
         com.bettertick.reminder.ReminderScheduler.scheduleDailySummary(this)
         // Initialize widget service locator for AppWidget access
         WidgetServiceLocator.init(taskRepository, habitRepository, focusRepository, listRepository)
+        // Refresh inactive Glance sessions and the XML quick-add widget on a skin switch.
+        // The initial emission also updates widgets already on the home screen after an upgrade.
+        snapshotFlow { Triple(ThemeState.styleSkin, ThemeState.isDark, ThemeState.accentColor) }
+            .onEach {
+                val context = this@BetterTickApplication
+                runCatching { WeeklyCalendarWidget().updateAll(context) }
+                runCatching { DiaryWidget().updateAll(context) }
+                runCatching { FocusDistributionWidget().updateAll(context) }
+                runCatching {
+                    val manager = AppWidgetManager.getInstance(context)
+                    val ids = manager.getAppWidgetIds(ComponentName(context, QuickAddWidget::class.java))
+                    ids.forEach { QuickAddWidget.update(context, manager, it) }
+                }
+            }
+            .launchIn(appScope)
         // Reordering writes calendar preferences without changing repository tasks.
-        snapshotFlow { CalendarPrefs.dayOrders }
+        snapshotFlow { CalendarPrefs.dayOrders to Triple(ThemeState.styleSkin, ThemeState.isDark, ThemeState.accentColor) }
             .onEach { runCatching { ReminderWidget().updateAll(this@BetterTickApplication) } }
             .launchIn(appScope)
         // Schedule periodic widget updates
