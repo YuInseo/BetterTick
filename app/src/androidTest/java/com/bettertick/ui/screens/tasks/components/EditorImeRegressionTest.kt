@@ -281,6 +281,8 @@ class EditorImeRegressionTest {
                     assertEquals(pal.text.toArgb(), add.currentTextColor)
                     if (android.os.Build.VERSION.SDK_INT >= 31) {
                         assertEquals(ThemeState.palette.surfaceVariant.toArgb(), add.backgroundTintList?.defaultColor)
+                        val memo = quick.findViewById<android.widget.TextView>(com.bettertick.R.id.btn_add_memo)
+                        assertEquals(android.graphics.Color.TRANSPARENT, memo.backgroundTintList?.defaultColor)
                     }
                     activity.setContentView(column)
                     listOf(reminder, quick, compact)
