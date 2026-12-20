@@ -53,7 +53,7 @@ class QuickAddWidget : AppWidgetProvider() {
             }
             tint(R.id.widget_quickadd_root, pal.background.toArgb(), R.drawable.widget_card_bg)
             tint(R.id.btn_add_task, ThemeState.palette.surfaceVariant.toArgb(), R.drawable.widget_button_orange_bg)
-            tint(R.id.btn_add_memo, pal.menu.toArgb(), R.drawable.widget_card_bg)
+            tint(R.id.btn_add_memo, android.graphics.Color.TRANSPARENT, R.drawable.widget_card_bg)
             views.setTextColor(R.id.widget_quickadd_title, pal.text.toArgb())
             views.setTextColor(R.id.widget_quickadd_date, pal.text2.toArgb())
             views.setTextColor(R.id.btn_add_task, pal.text.toArgb())

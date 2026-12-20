@@ -241,7 +241,6 @@ class ReminderWidget : GlanceAppWidget() {
         val fitted = tasks.isNotEmpty() && !settings.isMemo
         val shifts = shiftOn.values.any { it != null } || leaveOnDay.values.any { it != null }
         val hasMarks = shifts || taskCount.values.any { it > 0 }
-        val inset = ColorProvider(pal.menu.copy(alpha = baseBg.alpha * .73f))
         val context = LocalContext.current
         val systemScale = context.resources.configuration.fontScale
         val scale = fs * systemScale
@@ -293,9 +292,9 @@ class ReminderWidget : GlanceAppWidget() {
                     HeaderRow(today, selectedDate, pal, fs)
                     if (!compact) Spacer(GlanceModifier.height(if (fitted) 4.dp else if (sticker != null) 5.dp else 8.dp))
                     if (settings.showWeek) {
-                        // Group the strip: Glance only keeps the first ten children per column.
+                        // The week and tasks share the root background, including its opacity.
                         Column(modifier = if (sticker != null) GlanceModifier.fillMaxWidth()
-                            .background(inset).cornerRadius(16.dp).padding(horizontal = 4.dp, vertical = if (compact) 0.dp else 4.dp)
+                            .padding(horizontal = 4.dp, vertical = if (compact) 0.dp else 4.dp)
                             else GlanceModifier.fillMaxWidth()) {
                             if (!short) {
                                 DayOfWeekRow(pal, fs)
@@ -352,34 +351,29 @@ class ReminderWidget : GlanceAppWidget() {
                                 sticker != null -> "＋ 할 일 추가"
                                 else -> "+ 눌러서 할 일 추가"
                             },
-                            modifier = if (sticker != null && !compact) GlanceModifier.background(inset)
-                                .cornerRadius(16.dp).padding(horizontal = 18.dp, vertical = 6.dp) else GlanceModifier,
+                            modifier = if (sticker != null && !compact) GlanceModifier.padding(vertical = 6.dp)
+                                else GlanceModifier,
                             style = TextStyle(color = ColorProvider(pal.accent), fontSize = (if (sticker != null) 12 * fs else 11 * fs).sp, fontWeight = FontWeight.Medium)
                         )
                     }
                 } else {
                     val depths = tasks.subtaskDepths()
-                    val panel = sticker != null && fitted
-                    Box(GlanceModifier.fillMaxSize().padding(horizontal = if (panel) 12.dp else 0.dp)) {
-                        val surface = if (panel) GlanceModifier.fillMaxSize().background(inset).cornerRadius(16.dp)
-                            else GlanceModifier.fillMaxSize()
-                        LazyColumn(modifier = surface) {
-                            items(tasks, itemId = { it.id.hashCode().toLong() }) { task ->
-                                val depth = depths[task.id] ?: 0
-                                val row = if (fitted) GlanceModifier.fillMaxWidth().height(rowHeight)
-                                    else GlanceModifier.fillMaxWidth().padding(vertical = 5.dp)
-                                Column(
-                                    modifier = row.padding(start = (10 + 10 * depth).dp, end = 10.dp)
-                                        .clickable(
-                                            if (task.isShiftTask()) actionStartActivity<MainActivity>()
-                                            else actionStartActivityWithIntent(
-                                                WidgetTaskMenuActivity.intent(context, task.id, selectedDate)
-                                            )
-                                        ),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    TaskRow(task, listById, settings.showDetail, pal, fs, selectedDate, settings.isMemo, inlineTime)
-                                    }
+                    LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
+                        items(tasks, itemId = { it.id.hashCode().toLong() }) { task ->
+                            val depth = depths[task.id] ?: 0
+                            val row = if (fitted) GlanceModifier.fillMaxWidth().height(rowHeight)
+                                else GlanceModifier.fillMaxWidth().padding(vertical = 5.dp)
+                            Column(
+                                modifier = row.padding(start = (12 + 10 * depth).dp, end = 12.dp)
+                                    .clickable(
+                                        if (task.isShiftTask()) actionStartActivity<MainActivity>()
+                                        else actionStartActivityWithIntent(
+                                            WidgetTaskMenuActivity.intent(context, task.id, selectedDate)
+                                        )
+                                    ),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TaskRow(task, listById, settings.showDetail, pal, fs, selectedDate, settings.isMemo, inlineTime)
                             }
                         }
                     }

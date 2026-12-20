@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
@@ -37,6 +38,7 @@ import com.bettertick.ui.theme.StyleSkin
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.widget.WidgetServiceLocator
 import com.bettertick.widget.calendar.ReminderWidget
+import com.bettertick.widget.theme.WidgetPalette
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -195,6 +197,10 @@ class HomeLayoutTest {
     @Test fun reminderWithSubtasksFitsWidgetHost() {
         val day = LocalDate.now()
         val oldSkin = ThemeState.styleSkin
+        val oldDark = ThemeState.darkTheme
+        val oldFollow = ThemeState.followSystemDark
+        val name = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
         val oldTasks = WidgetServiceLocator.tasksCache.value
         val tasks = listOf("비", "산책하기", "책 읽기", "저녁 준비", "화분 물 주기", "하루 정리", "편지 쓰기").mapIndexed { i, title ->
             val time = day.atTime(9 + i, 0).atZone(ZoneId.systemDefault())
@@ -206,8 +212,12 @@ class HomeLayoutTest {
             ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
                 val context = instrumentation.targetContext
                 val density = context.resources.displayMetrics.density
+                scenario.onActivity {
+                    ThemeState.updateFollowSystemDark(false)
+                    ThemeState.applyTheme(name, accent, false)
+                    ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+                }
                 for ((width, height) in listOf(336 to 286, 260 to 190, 250 to 110)) {
-                    scenario.onActivity { ThemeState.applyStyleSkin(StyleSkin.LAVENDER) }
                     val remote = runBlocking {
                         withTimeout(15_000) {
                             ReminderWidget().compose(context, size = DpSize(width.dp, height.dp), state = emptyPreferences())
@@ -227,6 +237,25 @@ class HomeLayoutTest {
                         var loaded = false
                         scenario.onActivity { loaded = host.descendants.filterIsInstance<ListView>().any { it.childCount > 0 } }
                         loaded
+                    }
+                    if (height == 286) {
+                        val origin = IntArray(2)
+                        val listOrigin = IntArray(2)
+                        scenario.onActivity {
+                            host.getLocationOnScreen(origin)
+                            host.descendants.filterIsInstance<ListView>().first().getLocationOnScreen(listOrigin)
+                        }
+                        // Sample the space above the weekday labels and beside the first shift bar.
+                        val expected = WidgetPalette.current().background.toArgb()
+                        awaitCondition("The week and task list must share the widget background") {
+                            val frame = automation.takeScreenshot() ?: return@awaitCondition false
+                            try {
+                                frame.getPixel(origin[0] + host.width / 2, origin[1] + (47 * density).toInt()) == expected &&
+                                    frame.getPixel(origin[0] + (19 * density).toInt(), listOrigin[1] + (12 * density).toInt()) == expected
+                            } finally {
+                                frame.recycle()
+                            }
+                        }
                     }
                     capture("widgets_tasks_$height")
                     scenario.onActivity {
@@ -259,7 +288,11 @@ class HomeLayoutTest {
             }
         } finally {
             WidgetServiceLocator.publishTasks(oldTasks)
-            instrumentation.runOnMainSync { ThemeState.applyStyleSkin(oldSkin) }
+            instrumentation.runOnMainSync {
+                ThemeState.applyStyleSkin(oldSkin)
+                ThemeState.applyTheme(name, accent, oldDark)
+                ThemeState.updateFollowSystemDark(oldFollow)
+            }
         }
     }
 }
