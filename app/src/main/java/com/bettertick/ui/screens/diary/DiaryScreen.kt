@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import com.bettertick.data.model.DiaryEntry
 import com.bettertick.ui.theme.DarkSurface
+import com.bettertick.ui.theme.skinHeader
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -193,23 +194,24 @@ internal fun DiaryPage(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = if (cozy) 5.dp else 12.dp),
+                .skinHeader()
+                .padding(horizontal = 16.dp, vertical = if (cozy) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (cozy) {
                 Column(Modifier.weight(1f)) {
                     Text(if (typing) selectedDate.format(fmt) else "일기",
                         style = if (typing) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                        fontWeight = FontWeight.Bold, color = Color.White)
                     if (!typing) Text("하루하루, 작은 마음의 기록", style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, color = TextSecondary)
+                        maxLines = 1, color = Color.White)
                 }
                 if (!typing && !hasUnsaved && saveError == null) {
                     DiaryBunny(skin, Modifier.width(92.dp).height(52.dp))
                 }
                 if (!typing) IconButton(onClick = onQuickAdd) {
-                    Box(Modifier.size(34.dp).background(accent, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Add, contentDescription = "할 일 추가", tint = MaterialTheme.colorScheme.onPrimary)
+                    Box(Modifier.size(34.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Add, contentDescription = "할 일 추가", tint = skin.accent(false) ?: accent)
                     }
                 }
             } else Text(
@@ -221,7 +223,7 @@ internal fun DiaryPage(
             )
             if (currentEntry != null && !typing) {
                 IconButton(onClick = { confirmDelete = true }) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "삭제", tint = TextSecondary)
+                    Icon(Icons.Outlined.Delete, contentDescription = "삭제", tint = if (cozy) Color.White else TextSecondary)
                 }
             }
             if (hasUnsaved || saveError != null) {
@@ -229,11 +231,12 @@ internal fun DiaryPage(
                     saveEntry(textContent, selectedMood, selectedDate)
                     hasUnsaved = false
                 }) {
-                    Text("저장", color = MaterialTheme.colorScheme.primary)
+                    Text("저장", color = if (cozy) Color.White else accent)
                 }
             }
         }
 
+        if (cozy && !typing) Spacer(Modifier.height(10.dp))
         if (saveError != null) Text(saveError.orEmpty(), color = com.bettertick.ui.theme.OverdueRed,
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
 
@@ -316,7 +319,7 @@ internal fun DiaryPage(
                             .then(if (cozy) Modifier.fillParentMaxWidth(1f / 7f).padding(horizontal = 2.dp) else Modifier)
                             .clip(RoundedCornerShape(if (cozy) 16.dp else 10.dp))
                             .background(
-                                if (isSelected) accent else if (cozy && isToday) DarkSurface else Color.Transparent
+                                if (isSelected) accent else if (cozy) DarkCard else Color.Transparent
                             )
                             .clickable {
                                 saveIfNeeded()
@@ -331,8 +334,8 @@ internal fun DiaryPage(
                             fontSize = 10.sp,
                             color = when {
                                 isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                day.dayOfWeek.value == 7 -> Color(0xFFE57373)
-                                day.dayOfWeek.value == 6 -> Color(0xFF64B5F6)
+                                    day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
+                                    day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
                                 else -> TextSecondary
                             }
                         )
@@ -344,8 +347,8 @@ internal fun DiaryPage(
                             color = when {
                                 isSelected -> MaterialTheme.colorScheme.onPrimary
                                 isToday -> MaterialTheme.colorScheme.primary
-                                day.dayOfWeek.value == 7 -> Color(0xFFE57373)
-                                day.dayOfWeek.value == 6 -> Color(0xFF64B5F6)
+                                    day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
+                                    day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
                                 else -> MaterialTheme.colorScheme.onBackground
                             }
                         )
@@ -473,7 +476,8 @@ internal fun DiaryPage(
                 .padding(bottom = 16.dp)
                 .clip(RoundedCornerShape(if (cozy) 24.dp else 18.dp))
                 .background(if (cozy) DarkSurface else DarkCard)
-                .then(if (cozy) Modifier.border(1.dp, DividerColor, RoundedCornerShape(24.dp)) else Modifier)
+                .then(if (cozy) Modifier.diaryPaper(accent, typing)
+                    .border(1.5.dp, DividerColor, RoundedCornerShape(24.dp)) else Modifier)
                 .padding(horizontal = 16.dp)
                 .padding(top = if (cozy && !typing) 0.dp else 16.dp, bottom = 16.dp)
         ) {

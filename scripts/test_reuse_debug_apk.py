@@ -43,6 +43,14 @@ class CandidateTest(unittest.TestCase):
             with self.subTest(key=key), patch.dict(data, {key: value}):
                 self.assertIsNone(self.lookup())
 
+    def test_apksigner_formats(self):
+        digest = "a1" * 32
+        for label in ("Signer #1", "V2 Signer", "V3 Signer", "V3.1 Signer"):
+            line = f"{label}: certificate SHA-256 digest: {digest}"
+            self.assertEqual({digest}, reuse.signer_digests(line))
+        self.assertNotEqual({digest}, reuse.signer_digests(line + "\nSigner #2: certificate SHA-256 digest: " + "ab" * 32))
+        self.assertFalse(reuse.signer_digests("no certificates"))
+
     def test_reject_corrupt_archive_and_unexpected_files(self):
         with tempfile.TemporaryDirectory() as d:
             archive, apk = Path(d) / "candidate.zip", Path(d) / "out.apk"

@@ -1,5 +1,7 @@
 package com.bettertick.ui.screens.calendar
 
+import com.bettertick.ui.theme.skinHeader
+import com.bettertick.ui.theme.SkinHeaderInk
 import androidx.compose.ui.graphics.graphicsLayer
 import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.TextTertiary
@@ -306,13 +308,14 @@ fun CalendarScreen(
             if (selectedDate != today) viewModel.selectDate(today)
         }
         TopAppBar(
+            modifier = Modifier.skinHeader(),
             title = {
                 if (viewMode == CalendarViewMode.YEAR) {
                     Text(
                         text = "${selectedMonth.year}",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = SkinHeaderInk,
                         modifier = Modifier.clickable(onClickLabel = "오늘로 이동") { goToday() }
                     )
                 } else {
@@ -324,7 +327,7 @@ fun CalendarScreen(
                         text = "${titleMonth.year}년 ${titleMonth.format(monthFormatter)}",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = SkinHeaderInk,
                         modifier = Modifier.clickable(onClickLabel = "오늘로 이동") { goToday() }
                     )
                 }
@@ -334,7 +337,7 @@ fun CalendarScreen(
                     Icon(
                         androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_cal_today),
                         contentDescription = "오늘로 이동",
-                        tint = MaterialTheme.colorScheme.onBackground
+                        tint = SkinHeaderInk
                     )
                 }
 
@@ -343,7 +346,7 @@ fun CalendarScreen(
                         Icon(
                             androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_cal_grid),
                             contentDescription = "보기 방식",
-                            tint = MaterialTheme.colorScheme.onBackground
+                            tint = SkinHeaderInk
                         )
                     }
                     DropdownMenu(
@@ -384,7 +387,7 @@ fun CalendarScreen(
                         Icon(
                             androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_widget_more),
                             contentDescription = "더보기",
-                            tint = MaterialTheme.colorScheme.onBackground
+                            tint = SkinHeaderInk
                         )
                     }
                     DropdownMenu(
@@ -438,7 +441,7 @@ fun CalendarScreen(
                     }
                 }
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkBackground)
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = if (ThemeState.styleSkin.isCozy) Color.Transparent else DarkBackground)
         )
 
         if (viewMode == CalendarViewMode.MONTH) {

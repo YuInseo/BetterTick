@@ -4,6 +4,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -42,17 +44,16 @@ private fun DrawScope.heart(x: Float, y: Float, r: Float, tint: Color) {
 /** A little journal keeper. The ornaments echo the active stationery set. */
 @Composable
 internal fun DiaryBunny(skin: StyleSkin, modifier: Modifier) {
-    val accent = MaterialTheme.colorScheme.primary
     val cover = when (skin) {
-        StyleSkin.PEACH -> Color(0xFFFFA9AC)
-        StyleSkin.SAGE -> Color(0xFF9BCEAB)
-        else -> Color(0xFFC3A6EE)
+        StyleSkin.PEACH -> Color(0xFFFF956B)
+        StyleSkin.SAGE -> Color(0xFF70DFA0)
+        else -> Color(0xFFC18BFF)
     }
     Canvas(modifier) {
         scale(size.width / 100f, size.height / 56f, pivot = Offset.Zero) {
             val outline = Stroke(1.3f, cap = StrokeCap.Round)
             drawOval(cover.copy(.25f), Offset(18f, 46f), Size(64f, 8f))
-            twinkle(16f, 28f, 5f, accent.copy(.65f))
+            twinkle(16f, 28f, 5f, vanilla)
             twinkle(84f, 34f, 4f, gold)
             drawCircle(rose, 1.6f, Offset(23f, 17f))
             drawCircle(cover, 1.5f, Offset(74f, 28f))
@@ -114,6 +115,26 @@ internal fun DiaryBunny(skin: StyleSkin, modifier: Modifier) {
             }
             twinkle(58f, 40f, 4f, vanilla)
             heart(25f, 9f, 3f, rose)
+        }
+    }
+}
+
+/** Light dot paper stops at the text inset. Leave a plain canvas while typing. */
+internal fun Modifier.diaryPaper(accent: Color, typing: Boolean) = drawWithCache {
+    val ink = accent.copy(alpha = .11f)
+    val step = 14.dp.toPx()
+    val radius = .8.dp.toPx()
+    onDrawBehind {
+        if (!typing) {
+            var y = 54.dp.toPx()
+            while (y < size.height - step) {
+                var x = step
+                while (x < size.width - step) {
+                    drawCircle(ink, radius, Offset(x, y))
+                    x += step
+                }
+                y += step
+            }
         }
     }
 }
