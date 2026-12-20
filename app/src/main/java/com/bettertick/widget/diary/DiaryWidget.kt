@@ -67,7 +67,7 @@ class DiaryWidget : GlanceAppWidget() {
                 Box(
                     modifier = GlanceModifier
                         .fillMaxWidth()
-                        .background(if (cozy) pal.accent else Color(0xFF4257B2))
+                        .background(if (cozy) ThemeState.palette.surfaceVariant else Color(0xFF4257B2))
                         .cornerRadius(8.dp)
                         .clickable(actionStartActivity<QuickMemoActivity>())
                         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -76,7 +76,7 @@ class DiaryWidget : GlanceAppWidget() {
                     Text(
                         text = "오늘 일기 쓰기",
                         style = TextStyle(
-                            color = ColorProvider(pal.onAccent),
+                            color = ColorProvider(pal.text),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium
                         )

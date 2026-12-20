@@ -1,6 +1,7 @@
 package com.bettertick.widget.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.bettertick.ui.theme.StyleSkin
 import com.bettertick.ui.theme.ThemeState
@@ -44,7 +45,7 @@ internal data class WidgetPalette(
             val backdrop = when (theme) {
                 "black", "white" -> p.background
                 "gray" -> p.card
-                else -> if (dark) p.surface else p.card
+                else -> if (dark) p.surface else lerp(p.background, p.card, .55f)
             }
             return WidgetPalette(backdrop, p.textPrimary, p.textSecondary, p.textSecondary,
                 if (dark) p.surfaceVariant else p.surface, requireNotNull(skin.accent(dark)), skin.onAccent(dark))

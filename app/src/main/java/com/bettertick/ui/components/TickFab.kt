@@ -21,10 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 
-/**
- * TickTick floating add button — a solid accent-colored circle with a white
- * "+" and a soft drop shadow, docked bottom-right above the tab bar.
- */
+/** Floating add button with a softly tinted surface for the illustrated skins. */
 @Composable
 fun TickFab(
     onClick: () -> Unit,
@@ -46,14 +43,14 @@ fun TickFab(
                 spotColor = accent
             )
             .clip(shape)
-            .background(accent)
+            .background(if (cozy) ThemeState.palette.surfaceVariant else accent)
             .clickable(role = Role.Button, onClickLabel = contentDescription) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = MaterialTheme.colorScheme.onPrimary,
+            tint = if (cozy) ThemeState.palette.textPrimary else MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(size * 0.5f)
         )
     }

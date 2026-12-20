@@ -211,8 +211,8 @@ internal fun DiaryPage(
                     DiaryBunny(skin, Modifier.width(92.dp).height(52.dp))
                 }
                 if (!typing) IconButton(onClick = onQuickAdd) {
-                    Box(Modifier.size(34.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Add, contentDescription = "할 일 추가", tint = skin.accent(false) ?: accent)
+                    Box(Modifier.size(34.dp).background(DarkSurface, CircleShape), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Add, contentDescription = "할 일 추가", tint = accent)
                     }
                 }
             } else Text(
@@ -320,8 +320,14 @@ internal fun DiaryPage(
                             .then(if (cozy) Modifier.fillParentMaxWidth(1f / 7f).padding(horizontal = 2.dp) else Modifier)
                             .clip(RoundedCornerShape(if (cozy) 16.dp else 10.dp))
                             .background(
-                                if (isSelected) accent else if (cozy) DarkCard else Color.Transparent
+                                when {
+                                    cozy && isSelected -> DarkCard
+                                    cozy -> DarkSurface
+                                    isSelected -> accent
+                                    else -> Color.Transparent
+                                }
                             )
+                            .then(if (cozy && isSelected) Modifier.border(1.4.dp, accent, RoundedCornerShape(16.dp)) else Modifier)
                             .clickable {
                                 saveIfNeeded()
                                 selectDate(day)
@@ -334,9 +340,10 @@ internal fun DiaryPage(
                             text = dow,
                             fontSize = 10.sp,
                             color = when {
+                                cozy && isSelected -> accent
                                 isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                    day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
-                                    day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
+                                day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
+                                day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
                                 else -> TextSecondary
                             }
                         )
@@ -346,10 +353,11 @@ internal fun DiaryPage(
                             fontSize = 14.sp,
                             fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
                             color = when {
+                                cozy && isSelected -> accent
                                 isSelected -> MaterialTheme.colorScheme.onPrimary
                                 isToday -> MaterialTheme.colorScheme.primary
-                                    day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
-                                    day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
+                                day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
+                                day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
                                 else -> MaterialTheme.colorScheme.onBackground
                             }
                         )
@@ -360,7 +368,7 @@ internal fun DiaryPage(
                                 .clip(CircleShape)
                                 .background(
                                     when {
-                                        isSelected && hasEntry -> MaterialTheme.colorScheme.onPrimary
+                                        isSelected && hasEntry && !cozy -> MaterialTheme.colorScheme.onPrimary
                                         hasEntry -> MaterialTheme.colorScheme.primary
                                         else -> Color.Transparent
                                     }

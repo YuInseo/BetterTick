@@ -134,12 +134,12 @@ private fun BottomNavTab(
         if (cozy) {
             Box(
                 modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                    .background(if (selected) accent else Color.Transparent)
+                    .background(if (selected) com.bettertick.ui.theme.DarkCard else Color.Transparent)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = label,
-                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else TextSecondary,
+                    tint = if (selected) accent else TextSecondary,
                     modifier = Modifier.size(22.dp))
             }
             Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = if (selected) accent else TextSecondary,
