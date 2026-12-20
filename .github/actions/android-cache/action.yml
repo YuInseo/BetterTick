@@ -1,32 +1,32 @@
-name: Android cache
-description: Publish shared state from main only. Other builds only restore it.
+name: Save Android build caches
+description: Save missing snapshots explicitly while the composite inputs are still in scope.
 inputs:
-  path:
-    required: true
-    description: Cache paths including exclusions
-  prefix:
-    required: true
-    description: Restore prefix for compatible builds
-  suffix:
-    required: true
-    description: Snapshot identifier
-outputs:
-  exact-hit:
-    description: Whether main already has this exact snapshot
-    value: ${{ steps.shared.outputs.cache-hit }}
+  gradle-key:
+    description: Missing Gradle snapshot
+    required: false
+  android-key:
+    description: Missing Android incremental snapshot
+    required: false
 runs:
   using: composite
   steps:
-    - uses: actions/cache@v4
-      id: shared
-      if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'schedule')
+    # Keep these paths identical to the restore paths in android-build.
+    - uses: actions/cache/save@v4
+      if: inputs.android-key != ''
       with:
-        path: ${{ inputs.path }}
-        key: ${{ inputs.prefix }}${{ inputs.suffix }}
-        restore-keys: ${{ inputs.prefix }}
-    - uses: actions/cache/restore@v4
-      if: github.ref != 'refs/heads/main' || (github.event_name != 'push' && github.event_name != 'schedule')
+        key: ${{ inputs.android-key }}
+        path: |
+          .gradle
+          app/build
+          !.gradle/configuration-cache
+          !app/build/outputs
+          !app/build/reports
+    - uses: actions/cache/save@v4
+      if: inputs.gradle-key != ''
       with:
-        path: ${{ inputs.path }}
-        key: ${{ inputs.prefix }}${{ inputs.suffix }}
-        restore-keys: ${{ inputs.prefix }}
+        key: ${{ inputs.gradle-key }}
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+          !~/.gradle/caches/**/*.lock
+          !~/.gradle/caches/**/gc.properties
