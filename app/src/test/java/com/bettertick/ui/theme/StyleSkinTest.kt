@@ -57,6 +57,11 @@ class StyleSkinTest {
                     assertTrue(contrast(pal.text2, pal.background) >= 4.5)
                     assertTrue(contrast(pal.accent, pal.background) >= 4.5)
                     assertTrue(contrast(pal.text, pal.menu) >= 4.5)
+                    assertTrue(contrast(pal.complete, pal.background) >= 4.5)
+                    for (ink in listOf(pal.sunday, pal.saturday)) {
+                        assertTrue(contrast(ink, pal.menu) >= 4.5)
+                        assertTrue(contrast(ink, pal.background) >= 4.5)
+                    }
                     assertEquals(0f, pal.backdrop(-1).alpha, 0f)
                     assertEquals(.6f, pal.backdrop(60).alpha, .005f)
                     assertEquals(pal.background, pal.backdrop(120))

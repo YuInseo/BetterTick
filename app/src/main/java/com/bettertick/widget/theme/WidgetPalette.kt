@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.bettertick.ui.theme.StyleSkin
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.saturdayInk
+import com.bettertick.ui.theme.sundayInk
 
 /** A widget can stay darker/lighter than the app. Its foreground must follow its own surface. */
 internal data class WidgetPalette(
@@ -15,6 +17,9 @@ internal data class WidgetPalette(
     val menu: Color,
     val accent: Color,
     val onAccent: Color,
+    val sunday: Color = Color(0xFFE5483F),
+    val saturday: Color = Color(0xFF5E87C9),
+    val complete: Color = Color(0xFF35B36A),
 ) {
     fun backdrop(opacity: Int) = background.copy(alpha = opacity.coerceIn(0, 100) / 100f)
 
@@ -48,7 +53,8 @@ internal data class WidgetPalette(
                 else -> if (dark) p.surface else lerp(p.background, p.card, .55f)
             }
             return WidgetPalette(backdrop, p.textPrimary, p.textSecondary, p.textSecondary,
-                if (dark) p.surfaceVariant else p.surface, requireNotNull(skin.accent(dark)), skin.onAccent(dark))
+                if (dark) p.surfaceVariant else p.surface, requireNotNull(skin.accent(dark)), skin.onAccent(dark),
+                p.sundayInk, p.saturdayInk, if (dark) Color(0xFFA0D8BD) else Color(0xFF356F5B))
         }
     }
 }
