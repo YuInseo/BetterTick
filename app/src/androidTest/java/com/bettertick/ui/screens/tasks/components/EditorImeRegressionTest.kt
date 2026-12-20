@@ -81,6 +81,70 @@ class EditorImeRegressionTest {
         compose.waitForIdle()
     }
 
+    @Test fun cozySkinPickerAppliesAndRestoresSavedColorTheme() {
+        val context = compose.activity.applicationContext
+        val oldSkin = ThemeState.styleSkin
+        val oldAccent = ThemeState.colorThemeAccent
+        val oldName = ThemeState.themeName
+        val oldDark = ThemeState.darkTheme
+        val oldFollow = ThemeState.followSystemDark
+        val skin = com.bettertick.ui.theme.StyleSkin.PEACH
+        val savedAccent = androidx.compose.ui.graphics.Color(0xFF36715D)
+        try {
+            compose.runOnUiThread {
+                ThemeState.init(context)
+                ThemeState.applyTheme("fixture", savedAccent, false)
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyStyleSkin(com.bettertick.ui.theme.StyleSkin.CLASSIC)
+            }
+            compose.setContent {
+                BetterTickTheme { com.bettertick.ui.screens.more.AppearanceScreen(onBack = {}) }
+            }
+            compose.onNodeWithTag("skin-peach").performClick()
+            compose.onNodeWithTag("skin-peach").assertIsSelected()
+            compose.runOnIdle {
+                assertEquals(skin, ThemeState.styleSkin)
+                assertEquals(skin.palette(false), ThemeState.palette)
+                assertEquals(skin.accent(false), ThemeState.accentColor)
+                ThemeState.init(context)
+                assertEquals(skin, ThemeState.styleSkin)
+            }
+            capture("cozy_appearance_peach")
+            compose.onNodeWithTag("skin-classic").performClick()
+            compose.runOnIdle {
+                assertEquals(savedAccent, ThemeState.accentColor)
+                assertEquals(com.bettertick.ui.theme.StyleSkin.CLASSIC, ThemeState.styleSkin)
+            }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(oldName, oldAccent, oldDark)
+                ThemeState.updateFollowSystemDark(oldFollow)
+                ThemeState.applyStyleSkin(oldSkin)
+            }
+        }
+    }
+
+    @Test fun cozyMoodChoiceUsesExistingMoodValues() {
+        val selected = mutableStateOf(0)
+        val oldSkin = ThemeState.styleSkin
+        try {
+            compose.runOnUiThread { ThemeState.applyStyleSkin(com.bettertick.ui.theme.StyleSkin.LAVENDER) }
+            compose.setContent {
+                BetterTickTheme {
+                    com.bettertick.ui.screens.diary.CozyMoodPicker(selected.value) { selected.value = it }
+                }
+            }
+            compose.onNodeWithTag("skin-mood-0").assertIsSelected()
+            compose.onNodeWithTag("skin-mood-4").performClick().assertIsSelected()
+            compose.runOnIdle { assertEquals(4, selected.value) }
+            capture("cozy_diary_mood")
+            compose.onNodeWithTag("skin-mood-1").performClick().assertIsSelected()
+            compose.runOnIdle { assertEquals(1, selected.value) }
+        } finally {
+            compose.runOnUiThread { ThemeState.applyStyleSkin(oldSkin) }
+        }
+    }
+
     @Test fun drawerKeepsItsHeaderAndFooterWhenKeyboardOpens() = checkKeyboard(false)
     @Test fun pageKeepsItsHeaderAndFooterWhenKeyboardOpens() = checkKeyboard(true)
 

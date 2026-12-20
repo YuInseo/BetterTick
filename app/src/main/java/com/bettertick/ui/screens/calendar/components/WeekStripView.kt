@@ -107,7 +107,7 @@ private fun WeekDayCell(
                 fontSize = 14.sp,
                 fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
                 color = when {
-                    isSelected -> Color.White
+                    isSelected -> MaterialTheme.colorScheme.onPrimary
                     isToday -> MaterialTheme.colorScheme.primary
                     isCalendarRedDay(date) -> CalendarRedDay
                     else -> MaterialTheme.colorScheme.onBackground

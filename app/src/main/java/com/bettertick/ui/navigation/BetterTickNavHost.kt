@@ -113,6 +113,7 @@ private fun BottomNavTab(
     onClick: () -> Unit
 ) {
     val tint = if (selected) accent else TextSecondary.copy(alpha = 0.7f)
+    val cozy = com.bettertick.ui.theme.ThemeState.styleSkin.isCozy
     Column(
         modifier = modifier
             .fillMaxHeight()
@@ -130,7 +131,17 @@ private fun BottomNavTab(
         verticalArrangement = Arrangement.Center
     ) {
         // Icon only (no label) — the name stays for TalkBack.
-        Icon(
+        if (cozy) {
+            Box(
+                modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(if (selected) accent.copy(alpha = 0.17f) else Color.Transparent)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+            }
+            Text(label, fontSize = 9.sp, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else Icon(
             imageVector = icon,
             contentDescription = if (label == "아이젠하워 매트릭스") "매트릭스" else label,
             tint = tint,
@@ -411,7 +422,7 @@ private fun MainContent(
 
                     Surface(
                         // Same color as the page so the tab bar blends in.
-                        color = DarkBackground,
+                        color = if (com.bettertick.ui.theme.ThemeState.styleSkin.isCozy) DarkSurface else DarkBackground,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(

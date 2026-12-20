@@ -359,7 +359,7 @@ private fun DayCell(
                 fontWeight = if (isToday || isSelected || showMonthChip || leaveInk != null) FontWeight.Bold else FontWeight.Normal,
                 color = when {
                     leaveInk != null -> leaveInk
-                    isSelected -> Color.White
+                    isSelected -> MaterialTheme.colorScheme.onPrimary
                     isToday -> MaterialTheme.colorScheme.primary
                     isCalendarRedDay(date) -> CalendarRedDay
                     else -> MaterialTheme.colorScheme.onBackground

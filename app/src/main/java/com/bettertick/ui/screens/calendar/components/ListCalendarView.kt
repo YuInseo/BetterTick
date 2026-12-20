@@ -136,7 +136,7 @@ private fun ListDateHeader(
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = when {
-                    isSelected -> Color.White
+                    isSelected -> MaterialTheme.colorScheme.onPrimary
                     isToday -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.onBackground
                 }

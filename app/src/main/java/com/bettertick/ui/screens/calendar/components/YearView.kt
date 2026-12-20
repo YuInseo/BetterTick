@@ -47,7 +47,7 @@ import java.time.YearMonth
 private val DayHeaderLabels: List<String> get() = com.bettertick.ui.theme.AppPrefs.weekdayLabels()
 private val TaskCellBg: Color get() = ThemeState.accentColor.copy(alpha = 0.22f)
 private val DayNumStyle: TextStyle get() = TextStyle(fontSize = 9.sp, color = TextPrimary)
-private val DayNumTodayStyle: TextStyle get() = TextStyle(fontSize = 9.sp, color = TextPrimary, fontWeight = FontWeight.Bold)
+private val DayNumTodayStyle: TextStyle get() = TextStyle(fontSize = 9.sp, color = if (ThemeState.styleSkin.isCozy) ThemeState.onAccentColor else TextPrimary, fontWeight = FontWeight.Bold)
 private val DayHeaderStyle: TextStyle get() = TextStyle(fontSize = 8.sp, color = TextTertiary)
 
 /**

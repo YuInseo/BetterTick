@@ -617,7 +617,7 @@ class ReminderWidget : GlanceAppWidget() {
                                 Text(
                                     text = date.dayOfMonth.toString(),
                                     style = TextStyle(
-                                        color = ColorProvider(Color.White),
+                                        color = ColorProvider(com.bettertick.ui.theme.ThemeState.onAccentColor),
                                         fontSize = (14 * fs).sp,
                                         fontWeight = FontWeight.Bold
                                     )

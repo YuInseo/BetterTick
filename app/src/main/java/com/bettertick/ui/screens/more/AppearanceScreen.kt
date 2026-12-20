@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -56,6 +57,10 @@ import com.bettertick.ui.theme.GroupedCard
 import com.bettertick.ui.theme.Orange
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.StyleSkin
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.testTag
 
 data class ThemeColor(
     val name: String,
@@ -298,6 +303,8 @@ private fun ThemeTabContent(
             )
         }
 
+        StyleSkinPanel()
+
         // Color themes
         Column(
             modifier = Modifier
@@ -339,6 +346,73 @@ private fun ThemeTabContent(
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun StyleSkinPanel() {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+            .background(GroupedCard).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("스타일 스킨", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground)
+        Text("색상, 카드 모양, 일기장과 탭 디자인을 함께 꾸며요. 어두운 모드도 지원해요.",
+            style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        StyleSkin.entries.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { skin ->
+                    StyleSkinCard(skin, Modifier.weight(1f))
+                }
+            }
+        }
+        if (ThemeState.styleSkin.isCozy) {
+            Text("기본 스타일로 돌아가면 이전 색상 테마가 복원돼요.",
+                style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun StyleSkinCard(skin: StyleSkin, modifier: Modifier = Modifier) {
+    val dark = ThemeState.isDark
+    val palette = skin.palette(dark)
+    val accent = skin.accent(dark) ?: ThemeState.colorThemeAccent
+    val selected = ThemeState.styleSkin == skin
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier = modifier.testTag("skin-${skin.key}").clip(shape)
+            .background(palette.background)
+            .border(if (selected) 2.dp else 1.dp, if (selected) accent else palette.divider, shape)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = { ThemeState.applyStyleSkin(skin) })
+            .padding(9.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(12.dp)).background(palette.card).padding(9.dp)) {
+            Column(Modifier.align(Alignment.CenterStart), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(12.dp).clip(CircleShape).background(accent))
+                    Spacer(Modifier.width(5.dp))
+                    Box(Modifier.width(42.dp).height(5.dp).clip(CircleShape).background(palette.textSecondary))
+                }
+                Box(Modifier.width(60.dp).height(5.dp).clip(CircleShape).background(palette.divider))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    repeat(3) { index ->
+                        Box(Modifier.size(12.dp).clip(RoundedCornerShape(if (skin.isCozy) 5.dp else 2.dp))
+                            .background(if (index == 0) accent else palette.surfaceVariant))
+                    }
+                }
+            }
+            if (skin.isCozy) Text(skin.mark, fontSize = 28.sp, color = accent,
+                modifier = Modifier.align(Alignment.CenterEnd))
+            if (selected) {
+                Icon(Icons.Default.Check, contentDescription = "적용됨", tint = accent,
+                    modifier = Modifier.align(Alignment.TopEnd).size(16.dp))
+            }
+        }
+        Text(skin.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, maxLines = 1)
+        Text(skin.subtitle, fontSize = 11.sp, color = palette.textSecondary, maxLines = 1)
     }
 }
 
