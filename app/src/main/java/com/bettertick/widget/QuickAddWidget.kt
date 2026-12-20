@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Build
+import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.toArgb
 import com.bettertick.ui.theme.ThemeState
@@ -37,6 +38,9 @@ class QuickAddWidget : AppWidgetProvider() {
             val views = RemoteViews(context.packageName, R.layout.widget_quickadd)
             val pal = WidgetPalette.current()
             val cozy = ThemeState.styleSkin.isCozy
+            views.setViewVisibility(R.id.widget_quickadd_letter, if (cozy) View.VISIBLE else View.GONE)
+            views.setTextViewText(R.id.btn_add_task, if (cozy) "＋ 할 일 추가" else "+ 할일 추가")
+            views.setTextViewText(R.id.btn_add_memo, if (cozy) "메모 쓰기" else "✏ 메모")
             // Set both states explicitly. Launchers may reuse the previous RemoteViews.
             fun tint(id: Int, color: Int, original: Int) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

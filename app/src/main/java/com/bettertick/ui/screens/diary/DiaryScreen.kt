@@ -6,6 +6,11 @@ import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.SkinHeaderInk
 import com.bettertick.ui.theme.Pretendard
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
@@ -116,6 +121,7 @@ internal fun DiaryPage(
 ) {
     val skin = ThemeState.styleSkin
     val cozy = skin.isCozy
+    val compact = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.15f
     val typing = cozy && WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val accent = MaterialTheme.colorScheme.primary
     val fmt = remember { DateTimeFormatter.ofPattern("yyyy년 M월 d일 (E)", Locale.KOREAN) }
@@ -204,11 +210,11 @@ internal fun DiaryPage(
                     Text(if (typing) selectedDate.format(fmt) else "일기",
                         style = if (typing) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold, color = SkinHeaderInk)
-                    if (!typing) Text("하루하루, 작은 마음의 기록", style = MaterialTheme.typography.bodySmall,
+                    if (!typing) Text(if (compact) "나의 작은 기록" else "하루하루, 작은 마음의 기록", style = MaterialTheme.typography.bodySmall,
                         maxLines = 1, color = TextSecondary)
                 }
                 if (!typing && !hasUnsaved && saveError == null) {
-                    DiaryBunny(skin, Modifier.width(92.dp).height(52.dp))
+                    DiaryBunny(skin, if (compact) Modifier.size(68.dp, 38.dp) else Modifier.size(94.dp, 52.dp))
                 }
                 if (!typing) IconButton(onClick = onQuickAdd) {
                     Box(Modifier.size(34.dp).background(DarkSurface, CircleShape), contentAlignment = Alignment.Center) {
@@ -224,7 +230,12 @@ internal fun DiaryPage(
             )
             if (currentEntry != null && !typing) {
                 IconButton(onClick = { confirmDelete = true }) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "삭제", tint = if (cozy) SkinHeaderInk else TextSecondary)
+                    if (cozy) {
+                        Box(Modifier.size(34.dp).background(DarkSurface.copy(alpha = .78f), CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Delete, "삭제", tint = TextSecondary, modifier = Modifier.size(20.dp))
+                        }
+                    } else Icon(Icons.Outlined.Delete, "삭제", tint = TextSecondary)
                 }
             }
             if (hasUnsaved || saveError != null) {
@@ -246,143 +257,144 @@ internal fun DiaryPage(
             // Month navigation
             val isNotToday = selectedDate != LocalDate.now()
             val showToday = isNotToday || displayMonth != LocalDate.now().withDayOfMonth(1)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (cozy) 16.dp else 8.dp)
-                    .then(if (cozy) Modifier.clip(RoundedCornerShape(18.dp)).background(DarkSurface).padding(horizontal = 3.dp, vertical = 1.dp) else Modifier),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = { displayMonth = displayMonth.minusMonths(1) },
-                    modifier = Modifier.size(36.dp)
+            Column(if (cozy) Modifier.padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(22.dp)).background(DarkSurface)
+                .padding(top = 2.dp, bottom = 5.dp) else Modifier) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Outlined.ChevronLeft, "이전 달", tint = TextSecondary, modifier = Modifier.size(20.dp))
-                }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = showToday) {
-                            saveIfNeeded()
-                            selectDate(LocalDate.now())
-                            displayMonth = LocalDate.now().withDayOfMonth(1)
-                        }
-                        .padding(vertical = 4.dp)
-                ) {
-                    Text(
-                        text = displayMonth.format(DateTimeFormatter.ofPattern("yyyy년 M월")),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center
-                    )
-                    if (showToday) {
-                        Text(
-                            text = "오늘로 돌아가기",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = { displayMonth = displayMonth.plusMonths(1) },
-                    modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(Icons.Outlined.ChevronRight, "다음 달", tint = TextSecondary, modifier = Modifier.size(20.dp))
-                }
-            }
-
-            // Day strip
-            val days = remember(displayMonth) {
-                (1..displayMonth.lengthOfMonth()).map { displayMonth.withDayOfMonth(it) }
-            }
-            LazyRow(
-                state = listState,
-                contentPadding = PaddingValues(horizontal = if (cozy) 14.dp else 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (cozy) 0.dp else 2.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-            ) {
-                items(days) { day ->
-                    val isSelected = day == selectedDate
-                    val hasEntry = entriesMap.containsKey(day.toString())
-                    val isToday = day == LocalDate.now()
-                    val dow = when (day.dayOfWeek.value) {
-                        1 -> "월"; 2 -> "화"; 3 -> "수"; 4 -> "목"
-                        5 -> "금"; 6 -> "토"; else -> "일"
+                    IconButton(
+                        onClick = { displayMonth = displayMonth.minusMonths(1) },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Outlined.ChevronLeft, "이전 달", tint = TextSecondary, modifier = Modifier.size(20.dp))
                     }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .then(if (cozy) Modifier.fillParentMaxWidth(1f / 7f).padding(horizontal = 2.dp) else Modifier)
-                            .clip(RoundedCornerShape(if (cozy) 16.dp else 10.dp))
-                            .background(
-                                when {
-                                    cozy && isSelected -> DarkCard
-                                    cozy -> DarkSurface
-                                    isSelected -> accent
-                                    else -> Color.Transparent
-                                }
-                            )
-                            .then(if (cozy && isSelected) Modifier.border(1.4.dp, accent, RoundedCornerShape(16.dp)) else Modifier)
-                            .clickable {
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = showToday) {
                                 saveIfNeeded()
-                                selectDate(day)
-                                displayMonth = day.withDayOfMonth(1)
+                                selectDate(LocalDate.now())
+                                displayMonth = LocalDate.now().withDayOfMonth(1)
                             }
-                            .padding(horizontal = if (cozy) 1.dp else 6.dp, vertical = 5.dp)
-                            .then(if (cozy) Modifier else Modifier.width(32.dp))
+                            .padding(vertical = 4.dp)
                     ) {
                         Text(
-                            text = dow,
-                            fontSize = 10.sp,
-                            color = when {
-                                cozy && isSelected -> accent
-                                isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
-                                day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
-                                else -> TextSecondary
-                            }
+                            text = displayMonth.format(DateTimeFormatter.ofPattern("yyyy년 M월")),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center
                         )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = day.dayOfMonth.toString(),
-                            fontSize = 14.sp,
-                            fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = when {
-                                cozy && isSelected -> accent
-                                isSelected -> MaterialTheme.colorScheme.onPrimary
-                                isToday -> MaterialTheme.colorScheme.primary
-                                day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
-                                day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
-                                else -> MaterialTheme.colorScheme.onBackground
-                            }
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Box(
+                        if (showToday) {
+                            Text(
+                                text = "오늘로 돌아가기",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = { displayMonth = displayMonth.plusMonths(1) },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Outlined.ChevronRight, "다음 달", tint = TextSecondary, modifier = Modifier.size(20.dp))
+                    }
+                }
+
+                // Day strip
+                val days = remember(displayMonth) {
+                    (1..displayMonth.lengthOfMonth()).map { displayMonth.withDayOfMonth(it) }
+                }
+                LazyRow(
+                    state = listState,
+                    contentPadding = PaddingValues(horizontal = if (cozy) 6.dp else 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (cozy) 0.dp else 2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = if (cozy) 2.dp else 4.dp)
+                ) {
+                    items(days) { day ->
+                        val isSelected = day == selectedDate
+                        val hasEntry = entriesMap.containsKey(day.toString())
+                        val isToday = day == LocalDate.now()
+                        val dow = when (day.dayOfWeek.value) {
+                            1 -> "월"; 2 -> "화"; 3 -> "수"; 4 -> "목"
+                            5 -> "금"; 6 -> "토"; else -> "일"
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .size(4.dp)
-                                .clip(CircleShape)
+                                .then(if (cozy) Modifier.fillParentMaxWidth(1f / 7f).padding(horizontal = 2.dp) else Modifier)
+                                .clip(RoundedCornerShape(if (cozy) 16.dp else 10.dp))
                                 .background(
                                     when {
-                                        isSelected && hasEntry && !cozy -> MaterialTheme.colorScheme.onPrimary
-                                        hasEntry -> MaterialTheme.colorScheme.primary
+                                        cozy && isSelected -> DarkCard
+                                        cozy -> Color.Transparent
+                                        isSelected -> accent
                                         else -> Color.Transparent
                                     }
                                 )
-                        )
+                                .then(if (cozy && isSelected) Modifier.border(1.dp, accent.copy(.5f), RoundedCornerShape(16.dp)) else Modifier)
+                                .clickable {
+                                    saveIfNeeded()
+                                    selectDate(day)
+                                    displayMonth = day.withDayOfMonth(1)
+                                }
+                                .padding(horizontal = if (cozy) 1.dp else 6.dp, vertical = 5.dp)
+                                .then(if (cozy) Modifier else Modifier.width(32.dp))
+                        ) {
+                            Text(
+                                text = dow,
+                                fontSize = 10.sp,
+                                color = when {
+                                    cozy && isSelected -> accent
+                                    isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                    day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
+                                    day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
+                                    else -> TextSecondary
+                                }
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = day.dayOfMonth.toString(),
+                                fontSize = 14.sp,
+                                fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = when {
+                                    cozy && isSelected -> accent
+                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                    isToday -> MaterialTheme.colorScheme.primary
+                                    day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
+                                    day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
+                                    else -> MaterialTheme.colorScheme.onBackground
+                                }
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        when {
+                                            isSelected && hasEntry && !cozy -> MaterialTheme.colorScheme.onPrimary
+                                            hasEntry -> MaterialTheme.colorScheme.primary
+                                            else -> Color.Transparent
+                                        }
+                                    )
+                            )
+                        }
                     }
                 }
-            }
 
+            }
             if (!cozy) HorizontalDivider(color = DividerColor)
 
             // Date label
             if (cozy) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 3.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(skin.mark, color = accent, fontSize = 17.sp)
                     Spacer(Modifier.width(6.dp))
@@ -471,7 +483,7 @@ internal fun DiaryPage(
             }
         }
 
-        if (!typing) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
+        if (!cozy) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.SpaceBetween) {
             Text(if (hasUnsaved) "작성 중 · 자동 임시저장" else "나의 기록", fontSize = 11.sp, color = TextSecondary)
             Text("${textContent.length}자", fontSize = 11.sp, color = TextTertiary)
@@ -482,53 +494,73 @@ internal fun DiaryPage(
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 16.dp)
+                .padding(top = if (cozy && !typing) 5.dp else 0.dp, bottom = 16.dp)
+                .then(if (cozy) Modifier.shadow(3.dp, RoundedCornerShape(24.dp),
+                    ambientColor = accent.copy(.3f), spotColor = accent.copy(.3f)) else Modifier)
                 .clip(RoundedCornerShape(if (cozy) 24.dp else 18.dp))
                 .background(if (cozy) DarkSurface else DarkCard)
                 .then(if (cozy) Modifier.diaryPaper(accent, typing)
-                    .border(1.5.dp, DividerColor, RoundedCornerShape(24.dp)) else Modifier)
+                    .border(1.dp, DividerColor.copy(.75f), RoundedCornerShape(24.dp)) else Modifier)
                 .padding(horizontal = 16.dp)
                 .padding(top = if (cozy && !typing) 0.dp else 16.dp, bottom = 16.dp)
         ) {
             if (cozy && !typing) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(if (selectedDate == LocalDate.now()) "오늘의 한 페이지" else "이날의 한 페이지",
-                        modifier = Modifier.padding(top = 14.dp, bottom = 10.dp),
+                Row(Modifier.fillMaxWidth()) {
+                    Text(when {
+                        hasUnsaved -> "작성 중 · 자동 임시저장"
+                        selectedDate == LocalDate.now() -> "오늘의 한 페이지"
+                        else -> "이날의 한 페이지"
+                    }, modifier = Modifier.weight(1f).padding(top = 14.dp, bottom = 10.dp),
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
-                    DiaryBookmark(Modifier.width(21.dp).height(31.dp))
+                    Text("${textContent.length}자", fontSize = 11.sp, color = TextTertiary,
+                        modifier = Modifier.padding(top = 15.dp, end = 12.dp))
+                    DiaryBookmark(Modifier.width(20.dp).height(32.dp))
                 }
-                HorizontalDivider(color = DividerColor)
+                DiaryPerforation(Modifier.fillMaxWidth().height(1.dp))
                 Spacer(Modifier.height(10.dp))
             }
-            BasicTextField(
-                value = textContent,
-                onValueChange = {
-                    textContent = it
-                    hasUnsaved = true
-                },
-                modifier = Modifier.fillMaxWidth().weight(1f).testTag("diary-writing").verticalScroll(rememberScrollState()),
-                textStyle = TextStyle(
-                    fontFamily = if (cozy) Pretendard else null,
-                    fontSize = 16.sp,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    lineHeight = 26.sp
-                ),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                decorationBox = { inner ->
-                    if (textContent.isEmpty()) {
-                        Text(
-                            text = if (cozy) "오늘의 작은 순간을 남겨보세요.\n기억하고 싶은 마음, 어떤 이야기든 좋아요." else "오늘은 어떤 하루였나요?\n생각이나 느낌을 자유롭게 적어보세요...",
-                            style = TextStyle(
-                                fontFamily = if (cozy) Pretendard else null,
-                                fontSize = 16.sp,
-                                color = TextTertiary,
-                                lineHeight = 26.sp
-                            )
-                        )
-                    }
-                    inner()
+            // The sticker is a watermark in the unused margin. It never reserves typing space.
+            var fieldHeight by remember { mutableIntStateOf(0) }
+            var textHeight by remember(selectedDate, textContent) { mutableIntStateOf(Int.MAX_VALUE) }
+            val density = LocalDensity.current
+            val spare = fieldHeight - textHeight.coerceAtMost(fieldHeight)
+            val reserve = with(density) { 84.dp.roundToPx() + if (textContent.isBlank()) 70.sp.roundToPx() else 0 }
+            Box(Modifier.fillMaxWidth().weight(1f).onSizeChanged { fieldHeight = it.height }) {
+                if (!typing && spare >= reserve) skin.stickerRes?.let { sticker ->
+                    Image(painterResource(sticker), contentDescription = null, modifier = Modifier
+                        .align(Alignment.BottomEnd).size(134.dp, 64.dp).testTag("diary-margin-sticker"))
                 }
-            )
+                BasicTextField(
+                    value = textContent,
+                    onValueChange = {
+                        textContent = it
+                        hasUnsaved = true
+                    },
+                    modifier = Modifier.fillMaxSize().testTag("diary-writing").verticalScroll(rememberScrollState()),
+                    onTextLayout = { textHeight = it.getLineBottom(it.lineCount - 1).toInt() },
+                    textStyle = TextStyle(
+                        fontFamily = if (cozy) Pretendard else null,
+                        fontSize = 16.sp,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        lineHeight = 26.sp
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    decorationBox = { inner ->
+                        if (textContent.isEmpty()) {
+                            Text(
+                                text = if (cozy) "오늘의 작은 순간을 남겨보세요.\n기억하고 싶은 마음, 어떤 이야기든 좋아요." else "오늘은 어떤 하루였나요?\n생각이나 느낌을 자유롭게 적어보세요...",
+                                style = TextStyle(
+                                    fontFamily = if (cozy) Pretendard else null,
+                                    fontSize = 16.sp,
+                                    color = TextTertiary,
+                                    lineHeight = 26.sp
+                                )
+                            )
+                        }
+                        inner()
+                    }
+                )
+            }
         }
     }
 }

@@ -30,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.DarkCard
-import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.TextSecondary
 
 /** Drawn locally with vectors: no emoji font differences, downloads or image data. */
@@ -41,15 +40,17 @@ internal fun CozyMoodPicker(selectedMood: Int, onMood: (Int) -> Unit) {
     val colors = listOf(Color(0xFFE1C8FA), Color(0xFFB0D8EF), Color(0xFFFFDC8E),
         Color(0xFFFAC298), Color(0xFFFFB1C7))
     val accent = MaterialTheme.colorScheme.primary
-    Row(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(Modifier.fillMaxWidth().selectableGroup()
+        .padding(horizontal = 16.dp, vertical = 4.dp)
+        .clip(RoundedCornerShape(23.dp)).background(DarkSurface).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         labels.forEachIndexed { index, label ->
             val active = selectedMood == index
             val shape = RoundedCornerShape(19.dp)
             val scale by animateFloatAsState(if (active) 1.12f else 1f, label = "mood sticker")
             Column(Modifier.weight(1f).testTag("skin-mood-$index").clip(shape)
-                .background(if (active) DarkCard else DarkSurface)
-                .border(if (active) 1.4.dp else 1.dp, if (active) accent else DividerColor, shape)
+                .background(if (active) DarkCard else Color.Transparent)
+                .then(if (active) Modifier.border(1.dp, accent.copy(.5f), shape) else Modifier)
                 .selectable(selected = active, role = Role.RadioButton, onClick = { onMood(index) })
                 .semantics { contentDescription = label }
                 .padding(top = 6.dp, bottom = 5.dp),

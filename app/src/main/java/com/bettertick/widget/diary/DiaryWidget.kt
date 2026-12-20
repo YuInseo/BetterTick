@@ -6,6 +6,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.layout.Row
+import androidx.glance.layout.width
+import com.bettertick.R
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.widget.theme.WidgetPalette
 import androidx.glance.action.actionStartActivity
@@ -45,24 +50,19 @@ class DiaryWidget : GlanceAppWidget() {
                 modifier = GlanceModifier
                     .fillMaxSize()
                     .background(pal.background)
-                    .padding(16.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                Text(
-                    text = "일기",
-                    style = TextStyle(
-                        color = ColorProvider(pal.text),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                )
-                Spacer(modifier = GlanceModifier.height(4.dp))
-                Text(
-                    text = dateLabel,
-                    style = TextStyle(
-                        color = ColorProvider(if (cozy) pal.text2 else Color(0xFF8A8A8E)),
-                        fontSize = 12.sp
-                    )
-                )
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = GlanceModifier.defaultWeight()) {
+                        Text("일기", style = TextStyle(color = ColorProvider(pal.text),
+                            fontSize = 16.sp, fontWeight = FontWeight.Bold))
+                        Spacer(modifier = GlanceModifier.height(4.dp))
+                        Text(dateLabel, style = TextStyle(
+                            color = ColorProvider(if (cozy) pal.text2 else Color(0xFF8A8A8E)), fontSize = 12.sp))
+                    }
+                    if (cozy) Image(ImageProvider(R.drawable.skin_letter), contentDescription = null,
+                        modifier = GlanceModifier.width(56.dp).height(30.dp))
+                }
                 Spacer(modifier = GlanceModifier.defaultWeight())
                 Box(
                     modifier = GlanceModifier

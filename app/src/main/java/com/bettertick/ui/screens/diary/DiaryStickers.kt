@@ -22,6 +22,20 @@ private val vanilla = Color(0xFFFFF8EF)
 private val rose = Color(0xFFFFACB8)
 private val gold = Color(0xFFFFCD69)
 
+@Composable
+internal fun DiaryPerforation(modifier: Modifier) {
+    val tint = MaterialTheme.colorScheme.primary.copy(.28f)
+    Canvas(modifier) {
+        val dash = 4.dp.toPx()
+        var x = 0f
+        while (x < size.width) {
+            drawLine(tint, Offset(x, center.y), Offset(minOf(x + dash, size.width), center.y),
+                size.height, StrokeCap.Round)
+            x += dash * 1.95f
+        }
+    }
+}
+
 private fun DrawScope.twinkle(x: Float, y: Float, r: Float, tint: Color) {
     drawPath(Path().apply {
         moveTo(x, y - r)
@@ -121,7 +135,7 @@ internal fun DiaryBunny(skin: StyleSkin, modifier: Modifier) {
 
 /** Light dot paper stops at the text inset. Leave a plain canvas while typing. */
 internal fun Modifier.diaryPaper(accent: Color, typing: Boolean) = drawWithCache {
-    val ink = accent.copy(alpha = .11f)
+    val ink = accent.copy(alpha = .09f)
     val step = 14.dp.toPx()
     val radius = .8.dp.toPx()
     onDrawBehind {
@@ -152,6 +166,14 @@ internal fun DiaryBookmark(modifier: Modifier) {
             lineTo(0f, size.height)
             close()
         }, tint)
+        for (x in listOf(w * .15f, w * .85f)) {
+            var y = 1.dp.toPx()
+            while (y < size.height - w * .29f) {
+                drawLine(mark.copy(alpha = .65f), Offset(x, y), Offset(x, y + w * .1f),
+                    .65.dp.toPx(), StrokeCap.Round)
+                y += w * .21f
+            }
+        }
         heart(w / 2f, w * .55f, w * .24f, mark)
     }
 }
