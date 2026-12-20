@@ -52,6 +52,12 @@ enum class StyleSkin(val key: String, val label: String, val subtitle: String, v
     }
 }
 
+// Shared by diary dates and the widget, which can have its own day/night setting.
+internal val TickPalette.sundayInk: Color
+    get() = if (isDark) Color(0xFFFFB8BA) else Color(0xFFA34557)
+internal val TickPalette.saturdayInk: Color
+    get() = if (isDark) Color(0xFFABCEFC) else Color(0xFF405F93)
+
 private val peachLight = TickPalette(
     isDark = false,
     background = Color(0xFFFFF3EF),

@@ -4,6 +4,8 @@ import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.SkinHeaderInk
+import com.bettertick.ui.theme.saturdayInk
+import com.bettertick.ui.theme.sundayInk
 import com.bettertick.ui.theme.Pretendard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
@@ -309,6 +311,8 @@ internal fun DiaryPage(
                 val days = remember(displayMonth) {
                     (1..displayMonth.lengthOfMonth()).map { displayMonth.withDayOfMonth(it) }
                 }
+                val sunday = if (cozy) ThemeState.palette.sundayInk else Color(0xFFE57373)
+                val saturday = if (cozy) ThemeState.palette.saturdayInk else Color(0xFF64B5F6)
                 LazyRow(
                     state = listState,
                     contentPadding = PaddingValues(horizontal = if (cozy) 6.dp else 12.dp),
@@ -353,8 +357,8 @@ internal fun DiaryPage(
                                 color = when {
                                     cozy && isSelected -> accent
                                     isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                                    day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
-                                    day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
+                                    day.dayOfWeek.value == 7 -> sunday
+                                    day.dayOfWeek.value == 6 -> saturday
                                     else -> TextSecondary
                                 }
                             )
@@ -367,8 +371,8 @@ internal fun DiaryPage(
                                     cozy && isSelected -> accent
                                     isSelected -> MaterialTheme.colorScheme.onPrimary
                                     isToday -> MaterialTheme.colorScheme.primary
-                                    day.dayOfWeek.value == 7 -> if (cozy && !ThemeState.isDark) Color(0xFFAA1940) else Color(0xFFE57373)
-                                    day.dayOfWeek.value == 6 -> if (cozy && !ThemeState.isDark) Color(0xFF194BAA) else Color(0xFF64B5F6)
+                                    day.dayOfWeek.value == 7 -> sunday
+                                    day.dayOfWeek.value == 6 -> saturday
                                     else -> MaterialTheme.colorScheme.onBackground
                                 }
                             )

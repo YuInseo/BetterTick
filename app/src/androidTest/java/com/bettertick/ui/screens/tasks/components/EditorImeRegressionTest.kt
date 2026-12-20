@@ -379,9 +379,12 @@ class EditorImeRegressionTest {
             val screen = instrumentation.uiAutomation.takeScreenshot() ?: return@waitUntil false
             try {
                 val actual = screen.getPixel((card.left + card.width * 0.12f).toInt(), card.center.y.toInt())
-                listOf(16, 8, 0).all { shift ->
+                val ready = listOf(16, 8, 0).all { shift ->
                     abs(((actual shr shift) and 255) - ((expected shr shift) and 255)) <= 3
                 }
+                // A cold CI launcher may time out after @Before, dimming the first frame.
+                if (!ready) clearEmulatorLauncherDialog()
+                ready
             } finally {
                 screen.recycle()
             }

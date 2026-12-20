@@ -82,10 +82,6 @@ private fun widgetLeaveColor(type: String): Color = when (type) {
     else -> Color(0xFFA992F2)
 }
 
-/** 공휴일·일요일 red, 토요일 blue — the usual calendar colours. */
-private val SundayRed = Color(0xFFE5483F)
-private val SaturdayBlue = Color(0xFF5E87C9)
-
 /** 위젯 설정 > 글자 크기. */
 private fun fontScale(size: String): Float = when (size) {
     "small" -> 0.88f
@@ -422,7 +418,7 @@ class ReminderWidget : GlanceAppWidget() {
             Text(
                 text = dayLabel + (holiday?.let { " · $it" } ?: ""),
                 style = TextStyle(
-                    color = ColorProvider(if (holiday != null) SundayRed else pal.text),
+                    color = ColorProvider(if (holiday != null) pal.sunday else pal.text),
                     fontSize = (12 * fs).sp,
                     fontWeight = FontWeight.Bold
                 ),
@@ -433,7 +429,7 @@ class ReminderWidget : GlanceAppWidget() {
                 Text(
                     text = if (left == 0) "모두 완료 ✓" else "${left}개 남음" + if (done > 0) " · ${done}개 완료" else "",
                     style = TextStyle(
-                        color = ColorProvider(if (left == 0) Color(0xFF35B36A) else pal.text2),
+                        color = ColorProvider(if (left == 0) pal.complete else pal.text2),
                         fontSize = (11 * fs).sp,
                         fontWeight = FontWeight.Medium
                     ),
@@ -584,8 +580,8 @@ class ReminderWidget : GlanceAppWidget() {
                         text = WidgetDateUtils.dayOfWeekKoreanSunFirst(i),
                         style = TextStyle(
                             color = ColorProvider(when (i) {
-                                0 -> SundayRed.copy(alpha = 0.85f)
-                                6 -> SaturdayBlue.copy(alpha = 0.9f)
+                                0 -> pal.sunday
+                                6 -> pal.saturday
                                 else -> pal.text3
                             }),
                             fontSize = (11 * fs).sp,
@@ -645,14 +641,19 @@ class ReminderWidget : GlanceAppWidget() {
                             val red = date.dayOfWeek == java.time.DayOfWeek.SUNDAY ||
                                 com.bettertick.data.model.KoreanHolidays.name(date) != null
                             val base = when {
-                                red -> SundayRed
-                                date.dayOfWeek == java.time.DayOfWeek.SATURDAY -> SaturdayBlue
+                                red -> pal.sunday
+                                date.dayOfWeek == java.time.DayOfWeek.SATURDAY -> pal.saturday
                                 else -> pal.text
                             }
                             Text(
                                 text = date.dayOfMonth.toString(),
                                 style = TextStyle(
-                                    color = ColorProvider(if (date.isBefore(today)) base.copy(alpha = 0.45f) else base),
+                                    color = ColorProvider(when {
+                                        !date.isBefore(today) -> base
+                                        !ThemeState.styleSkin.isCozy -> base.copy(alpha = .45f)
+                                        base == pal.text -> pal.text2
+                                        else -> base
+                                    }),
                                     fontSize = (14 * fs).sp
                                 )
                             )
