@@ -243,7 +243,8 @@ class ReminderWidget : GlanceAppWidget() {
         val hasMarks = shifts || taskCount.values.any { it > 0 }
         val inset = ColorProvider(pal.menu.copy(alpha = baseBg.alpha * .73f))
         val context = LocalContext.current
-        val scale = fs * context.resources.configuration.fontScale
+        val systemScale = context.resources.configuration.fontScale
+        val scale = fs * systemScale
         // A ListView otherwise starts the next checkbox even when only a few pixels remain.
         // Reserve a bounded calendar and split the rest into full, scrollable task rows.
         val minRow = if (settings.showDetail) (34 * scale).coerceAtLeast(38f) else 34f
@@ -259,10 +260,13 @@ class ReminderWidget : GlanceAppWidget() {
         val compactWeek = if (!settings.showWeek) 9 else if (short) 35 else 35 + weekday
         val headerHeight = if (compact) 32 + compactWeek else fullHeader
         val available = (size.height.value - edge * 2 - headerHeight).coerceAtLeast(1f)
-        val rows = (available / minRow).toInt().coerceAtLeast(1)
+        // At large type sizes two inline rows can still fit when two stacked rows cannot.
+        val inlineMin = (22 * scale + 6).coerceAtLeast(36f)
+        val preferInline = tasks.size > 1 && available < 2 * minRow && available >= 2 * inlineMin
+        val rows = if (preferInline) 2 else (available / minRow).toInt().coerceAtLeast(1)
         val density = context.resources.displayMetrics.density
         val rowHeight = (ceil(available * density / rows) / density).dp
-        val inlineTime = fitted && rowHeight.value < 35 * scale + 2
+        val inlineTime = fitted && (preferInline || rowHeight.value < 35 * scale + 2)
         // Outer Box stacks the menu overlay on top of the main Column.
         // NOTE: do not set `contentAlignment` on this Box — Glance applies
         // that alignment to every child including the fillMaxSize content
@@ -297,7 +301,8 @@ class ReminderWidget : GlanceAppWidget() {
                                 DayOfWeekRow(pal, fs)
                                 Spacer(GlanceModifier.height(2.dp))
                             }
-                            DatesRow(today, selectedDate, weekDates, pal, fs)
+                            // Keep two digits inside the 28dp selection circle at enlarged font sizes.
+                            DatesRow(today, selectedDate, weekDates, pal, minOf(fs, 1.30f / systemScale))
                             if (hasMarks && !compact) {
                                 Spacer(GlanceModifier.height(2.dp))
                                 DotsRow(weekDates, taskCount, shiftOn, leaveOnDay, selectedDate, fs, pal, shifts)

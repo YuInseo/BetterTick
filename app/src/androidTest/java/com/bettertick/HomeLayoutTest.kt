@@ -232,6 +232,9 @@ class HomeLayoutTest {
                     scenario.onActivity {
                         val list = host.descendants.filterIsInstance<ListView>().first()
                         assertEquals(tasks.size, list.count)
+                        if (height >= 190 && context.resources.configuration.fontScale <= 1.5f) {
+                            assertTrue("Room for two tasks at ${height}dp", list.childCount >= 2)
+                        }
                         val last = list.getChildAt(list.childCount - 1)
                         // Fractional dp density can round each child by one physical pixel.
                         assertTrue("Partial task at ${list.height}, bottom ${last.bottom}",
