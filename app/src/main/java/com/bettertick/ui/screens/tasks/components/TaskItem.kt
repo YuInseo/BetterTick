@@ -461,8 +461,15 @@ fun defaultShiftColor(kind: String): Color? = when (kind) {
 }
 
 /** [base] unless [task] is a shift — then the color of what [day] counts as. */
-fun shiftAwareColor(task: Task, day: LocalDate?, base: Color): Color =
-    if (task.isShiftTask()) shiftColor(task.shiftKindOn(day)) ?: base else base
+fun shiftAwareColor(task: Task, day: LocalDate?, base: Color): Color {
+    if (!task.isShiftTask()) return base
+    val kind = task.shiftKindOn(day)
+    if (kind == "주" && ThemeState.isDark && ThemeState.styleSkin.isCozy &&
+        kind !in com.bettertick.ui.screens.tasks.LeavePrefs.shiftColors) {
+        return Color(0xFFB997EB)
+    }
+    return shiftColor(kind) ?: base
+}
 
 /**
  * 병가 / 지휴 / 연차 chips for a shift on [day], each with the days left in
