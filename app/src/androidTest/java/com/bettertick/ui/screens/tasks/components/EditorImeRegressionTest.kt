@@ -157,7 +157,7 @@ class EditorImeRegressionTest {
             }
         }
         compose.onNodeWithText("내일").assertExists()
-        val title = compose.onAllNodes(hasSetText()).onFirst()
+        val title = compose.onNode(hasImeAction(androidx.compose.ui.text.input.ImeAction.Done))
         title.performTextInput("산책")
         title.performImeAction()
         title.performTextReplacement("도서관 15:00")
