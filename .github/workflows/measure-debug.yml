@@ -1,0 +1,44 @@
+name: Compare debug compilation on hosted runners
+on:
+  push:
+    branches: [codex/faster-debug-apk]
+    paths: ['.github/workflows/measure-debug.yml']
+permissions:
+  contents: read
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [default, in-process, serial-gc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Use read-only cache restores for the comparison
+        run: |
+          sed -i 's|uses: actions/cache@v4|uses: actions/cache/restore@v4|' .github/actions/android-build/action.yml
+      - uses: ./.github/actions/android-build
+      - name: Simulate a single Compose text change and new version
+        run: |
+          file=app/src/main/java/com/bettertick/ui/screens/diary/DiaryScreen.kt
+          sed -i 's/오늘의 기분/오늘의 기분 (측정)/' "$file"
+          grep -q '오늘의 기분 (측정)' "$file"
+          code=$(git rev-list --count HEAD)
+          echo "CI_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "CI_VERSION_NAME=0.$((code/100)).$((code%100))" >> "$GITHUB_ENV"
+      - name: Measure debug assembly without publishing
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          extra=()
+          case "$MODE" in
+            in-process) extra+=(-Pkotlin.compiler.execution.strategy=in-process) ;;
+            serial-gc) extra+=(-Pkotlin.compiler.execution.strategy=in-process "-Dorg.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8 -XX:+UseSerialGC") ;;
+          esac
+          ./gradlew :app:assembleDebug --build-cache --parallel --console=plain --profile "${extra[@]}"
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          sed -E 's/<[^>]*>//g' build/reports/profile/*.html | grep -E -A2 '^:app:|Total Build Time' | sed -n '1,120p'
