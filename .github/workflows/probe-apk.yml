@@ -17,30 +17,18 @@ jobs:
           ref: 02e7323f5db27d5100c85710624cc0285b408c77
           fetch-depth: 0
           persist-credentials: false
-      - name: Check previously merged CI candidate
+      - uses: actions/checkout@v4
+        with:
+          path: validation
+          persist-credentials: false
+      - name: Verify previous APK with updated parser
         env:
           GH_TOKEN: ${{ github.token }}
           CI_VERSION_CODE: '292'
           CI_VERSION_NAME: 0.2.92
         run: |
           export GITHUB_SHA=$(git rev-parse HEAD)
-          PYTHONPATH=scripts python3 - <<'PY'
-          import reuse_debug_apk as checker
-          import subprocess
-          original = checker.validate
-          def verify(archive,artifact,apk,code,name):
-              print("Downloaded", archive.stat().st_size, "expected", artifact["size_in_bytes"])
-              try:
-                  original(archive,artifact,apk,code,name)
-              finally:
-                  if apk.exists():
-                      tools = max(p.parent for p in (checker.Path(checker.os.environ["ANDROID_HOME"]) / "build-tools").glob("*/aapt") if (p.parent/"apksigner").is_file())
-                      print(tools)
-                      out=subprocess.run([tools/"aapt","dump","badging",apk], stdout=subprocess.PIPE)
-                      print(out.stdout[:220])
-                      out=subprocess.run([tools/"apksigner","verify","--print-certs",apk],stdout=subprocess.PIPE)
-                      print(out.stdout[:450])
-          checker.validate=verify
-          checker.main()
-          assert checker.Path("Daydrift.apk").is_file()
-          PY
+          python3 -B validation/scripts/test_reuse_debug_apk.py
+          python3 -B validation/scripts/reuse_debug_apk.py
+          test -s Daydrift.apk
+          cat build.log

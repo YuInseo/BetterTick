@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -44,6 +45,14 @@ def candidate(repo, sha, parent, tree, code):
     return None
 
 
+def signer_digests(output):
+    # Build tools 37 label certificates by signature scheme, older releases by signer number.
+    return {match.group(1).lower() for line in output.splitlines()
+            if (match := re.fullmatch(
+                r"(?:Signer #\d+|V\d+(?:\.\d+)? Signer): certificate SHA-256 digest: ([0-9a-fA-F]{64})",
+                line.strip()))}
+
+
 def validate(archive, artifact, apk, code, version):
     with archive.open("rb") as stream:
         digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
@@ -65,8 +74,7 @@ def validate(archive, artifact, apk, code, version):
         [tools / "apksigner", "verify", "--print-certs", apk], timeout=12).decode()
     cert = subprocess.check_output(["keytool", "-exportcert", "-keystore", "app/debug.keystore",
                                     "-alias", "androiddebugkey", "-storepass", "android"], timeout=10)
-    signer = "Signer #1 certificate SHA-256 digest: " + hashlib.sha256(cert).hexdigest()
-    if signer not in signature.splitlines():
+    if signer_digests(signature) != {hashlib.sha256(cert).hexdigest()}:
         raise ValueError("Unexpected debug signer")
 
 
