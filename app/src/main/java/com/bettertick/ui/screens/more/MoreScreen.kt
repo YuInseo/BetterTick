@@ -1,5 +1,9 @@
 package com.bettertick.ui.screens.more
 
+import com.bettertick.ui.theme.skinHeader
+import com.bettertick.ui.theme.SkinHeaderInk
+import com.bettertick.ui.theme.ThemeState
+import androidx.compose.ui.graphics.Color
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -98,15 +102,16 @@ fun MoreScreen(
             .background(GroupedBackground)
     ) {
         TopAppBar(
+            modifier = Modifier.skinHeader(),
             title = {
                 Text(
                     text = "설정",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground
+                    color = SkinHeaderInk
                 )
             },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = GroupedBackground)
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = if (ThemeState.styleSkin.isCozy) Color.Transparent else GroupedBackground)
         )
 
         Column(

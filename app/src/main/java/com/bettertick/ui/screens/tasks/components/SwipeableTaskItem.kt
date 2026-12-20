@@ -2,6 +2,7 @@ package com.bettertick.ui.screens.tasks.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -99,7 +100,8 @@ fun SwipeableTaskItem(
 
     val cozyCard = ThemeState.styleSkin.isCozy && rowBackground == DarkBackground
     Box(modifier = modifier.fillMaxWidth().then(if (cozyCard) Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-        .clip(RoundedCornerShape(16.dp)) else Modifier)) {
+        .clip(RoundedCornerShape(16.dp))
+        .border(1.dp, ThemeState.palette.divider, RoundedCornerShape(16.dp)) else Modifier)) {
         // Button strips under the row; matchParentSize() makes them as tall
         // as the TaskItem sibling (fillMaxHeight collapses inside LazyColumn).
         Row(modifier = Modifier.matchParentSize()) {

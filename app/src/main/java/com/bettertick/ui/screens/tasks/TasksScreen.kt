@@ -1,5 +1,7 @@
 package com.bettertick.ui.screens.tasks
 
+import com.bettertick.ui.theme.skinHeader
+import com.bettertick.ui.theme.SkinHeaderInk
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.ThemeState
@@ -271,12 +273,13 @@ fun TasksScreen(
             )
         } else {
             TopAppBar(
+                modifier = Modifier.skinHeader(),
                 title = {
                     Text(
                         text = viewModel.filterTitle,
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = SkinHeaderInk
                     )
                 },
                 navigationIcon = {
@@ -284,7 +287,7 @@ fun TasksScreen(
                         Icon(
                             Icons.Default.Menu,
                             contentDescription = "Menu",
-                            tint = MaterialTheme.colorScheme.onBackground
+                            tint = SkinHeaderInk
                         )
                     }
                 },
@@ -294,7 +297,7 @@ fun TasksScreen(
                             Icon(
                                 Icons.Default.MoreVert,
                                 contentDescription = "더보기",
-                                tint = MaterialTheme.colorScheme.onBackground
+                                tint = SkinHeaderInk
                             )
                         }
                         TaskListMenu(
@@ -313,7 +316,7 @@ fun TasksScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = DarkBackground
+                    containerColor = if (ThemeState.styleSkin.isCozy) Color.Transparent else DarkBackground
                 )
             )
         }
@@ -696,13 +699,15 @@ private fun SectionHeader(
             text = title,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (color == OverdueRed) OverdueRed else TextPrimary
+            color = if (color == OverdueRed) OverdueRed else if (ThemeState.styleSkin.isCozy) ThemeState.accentColor else TextPrimary
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = count.toString(),
             fontSize = 13.sp,
-            color = TextTertiary
+            modifier = if (ThemeState.styleSkin.isCozy) Modifier.background(ThemeState.accentColor, RoundedCornerShape(50))
+                .padding(horizontal = 7.dp, vertical = 1.dp) else Modifier,
+            color = if (ThemeState.styleSkin.isCozy) ThemeState.onAccentColor else TextTertiary
         )
         Spacer(modifier = Modifier.weight(1f))
         Icon(

@@ -69,6 +69,8 @@ import kotlinx.coroutines.delay
 import com.bettertick.ui.screens.tasks.QuickAddViewModel
 import com.bettertick.ui.screens.tasks.components.TaskInputSheet
 import com.bettertick.ui.theme.BetterTickTheme
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.skinHeader
 import com.bettertick.ui.theme.DarkSurface
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -272,9 +274,11 @@ private fun QuickAddTabRow(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit
 ) {
+    val cozy = ThemeState.styleSkin.isCozy
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .skinHeader()
             .padding(start = 8.dp, end = 8.dp, top = 4.dp),
         horizontalArrangement = Arrangement.Start
     ) {
@@ -290,7 +294,8 @@ private fun QuickAddTabRow(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else TextSecondary
+                    color = if (cozy) Color.White.copy(alpha = if (isSelected) 1f else .85f)
+                        else if (isSelected) MaterialTheme.colorScheme.primary else TextSecondary
                 )
                 Spacer(Modifier.height(4.dp))
                 Box(
@@ -298,7 +303,7 @@ private fun QuickAddTabRow(
                         .width(28.dp)
                         .height(2.dp)
                         .background(
-                            if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                            if (!isSelected) Color.Transparent else if (cozy) Color.White else MaterialTheme.colorScheme.primary,
                             RoundedCornerShape(1.dp)
                         )
                 )

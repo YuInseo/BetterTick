@@ -58,6 +58,7 @@ import com.bettertick.ui.theme.Orange
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.StyleSkin
+import com.bettertick.ui.theme.skinHeader
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
@@ -389,8 +390,10 @@ private fun StyleSkinCard(skin: StyleSkin, modifier: Modifier = Modifier) {
             .padding(9.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Box(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(12.dp)).background(palette.card).padding(9.dp)) {
-            Column(Modifier.align(Alignment.CenterStart), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(12.dp)).background(palette.card)) {
+            if (skin.isCozy) Box(Modifier.fillMaxWidth().height(22.dp).skinHeader(skin, dark))
+            Column(Modifier.align(Alignment.CenterStart).padding(start = 9.dp, top = if (skin.isCozy) 21.dp else 0.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(12.dp).clip(CircleShape).background(accent))
                     Spacer(Modifier.width(5.dp))
@@ -405,10 +408,10 @@ private fun StyleSkinCard(skin: StyleSkin, modifier: Modifier = Modifier) {
                 }
             }
             if (skin.isCozy) Text(skin.mark, fontSize = 28.sp, color = accent,
-                modifier = Modifier.align(Alignment.CenterEnd))
+                modifier = Modifier.align(Alignment.CenterEnd).padding(top = 20.dp, end = 10.dp))
             if (selected) {
-                Icon(Icons.Default.Check, contentDescription = "적용됨", tint = accent,
-                    modifier = Modifier.align(Alignment.TopEnd).size(16.dp))
+                Icon(Icons.Default.Check, contentDescription = "적용됨", tint = if (skin.isCozy) Color.White else accent,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 10.dp).size(16.dp))
             }
         }
         Text(skin.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, maxLines = 1)

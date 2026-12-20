@@ -30,6 +30,9 @@ class StyleSkinTest {
                 assertTrue(contrast(p.textSecondary, p.card) >= 4.5)
                 assertTrue(contrast(accent, skin.onAccent(dark)) >= 4.5)
                 assertTrue(contrast(accent, p.background) >= 4.5)
+                assertTrue(contrast(p.textTertiary, p.background) >= 4.5)
+                assertTrue(contrast(p.textPrimary, p.surface) >= 4.5)
+                skin.headerColors(dark).forEach { assertTrue(contrast(Color.White, it) >= 4.5) }
             }
             assertNotEquals(skin.palette(false), skin.palette(true))
         }

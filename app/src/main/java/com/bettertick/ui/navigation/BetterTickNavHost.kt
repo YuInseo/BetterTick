@@ -134,13 +134,17 @@ private fun BottomNavTab(
         if (cozy) {
             Box(
                 modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                    .background(if (selected) accent.copy(alpha = 0.17f) else Color.Transparent)
+                    .background(if (selected) accent else Color.Transparent)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+                Icon(icon, contentDescription = label,
+                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else TextSecondary,
+                    modifier = Modifier.size(22.dp))
             }
-            Text(label, fontSize = 9.sp, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = if (selected) accent else TextSecondary,
+                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else Icon(
             imageVector = icon,
             contentDescription = if (label == "아이젠하워 매트릭스") "매트릭스" else label,
@@ -421,8 +425,9 @@ private fun MainContent(
                     val currentDestination = navBackStackEntry?.destination
 
                     Surface(
-                        // Same color as the page so the tab bar blends in.
                         color = if (com.bettertick.ui.theme.ThemeState.styleSkin.isCozy) DarkSurface else DarkBackground,
+                        shape = if (com.bettertick.ui.theme.ThemeState.styleSkin.isCozy)
+                            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp) else androidx.compose.ui.graphics.RectangleShape,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
