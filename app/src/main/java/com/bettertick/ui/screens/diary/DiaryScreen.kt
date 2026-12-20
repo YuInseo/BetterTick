@@ -1,7 +1,9 @@
 package com.bettertick.ui.screens.diary
 
 import android.app.Activity
+import android.content.ContextWrapper
 import android.os.Build
+import android.view.ViewTreeObserver
 import android.view.WindowManager.LayoutParams
 import androidx.compose.ui.platform.LocalView
 import com.bettertick.ui.theme.DividerColor
@@ -18,8 +20,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
@@ -95,24 +102,54 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Compose handles the keyboard inset here. A second window pan can push the whole page offscreen. */
+/** Keep the editor anchored to the visible window, even on hosts that pan or resize during IME animation. */
 @Composable
-private fun DiaryKeyboardMode() {
-    val window = (LocalView.current.context as? Activity)?.window
-    DisposableEffect(window) {
+private fun Modifier.diaryKeyboardViewport(): Modifier {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    var pan by remember(view) { mutableIntStateOf(0) }
+    var resized by remember(view) { mutableIntStateOf(0) }
+    DisposableEffect(view, ime, density) {
+        val window = generateSequence(view.context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<Activity>().firstOrNull()?.window
         val original = window?.attributes?.softInputMode ?: 0
         // Android 9–10 need resize for the compatibility IME insets.
         @Suppress("DEPRECATION")
         val adjustment = if (Build.VERSION.SDK_INT >= 30) LayoutParams.SOFT_INPUT_ADJUST_NOTHING
             else LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         val mode = (original and LayoutParams.SOFT_INPUT_MASK_ADJUST.inv()) or adjustment
-        if (window != null) window.attributes = window.attributes.apply { softInputMode = mode }
+        window?.setSoftInputMode(mode)
+        // Compose coordinates alone cannot see a translation of the entire Android view.
+        // Measure the host, never the editor that we are repositioning.
+        val location = IntArray(2)
+        view.getLocationOnScreen(location)
+        var restingTop = location[1]
+        var restingHeight = view.height
+        val observer = view.viewTreeObserver
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            val keyboard = ime.getBottom(density)
+            view.getLocationOnScreen(location)
+            if (keyboard == 0) {
+                restingTop = location[1]
+                restingHeight = view.height
+            }
+            pan = (restingTop - location[1]).coerceIn(0, keyboard)
+            resized = (restingHeight - view.height).coerceIn(0, keyboard)
+            true
+        }
+        observer.addOnPreDrawListener(listener)
         onDispose {
+            if (observer.isAlive) observer.removeOnPreDrawListener(listener)
             if (window != null && window.attributes.softInputMode == mode) {
                 window.attributes = window.attributes.apply { softInputMode = original }
+                window.setSoftInputMode(original)
             }
         }
     }
+    return offset { IntOffset(0, pan) }
+        .consumeWindowInsets(PaddingValues(bottom = with(density) { resized.toDp() }))
+        .imePadding()
 }
 
 @Composable
@@ -131,6 +168,7 @@ fun DiaryScreen(
         viewModel::deleteCurrentEntry, onQuickAdd)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DiaryPage(
     selectedDate: LocalDate,
@@ -146,11 +184,11 @@ internal fun DiaryPage(
     deleteCurrentEntry: () -> Unit,
     onQuickAdd: () -> Unit
 ) {
-    DiaryKeyboardMode()
     val skin = ThemeState.styleSkin
     val cozy = skin.isCozy
     val compact = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.15f
-    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0 ||
+        WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
     val accent = MaterialTheme.colorScheme.primary
     val fmt = remember { DateTimeFormatter.ofPattern("yyyy년 M월 d일 (E)", Locale.KOREAN) }
     var displayMonth by remember { mutableStateOf(selectedDate.withDayOfMonth(1)) }
@@ -221,7 +259,7 @@ internal fun DiaryPage(
         modifier = Modifier
             .fillMaxSize()
             .background(DarkBackground)
-            .imePadding()
+            .diaryKeyboardViewport()
             .then(if (cozy) Modifier.background(
                 Brush.verticalGradient(listOf(accent.copy(alpha = .035f), Color.Transparent, Color.Transparent))
             ) else Modifier)
@@ -537,7 +575,7 @@ internal fun DiaryPage(
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(top = if (cozy && !typing) 5.dp else 0.dp, bottom = 16.dp)
+                .padding(top = if (cozy) 5.dp else 0.dp, bottom = 16.dp)
                 .then(if (cozy) Modifier.shadow(3.dp, RoundedCornerShape(24.dp),
                     ambientColor = accent.copy(.3f), spotColor = accent.copy(.3f)) else Modifier)
                 .clip(RoundedCornerShape(if (cozy) 24.dp else 18.dp))

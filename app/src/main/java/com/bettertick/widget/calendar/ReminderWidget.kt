@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.ColorFilter
@@ -70,6 +71,7 @@ import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
+import kotlin.math.ceil
 
 /** Leave colours for the widget: soft coral 병가, mint 연차, amber 특휴, lilac 지휴 —
  *  used as tints (like the shift chips), never as loud solid blocks. */
@@ -130,9 +132,7 @@ class ReminderWidget : GlanceAppWidget() {
             val settings = WidgetServiceLocator.reminderSettings(ctxInside, widgetId)
             val state = currentState<Preferences>()
             val today = WidgetDateUtils.today()
-            val selectedDate = state[SELECTED_DATE_KEY]
-                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                ?: today
+            val selectedDate = displayedDate(state, today)
             val menuOpen = state[MENU_OPEN_KEY] ?: false
             Log.i(
                 "ReminderWidget",
@@ -204,7 +204,20 @@ class ReminderWidget : GlanceAppWidget() {
         // in Glance's own per-widget Preferences datastore — Glance's change
         // detection tracks them and triggers re-composition on write.
         val SELECTED_DATE_KEY = stringPreferencesKey("selected_date")
+        private val PICKED_ON = stringPreferencesKey("selected_on")
         val MENU_OPEN_KEY = booleanPreferencesKey("menu_open")
+
+        internal fun selectDate(prefs: MutablePreferences, date: String, today: LocalDate = WidgetDateUtils.today()) {
+            prefs[SELECTED_DATE_KEY] = date
+            prefs[PICKED_ON] = today.toString()
+            prefs[MENU_OPEN_KEY] = false
+        }
+
+        internal fun displayedDate(state: Preferences, today: LocalDate): LocalDate {
+            if (state[PICKED_ON] != today.toString()) return today
+            val date = state[SELECTED_DATE_KEY] ?: return today
+            return runCatching { LocalDate.parse(date) }.getOrDefault(today)
+        }
     }
 
     @androidx.compose.runtime.Composable
@@ -224,12 +237,32 @@ class ReminderWidget : GlanceAppWidget() {
         val fs = fontScale(settings.fontSize)
         val baseBg = pal.backdrop(settings.opacity)
         val sticker = ThemeState.styleSkin.stickerRes
-        val compact = sticker != null && LocalSize.current.height < (if (settings.showWeek) 195.dp else 150.dp)
-        val short = compact && LocalSize.current.height < 148.dp
-        val showMarks = shiftOn.values.any { it != null } || leaveOnDay.values.any { it != null } ||
-            taskCount.values.any { it > 0 }
+        val size = LocalSize.current
+        val fitted = tasks.isNotEmpty() && !settings.isMemo
+        val shifts = shiftOn.values.any { it != null } || leaveOnDay.values.any { it != null }
+        val hasMarks = shifts || taskCount.values.any { it > 0 }
         val inset = ColorProvider(pal.menu.copy(alpha = baseBg.alpha * .73f))
         val context = LocalContext.current
+        val scale = fs * context.resources.configuration.fontScale
+        // A ListView otherwise starts the next checkbox even when only a few pixels remain.
+        // Reserve a bounded calendar and split the rest into full, scrollable task rows.
+        val minRow = if (settings.showDetail) (34 * scale).coerceAtLeast(38f) else 34f
+        val weekday = ceil(16 * scale).toInt().coerceAtLeast(16) + 2
+        val marks = if (!hasMarks) 0 else if (shifts) 30 else 10
+        val week = if (settings.showWeek) 32 + weekday + marks + 10 else 9
+        val summary = ceil(18 * scale).toInt().coerceAtLeast(18) + 10
+        val fullHeader = 32 + 4 + week + summary
+        val compact = if (fitted) size.height.value < fullHeader + 16 + minRow
+            else sticker != null && size.height < (if (settings.showWeek) 195.dp else 150.dp)
+        val short = compact && size.height < 148.dp
+        val edge = if (compact) 4 else if (fitted) 8 else 12
+        val compactWeek = if (!settings.showWeek) 9 else if (short) 35 else 35 + weekday
+        val headerHeight = if (compact) 32 + compactWeek else fullHeader
+        val available = (size.height.value - edge * 2 - headerHeight).coerceAtLeast(1f)
+        val rows = (available / minRow).toInt().coerceAtLeast(1)
+        val density = context.resources.displayMetrics.density
+        val rowHeight = (ceil(available * density / rows) / density).dp
+        val inlineTime = fitted && rowHeight.value < 35 * scale + 2
         // Outer Box stacks the menu overlay on top of the main Column.
         // NOTE: do not set `contentAlignment` on this Box — Glance applies
         // that alignment to every child including the fillMaxSize content
@@ -249,39 +282,37 @@ class ReminderWidget : GlanceAppWidget() {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .padding(vertical = if (compact) 4.dp else 12.dp)
+                    .padding(vertical = edge.dp)
             ) {
-                // Horizontal padding is applied per-section so the LazyColumn
-                // below can reach the widget's right edge — otherwise its
-                // ListView scrollbar ends up ~12dp inside the widget chrome.
-                Column(modifier = GlanceModifier.padding(horizontal = 12.dp)) {
+                val header = GlanceModifier.fillMaxWidth().padding(horizontal = 12.dp)
+                Column(modifier = if (fitted) header.height(headerHeight.dp) else header) {
                     HeaderRow(today, selectedDate, pal, fs)
-                    if (!compact) Spacer(GlanceModifier.height(if (sticker != null) 5.dp else 8.dp))
+                    if (!compact) Spacer(GlanceModifier.height(if (fitted) 4.dp else if (sticker != null) 5.dp else 8.dp))
                     if (settings.showWeek) {
                         // Group the strip: Glance only keeps the first ten children per column.
                         Column(modifier = if (sticker != null) GlanceModifier.fillMaxWidth()
-                            .background(inset).cornerRadius(16.dp).padding(horizontal = 4.dp, vertical = if (compact) 0.dp else 6.dp)
+                            .background(inset).cornerRadius(16.dp).padding(horizontal = 4.dp, vertical = if (compact) 0.dp else 4.dp)
                             else GlanceModifier.fillMaxWidth()) {
                             if (!short) {
                                 DayOfWeekRow(pal, fs)
-                                Spacer(GlanceModifier.height(4.dp))
+                                Spacer(GlanceModifier.height(2.dp))
                             }
                             DatesRow(today, selectedDate, weekDates, pal, fs)
-                            if (sticker == null || (showMarks && !compact)) {
-                                Spacer(GlanceModifier.height(4.dp))
-                                DotsRow(weekDates, taskCount, shiftOn, leaveOnDay, selectedDate, fs, pal)
+                            if (hasMarks && !compact) {
+                                Spacer(GlanceModifier.height(2.dp))
+                                DotsRow(weekDates, taskCount, shiftOn, leaveOnDay, selectedDate, fs, pal, shifts)
                             }
                         }
-                        Spacer(GlanceModifier.height(if (compact) 3.dp else 6.dp))
+                        Spacer(GlanceModifier.height(if (compact) 3.dp else 5.dp))
                     }
-                    if (sticker == null || !settings.showWeek) {
+                    if ((sticker == null && !fitted) || !settings.showWeek) {
                         Box(modifier = GlanceModifier.fillMaxWidth().height(1.dp)
                             .background(ColorProvider(pal.text3.copy(alpha = 0.18f)))) {}
                         Spacer(GlanceModifier.height(8.dp))
                     }
                     if (!compact && (tasks.isNotEmpty() || sticker == null || !settings.showWeek)) {
                         DaySummary(today, selectedDate, tasks, pal, fs)
-                        Spacer(GlanceModifier.height(6.dp))
+                        if (!fitted) Spacer(GlanceModifier.height(6.dp))
                     }
                 }
 
@@ -323,38 +354,27 @@ class ReminderWidget : GlanceAppWidget() {
                     }
                 } else {
                     val depths = tasks.subtaskDepths()
-                    LazyColumn(modifier = GlanceModifier.fillMaxSize()) {
-                        items(tasks, itemId = { it.id.hashCode().toLong() }) { task ->
-                            val depth = depths[task.id] ?: 0
-                            val nested = depth > 0
-                            Column(
-                                modifier = GlanceModifier
-                                    .padding(start = (12 + 16 * depth).dp, end = 12.dp)
-                                    .clickable(
-                                        // 근무 opens the app; other rows open 완료/취소됨/미루기.
-                                        if (task.isShiftTask()) actionStartActivity<MainActivity>()
-                                        else actionStartActivityWithIntent(
-                                            WidgetTaskMenuActivity.intent(context, task.id, selectedDate)
-                                        )
-                                    )
-                            ) {
-                                if (nested) {
-                                    // Subtask: thin guide line on the left, then the row.
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            modifier = GlanceModifier
-                                                .width(2.dp)
-                                                .height(34.dp)
-                                                .background(ColorProvider(pal.text3.copy(alpha = 0.5f)))
-                                                .cornerRadius(1.dp)
-                                        ) {}
-                                        Spacer(GlanceModifier.width(10.dp))
-                                        TaskRow(task, listById, settings.showDetail, pal, fs, selectedDate, settings.isMemo)
+                    val panel = sticker != null && fitted
+                    Box(GlanceModifier.fillMaxSize().padding(horizontal = if (panel) 12.dp else 0.dp)) {
+                        val surface = if (panel) GlanceModifier.fillMaxSize().background(inset).cornerRadius(16.dp)
+                            else GlanceModifier.fillMaxSize()
+                        LazyColumn(modifier = surface) {
+                            items(tasks, itemId = { it.id.hashCode().toLong() }) { task ->
+                                val depth = depths[task.id] ?: 0
+                                val row = if (fitted) GlanceModifier.fillMaxWidth().height(rowHeight)
+                                    else GlanceModifier.fillMaxWidth().padding(vertical = 5.dp)
+                                Column(
+                                    modifier = row.padding(start = (10 + 10 * depth).dp, end = 10.dp)
+                                        .clickable(
+                                            if (task.isShiftTask()) actionStartActivity<MainActivity>()
+                                            else actionStartActivityWithIntent(
+                                                WidgetTaskMenuActivity.intent(context, task.id, selectedDate)
+                                            )
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TaskRow(task, listById, settings.showDetail, pal, fs, selectedDate, settings.isMemo, inlineTime)
                                     }
-                                } else {
-                                    TaskRow(task, listById, settings.showDetail, pal, fs, selectedDate, settings.isMemo)
-                                }
-                                Spacer(GlanceModifier.height(10.dp))
                             }
                         }
                     }
@@ -672,19 +692,20 @@ class ReminderWidget : GlanceAppWidget() {
         leaveOnDay: Map<LocalDate, String?>,
         selectedDate: LocalDate,
         fs: Float,
-        pal: WidgetPalette
+        pal: WidgetPalette,
+        shifts: Boolean
     ) {
         // Under each date: that day's shift chip (주·야·비·휴), then up to three
         // small dots for its other tasks.
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             weekDates.forEach { date ->
                 Column(
-                    modifier = GlanceModifier.defaultWeight().height(26.dp),
+                    modifier = GlanceModifier.defaultWeight().height(if (shifts) 26.dp else 6.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val kind = shiftOn[date]
                     val leave = leaveOnDay[date]
-                    Box(modifier = GlanceModifier.height(16.dp), contentAlignment = Alignment.Center) {
+                    if (shifts) Box(modifier = GlanceModifier.height(16.dp), contentAlignment = Alignment.Center) {
                         if (leave != null) {
                             // 병가 etc.: the same soft pill as a shift, in the leave's colour.
                             val tint = widgetLeaveColor(leave)
@@ -718,7 +739,7 @@ class ReminderWidget : GlanceAppWidget() {
                             }
                         }
                     }
-                    Spacer(GlanceModifier.height(4.dp))
+                    if (shifts) Spacer(GlanceModifier.height(4.dp))
                     val n = taskCount[date] ?: 0
                     if (n > 0) Row(verticalAlignment = Alignment.CenterVertically) {
                         val dot = if (date == selectedDate) pal.accent else pal.accent.copy(alpha = 0.55f)
@@ -745,7 +766,8 @@ class ReminderWidget : GlanceAppWidget() {
         pal: WidgetPalette,
         fs: Float,
         today: LocalDate,
-        memo: Boolean
+        memo: Boolean,
+        inlineTime: Boolean
     ) {
         val context = LocalContext.current
         val done = task.isCompleted || task.isAbandoned
@@ -821,7 +843,7 @@ class ReminderWidget : GlanceAppWidget() {
                     }
                 }
             }
-            Spacer(GlanceModifier.width(10.dp))
+            Spacer(GlanceModifier.width(if (isShift) 9.dp else 6.dp))
 
             // Title + optional time subtitle
             Column(
@@ -829,7 +851,7 @@ class ReminderWidget : GlanceAppWidget() {
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = if (isShift) task.shiftTitleOn(today) else task.title,
+                        text = if (isShift) com.bettertick.data.model.shiftKindName(task.shiftTitleOn(today)) else task.title,
                         style = TextStyle(
                             color = ColorProvider(if (done) pal.text3 else pal.text),
                             fontSize = (13 * fs).sp,
@@ -873,10 +895,10 @@ class ReminderWidget : GlanceAppWidget() {
                         maxLines = 3
                     )
                 }
-                if (showDetail) {
+                if (showDetail && !inlineTime) {
                     val subtitle = buildTaskSubtitle(task, today)
                     if (subtitle != null) {
-                        Spacer(GlanceModifier.height(2.dp))
+                        if (memo) Spacer(GlanceModifier.height(2.dp))
                         val isOverdue = task.isOverdueNow()
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -884,15 +906,13 @@ class ReminderWidget : GlanceAppWidget() {
                                 style = TextStyle(
                                     color = ColorProvider(
                                         if (isOverdue) WidgetColorValues.red
-                                        else pal.accent
+                                        else pal.text2
                                     ),
                                     fontSize = (11 * fs).sp
                                 ),
                                 maxLines = 1
                             )
-                            // Alarm icon — shown when the task has a specific
-                            // time-of-day (dueDate != midnight).
-                            if (task.hasAlarm()) {
+                            if (task.reminders.isNotEmpty()) {
                                 Spacer(GlanceModifier.width(6.dp))
                                 Image(
                                     provider = ImageProvider(R.drawable.ic_widget_alarm),
@@ -916,8 +936,18 @@ class ReminderWidget : GlanceAppWidget() {
                 }
             }
 
-            // 기본함 is the default — only other lists are worth the space.
-            if (showDetail && task.listId.isNotBlank() && listById[task.listId] != null) {
+            // A very short widget has space for just one line. Keep the start time beside the title.
+            if (showDetail && inlineTime) {
+                buildTaskSubtitle(task, today)?.let { subtitle ->
+                    Spacer(GlanceModifier.width(6.dp))
+                    Text(
+                        text = subtitle.substringBefore(" – "),
+                        style = TextStyle(color = ColorProvider(if (task.isOverdueNow()) WidgetColorValues.red else pal.text2),
+                            fontSize = (11 * fs).sp),
+                        maxLines = 1
+                    )
+                }
+            } else if (showDetail && task.listId.isNotBlank() && listById[task.listId] != null) {
                 Spacer(GlanceModifier.width(8.dp))
                 val listName = listById[task.listId]?.name ?: "기본함"
                 Text(
@@ -968,16 +998,6 @@ class ReminderWidget : GlanceAppWidget() {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
             data = Uri.parse("bettertick://widget/action/$action?w=$widgetId")
         }
-
-    /**
-     * True when the task has a specific time-of-day (i.e. not just a
-     * midnight all-day marker). The alarm icon mirrors this.
-     */
-    private fun Task.hasAlarm(): Boolean {
-        val dueDate = this.dueDate ?: return false
-        val dt = dueDate.toDate().toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime()
-        return dt.hour != 0 || dt.minute != 0
-    }
 
     /**
      * True when the task's due date is strictly in the past and it is

@@ -54,7 +54,7 @@ internal data class WidgetPalette(
             }
             return WidgetPalette(backdrop, p.textPrimary, p.textSecondary, p.textSecondary,
                 if (dark) p.surfaceVariant else p.surface, requireNotNull(skin.accent(dark)), skin.onAccent(dark),
-                p.sundayInk, p.saturdayInk, if (dark) Color(0xFFA0D8BD) else Color(0xFF356F5B))
+                p.sundayInk, p.saturdayInk, if (dark) Color(0xFFA0D8BD) else Color(0xFF2C614F))
         }
     }
 }

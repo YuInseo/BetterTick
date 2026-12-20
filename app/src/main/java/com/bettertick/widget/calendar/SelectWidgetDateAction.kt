@@ -18,8 +18,7 @@ class SelectWidgetDateAction : ActionCallback {
         val date = parameters[DateKey] ?: return
         Log.i("SelectWidgetDateAction", "select $date for $glanceId")
         updateAppWidgetState(context, glanceId) { prefs ->
-            prefs[ReminderWidget.SELECTED_DATE_KEY] = date
-            prefs[ReminderWidget.MENU_OPEN_KEY] = false
+            ReminderWidget.selectDate(prefs, date)
         }
         ReminderWidget().update(context, glanceId)
     }

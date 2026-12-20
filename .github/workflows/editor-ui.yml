@@ -4,6 +4,10 @@ on:
     branches: [main]
     paths:
       - 'app/src/main/java/com/bettertick/ui/screens/tasks/components/**'
+      - 'app/src/main/java/com/bettertick/ui/screens/diary/**'
+      - 'app/src/main/java/com/bettertick/ui/theme/**'
+      - 'app/src/main/java/com/bettertick/widget/calendar/**'
+      - 'app/src/main/java/com/bettertick/widget/theme/**'
       - 'app/src/androidTest/**'
       - 'app/build.gradle.kts'
       - '.github/workflows/editor-ui.yml'
