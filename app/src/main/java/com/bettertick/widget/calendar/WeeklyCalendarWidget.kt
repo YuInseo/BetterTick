@@ -8,6 +8,7 @@ import android.graphics.Color as AndroidColor
 import android.net.Uri
 import android.util.Log
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
@@ -113,7 +114,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
-                .background(ColorProvider(Color(0xFF191A1D)))
+                .background(WidgetColors.background)
                 .cornerRadius(20.dp)
                 .clickable(actionStartActivity<MainActivity>())
         ) {
@@ -288,7 +289,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
                     .height(20.dp)
                     .let {
                         if (isToday) it
-                            .background(ColorProvider(WidgetColorValues.blue))
+                            .background(WidgetColors.today)
                             .cornerRadius(10.dp)
                         else it
                     },
@@ -297,7 +298,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
                 Text(
                     text = date.dayOfMonth.toString(),
                     style = TextStyle(
-                        color = WidgetColors.textPrimary,
+                        color = if (isToday) WidgetColors.onToday else WidgetColors.textPrimary,
                         fontSize = 11.sp,
                         fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal
                     )
@@ -316,6 +317,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
         val list = listById[task.listId]
         val color = parseColor(list?.color, fallback = WidgetColorValues.blue)
         val timeLabel = formatTimeRange(task)
+        val chipText = ColorProvider(if (color.luminance() > .18f) Color.Black else Color.White)
         Column(
             modifier = GlanceModifier
                 .fillMaxWidth()
@@ -326,7 +328,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
             Text(
                 text = task.title,
                 style = TextStyle(
-                    color = WidgetColors.textPrimary,
+                    color = chipText,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Medium
                 ),
@@ -336,7 +338,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
                 Text(
                     text = timeLabel,
                     style = TextStyle(
-                        color = WidgetColors.textPrimary,
+                        color = chipText,
                         fontSize = 8.sp,
                         fontWeight = FontWeight.Normal
                     ),

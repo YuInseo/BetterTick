@@ -9,17 +9,21 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.layout.size
 import androidx.glance.unit.ColorProvider
+import com.bettertick.ui.theme.ThemeState
 
-// Glance widget color providers (dark theme only)
+// Read skin state inside Glance composition, including after an in-place theme change.
 object WidgetColors {
-    val background: ColorProvider = ColorProvider(Color(0xFF121212))
+    val background get() = ColorProvider(WidgetPalette.current().background)
+    val today get() = ColorProvider(if (ThemeState.styleSkin.isCozy) WidgetPalette.current().accent else WidgetColorValues.blue)
+    val onToday get() = ColorProvider(WidgetPalette.current().onAccent)
+    val chartTrack get() = ColorProvider(if (ThemeState.styleSkin.isCozy) ThemeState.palette.surfaceVariant else Color(0xFF26272B))
     val surface: ColorProvider = ColorProvider(Color(0xFF1E1E1E))
     val card: ColorProvider = ColorProvider(Color(0xFF252525))
     val surfaceVariant: ColorProvider = ColorProvider(Color(0xFF2C2C2C))
     val accent: ColorProvider = ColorProvider(Color(0xFF4772FA))
-    val textPrimary: ColorProvider = ColorProvider(Color.White)
+    val textPrimary get() = ColorProvider(WidgetColorValues.textPrimary)
     val textSecondary: ColorProvider = ColorProvider(Color(0xFFB0B0B0))
-    val textTertiary: ColorProvider = ColorProvider(Color(0xFF707070))
+    val textTertiary get() = ColorProvider(WidgetPalette.current().text3)
     val green: ColorProvider = ColorProvider(Color(0xFF4CAF50))
     val red: ColorProvider = ColorProvider(Color(0xFFEF5350))
     val yellow: ColorProvider = ColorProvider(Color(0xFFFFCA28))
@@ -36,7 +40,7 @@ object WidgetColorValues {
     val card = Color(0xFF252525)
     val surfaceVariant = Color(0xFF2C2C2C)
     val accent = Color(0xFF4772FA)
-    val textPrimary = Color.White
+    val textPrimary get() = WidgetPalette.current().text
     val textSecondary = Color(0xFFB0B0B0)
     val textTertiary = Color(0xFF707070)
     val green = Color(0xFF4CAF50)

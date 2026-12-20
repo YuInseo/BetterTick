@@ -1,0 +1,53 @@
+package com.bettertick.widget.theme
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.bettertick.ui.theme.StyleSkin
+import com.bettertick.ui.theme.ThemeState
+
+/** A widget can stay darker/lighter than the app. Its foreground must follow its own surface. */
+internal data class WidgetPalette(
+    val background: Color,
+    val text: Color,
+    val text2: Color,
+    val text3: Color,
+    val menu: Color,
+    val accent: Color,
+    val onAccent: Color,
+) {
+    fun backdrop(opacity: Int) = background.copy(alpha = opacity.coerceIn(0, 100) / 100f)
+
+    // Shift and leave colours were chosen for black. Preserve their hue in light mode.
+    fun label(tint: Color): Color = if (background.luminance() > .5f && tint.luminance() > .12f)
+        Color(tint.red * .46f, tint.green * .46f, tint.blue * .46f) else tint
+
+    companion object {
+        fun current(theme: String = "app") = resolve(
+            theme, ThemeState.styleSkin, ThemeState.isDark, ThemeState.colorThemeAccent
+        )
+
+        fun resolve(theme: String, skin: StyleSkin, appDark: Boolean, classicAccent: Color): WidgetPalette {
+            if (!skin.isCozy) return when (theme) {
+                "white" -> WidgetPalette(Color.White, Color(0xFF191919), Color(0xFF7F7F7F),
+                    Color(0xFFADADAD), Color(0xFFF2F3F5), classicAccent, Color.White)
+                "gray" -> WidgetPalette(Color(0xFF27282C), Color.White, Color(0xFFB0B0B0),
+                    Color(0xFF8E8E93), Color(0xFF3A3A3C), classicAccent, Color.White)
+                else -> WidgetPalette(Color(0xFF191A1D), Color.White, Color(0xFFB0B0B0),
+                    Color(0xFF707070), Color(0xFF27282C), classicAccent, Color.White)
+            }
+            val dark = when (theme) {
+                "black", "gray" -> true
+                "white" -> false
+                else -> appDark
+            }
+            val p = skin.palette(dark)
+            val backdrop = when (theme) {
+                "black", "white" -> p.background
+                "gray" -> p.card
+                else -> if (dark) p.surface else p.card
+            }
+            return WidgetPalette(backdrop, p.textPrimary, p.textSecondary, p.textSecondary,
+                if (dark) p.surfaceVariant else p.surface, requireNotNull(skin.accent(dark)), skin.onAccent(dark))
+        }
+    }
+}

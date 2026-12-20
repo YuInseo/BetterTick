@@ -80,7 +80,7 @@ object WidgetServiceLocator {
     // ── Widget settings ────────────────────────────────────────────────────
     // Fields here mirror the settings screen. All have sensible defaults so
     // the widget renders correctly before the user ever opens settings.
-    private const val KEY_THEME = "widget_theme"              // "black" | "gray" | "white"
+    private const val KEY_THEME = "widget_theme"              // "app" | "black" | "gray" | "white"
     private const val KEY_FONT_SIZE = "widget_font_size"      // "small" | "normal" | "large"
     private const val KEY_OPACITY = "widget_opacity"          // 0..100
     private const val KEY_FILTER = "widget_filter"            // legacy: "all" | list id
@@ -96,7 +96,7 @@ object WidgetServiceLocator {
     private const val KEY_MODE = "widget_mode"                // "checkbox" | "memo"
 
     data class ReminderSettings(
-        val theme: String = "black",
+        val theme: String = "app",
         val fontSize: String = "normal",
         val opacity: Int = 100,
         /** 필터 보기 범위: empty sets = 전체. "" in [lists] means 기본함. */
@@ -198,7 +198,7 @@ object WidgetServiceLocator {
         val lists = p.getStringSet(KEY_FILTER_LISTS, null)?.toSet()
             ?: if (legacy != "all") setOf(legacy) else emptySet()
         return ReminderSettings(
-            theme = p.getString(KEY_THEME, "black") ?: "black",
+            theme = p.getString(KEY_THEME, "app") ?: "app",
             fontSize = p.getString(KEY_FONT_SIZE, "normal") ?: "normal",
             opacity = p.getInt(KEY_OPACITY, 100),
             lists = lists,

@@ -8,6 +8,12 @@ import androidx.core.view.descendants
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.compose
+import com.bettertick.widget.QuickAddWidget
+import com.bettertick.widget.calendar.ReminderWidget
+import com.bettertick.widget.theme.WidgetPalette
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.activity.ComponentActivity
@@ -59,6 +65,19 @@ class EditorImeRegressionTest {
     @get:Rule val testName = TestName()
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private var saved: Task? = null
+
+    @org.junit.Before fun clearEmulatorLauncherDialog() {
+        // A stalled Pixel Launcher can cover the CI emulator even after the activity starts.
+        // Only handle that specific system dialog. Never dismiss a Daydrift failure.
+        if (!android.os.Build.HARDWARE.startsWith("ranchu")) return
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return
+        if (root.packageName?.toString() != "android" ||
+            root.findAccessibilityNodeInfosByText("Pixel Launcher isn't responding").isEmpty()) return
+        root.findAccessibilityNodeInfosByText("Close app").firstOrNull()?.performAction(
+            android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
+        )
+        instrumentation.waitForIdleSync()
+    }
 
     private fun showEditor(page: Boolean) {
         val automation = instrumentation.uiAutomation
@@ -194,6 +213,81 @@ class EditorImeRegressionTest {
         } finally {
             runBlocking { db.terminate().await(); db.clearPersistence().await() }
             app.delete()
+        }
+    }
+
+    @Test fun homeWidgetsRenderSkinBackgroundAndText() {
+        val activity = compose.activity
+        val oldSkin = ThemeState.styleSkin
+        val oldDark = ThemeState.darkTheme
+        val oldFollow = ThemeState.followSystemDark
+        val name = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        val density = activity.resources.displayMetrics.density
+        try {
+            for (skin in listOf(StyleSkin.LAVENDER, StyleSkin.PEACH, StyleSkin.SAGE)) {
+                compose.runOnUiThread {
+                    ThemeState.updateFollowSystemDark(false)
+                    ThemeState.applyTheme(name, accent, skin == StyleSkin.SAGE)
+                    ThemeState.applyStyleSkin(skin)
+                }
+                val pal = WidgetPalette.current()
+                val calendar = runBlocking {
+                    withTimeout(15_000) {
+                        ReminderWidget().compose(
+                            context = activity.applicationContext,
+                            size = DpSize(360.dp, 300.dp),
+                            state = androidx.datastore.preferences.core.emptyPreferences()
+                        )
+                    }
+                }
+                val widgets = compose.runOnUiThread {
+                    val column = android.widget.LinearLayout(activity).apply {
+                        orientation = android.widget.LinearLayout.VERTICAL
+                        setBackgroundColor(0xFFECEAF0.toInt())
+                        val pad = (16 * density).toInt()
+                        setPadding(pad, pad, pad, pad)
+                    }
+                    fun add(views: android.widget.RemoteViews, height: Int): android.view.View {
+                        val view = views.apply(activity, column)
+                        val params = android.widget.LinearLayout.LayoutParams(-1, (density * height).toInt())
+                        params.bottomMargin = (16 * density).toInt()
+                        column.addView(view, params)
+                        return view
+                    }
+                    val reminder = add(calendar, 300)
+                    val quick = add(QuickAddWidget.buildViews(activity, 91), 150)
+                    val title = quick.findViewById<android.widget.TextView>(com.bettertick.R.id.widget_quickadd_title)
+                    assertEquals(pal.text.toArgb(), title.currentTextColor)
+                    activity.setContentView(column)
+                    listOf(reminder, quick)
+                }
+                instrumentation.waitForIdleSync()
+                compose.waitUntil(5_000) {
+                    val samples = compose.runOnUiThread {
+                        widgets.mapIndexed { index, view ->
+                            val location = IntArray(2)
+                            view.getLocationOnScreen(location)
+                            location[0] + view.width * 3 / 4 to
+                                location[1] + view.height * (if (index == 0) 9 else 2) / 10
+                        }
+                    }
+                    val display = instrumentation.uiAutomation.takeScreenshot() ?: return@waitUntil false
+                    try {
+                        // Empty space below the calendar and beside the quick-add title.
+                        samples.all { (x, y) -> display.getPixel(x, y) == pal.background.toArgb() }
+                    } finally {
+                        display.recycle()
+                    }
+                }
+                capture("widgets_${skin.key}")
+            }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyStyleSkin(oldSkin)
+                ThemeState.applyTheme(name, accent, oldDark)
+                ThemeState.updateFollowSystemDark(oldFollow)
+            }
         }
     }
 

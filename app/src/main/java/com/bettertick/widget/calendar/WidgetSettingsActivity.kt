@@ -174,7 +174,7 @@ class WidgetSettingsActivity : ComponentActivity() {
                                 ChoiceRow(
                                     title = "테마",
                                     value = settings.theme,
-                                    options = listOf("black" to "블랙", "gray" to "다크 그레이", "white" to "화이트"),
+                                    options = listOf("app" to "앱 테마", "black" to "블랙", "gray" to "다크 그레이", "white" to "화이트"),
                                     onPick = { settings = settings.copy(theme = it) }
                                 )
                                 ChoiceRow(

@@ -294,7 +294,7 @@ private fun QuickAddTabRow(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (cozy) Color.White.copy(alpha = if (isSelected) 1f else .85f)
+                    color = if (cozy) TextPrimary.copy(alpha = if (isSelected) 1f else .76f)
                         else if (isSelected) MaterialTheme.colorScheme.primary else TextSecondary
                 )
                 Spacer(Modifier.height(4.dp))
@@ -303,7 +303,7 @@ private fun QuickAddTabRow(
                         .width(28.dp)
                         .height(2.dp)
                         .background(
-                            if (!isSelected) Color.Transparent else if (cozy) Color.White else MaterialTheme.colorScheme.primary,
+                            if (!isSelected) Color.Transparent else if (cozy) TextPrimary else MaterialTheme.colorScheme.primary,
                             RoundedCornerShape(1.dp)
                         )
                 )

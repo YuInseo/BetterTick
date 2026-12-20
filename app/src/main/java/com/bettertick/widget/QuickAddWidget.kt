@@ -5,7 +5,12 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.os.Build
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.widget.theme.WidgetPalette
 import com.bettertick.QuickAddActivity
 import com.bettertick.QuickMemoActivity
 import com.bettertick.R
@@ -25,7 +30,30 @@ class QuickAddWidget : AppWidgetProvider() {
 
     companion object {
         fun update(context: Context, appWidgetManager: AppWidgetManager, widgetId: Int) {
+            appWidgetManager.updateAppWidget(widgetId, buildViews(context, widgetId))
+        }
+
+        internal fun buildViews(context: Context, widgetId: Int): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_quickadd)
+            val pal = WidgetPalette.current()
+            val cozy = ThemeState.styleSkin.isCozy
+            // Set both states explicitly. Launchers may reuse the previous RemoteViews.
+            fun tint(id: Int, color: Int, original: Int) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    views.setColorStateList(id, "setBackgroundTintList", if (cozy) ColorStateList.valueOf(color) else null)
+                } else if (cozy) {
+                    views.setInt(id, "setBackgroundColor", color)
+                } else {
+                    views.setInt(id, "setBackgroundResource", original)
+                }
+            }
+            tint(R.id.widget_quickadd_root, pal.background.toArgb(), R.drawable.widget_card_bg)
+            tint(R.id.btn_add_task, pal.accent.toArgb(), R.drawable.widget_button_orange_bg)
+            tint(R.id.btn_add_memo, pal.menu.toArgb(), R.drawable.widget_card_bg)
+            views.setTextColor(R.id.widget_quickadd_title, pal.text.toArgb())
+            views.setTextColor(R.id.widget_quickadd_date, pal.text2.toArgb())
+            views.setTextColor(R.id.btn_add_task, pal.onAccent.toArgb())
+            views.setTextColor(R.id.btn_add_memo, pal.text2.toArgb())
 
             val dateLabel = LocalDate.now().format(
                 DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
@@ -53,7 +81,7 @@ class QuickAddWidget : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.btn_add_task, taskIntent)
             views.setOnClickPendingIntent(R.id.btn_add_memo, memoIntent)
 
-            appWidgetManager.updateAppWidget(widgetId, views)
+            return views
         }
     }
 }
