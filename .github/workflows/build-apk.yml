@@ -52,6 +52,7 @@ jobs:
           fetch-depth: 0
 
       - name: Prepare Android build
+        id: setup
         uses: ./.github/actions/android-build
 
       - name: Compute version metadata
@@ -223,6 +224,12 @@ jobs:
           echo "::error::Gradle build failed - see build-logs branch and issues tab"
           exit 1
 
+      - name: Save missing build caches
+        uses: ./.github/actions/android-cache
+        with:
+          gradle-key: ${{ steps.setup.outputs.gradle-key }}
+          android-key: ${{ steps.setup.outputs.android-key }}
+
   maintenance:
     if: github.event_name == 'schedule' || inputs.small
     name: ${{ inputs.small && 'Build small test APK' || 'Refresh Android caches' }}
@@ -236,7 +243,7 @@ jobs:
       - uses: ./.github/actions/android-build
         id: setup
       - name: Build requested variant or repopulate missing caches
-        if: inputs.small || steps.setup.outputs.warm != 'true'
+        if: inputs.small || steps.setup.outputs.gradle-key != '' || steps.setup.outputs.android-key != ''
         env:
           TASK: ${{ inputs.small && 'assembleSmall' || 'assembleDebug' }}
         run: |
@@ -244,6 +251,12 @@ jobs:
           export CI_VERSION_CODE="$code"
           export CI_VERSION_NAME="0.$((code / 100)).$((code % 100))"
           ./gradlew ":app:$TASK" --build-cache --parallel --console=plain
+      - name: Save missing build caches
+        if: github.event_name == 'schedule'
+        uses: ./.github/actions/android-cache
+        with:
+          gradle-key: ${{ steps.setup.outputs.gradle-key }}
+          android-key: ${{ steps.setup.outputs.android-key }}
       - name: Stage test APK
         if: inputs.small
         run: cp app/build/outputs/apk/small/app-small.apk Daydrift-small.apk
