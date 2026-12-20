@@ -14,7 +14,7 @@
 git push origin main
 ```
 
-→ 약 5–8분 후 자동 완료.
+→ 캐시가 있을 때 2분 안에 배포하는 것이 목표입니다. Actions 실행 요약에서 빌드 시간과 대기를 포함한 배포 시간을 확인하세요. 최초 빌드나 대규모 변경은 더 오래 걸릴 수 있습니다.
 
 ### 결과 다운로드 (안정 URL)
 
@@ -29,6 +29,8 @@ https://github.com/YuInseo/BetterTick/releases/download/latest-debug/Daydrift.ap
 - **빌드 로그**: Actions 탭 / 또는 `build-logs` 브랜치의 `runs/{sha}.log`에 모든 빌드 로그 자동 저장
 - **빌드 실패 시**: GitHub Issue가 자동 생성됨 (마지막 50KB 로그 포함)
 - **버전 메타**: `version.json`에 versionCode/versionName/SHA가 함께 첨부
+- **축소판 테스트** — Actions → Build Debug APK → Run workflow에서 `small`을 선택합니다. 완료 후 실행 페이지의 `Daydrift-small` 아티팩트를 받으세요. 일반 APK와 자동 업데이트는 그대로 유지됩니다.
+- **캐시 관리** — 월·목요일에 기존 캐시를 복원하고 누락된 경우에만 다시 빌드합니다. 이 실행은 배포하지 않습니다.
 
 ### 워크플로우 파일
 
@@ -80,7 +82,7 @@ git push origin main --follow-tags
 
 ## 🔵 경로 C — PR 검증 (자동)
 
-PR 올리거나 main에 push할 때 lint + debug 빌드가 검증됩니다.
+main 대상 PR에서 Debug 빌드, lint, 단위 테스트를 실행합니다.
 
 ### 워크플로우 파일
 
@@ -93,7 +95,7 @@ PR 올리거나 main에 push할 때 lint + debug 빌드가 검증됩니다.
 | 파일 | 트리거 | 결과물 | 용도 |
 |---|---|---|---|
 | `build-apk.yml` | push to main | `latest-debug` Release에 APK | 일상 개발/공유 |
-| `ci.yml` | PR / push | Lint 리포트 + Debug APK (artifact, 14일) | PR 검증 |
+| `ci.yml` | PR / 수동 | 단위 테스트, Lint 리포트 (7일) | PR 검증 |
 | `release.yml` | `v*.*.*` 태그 push | 서명된 Release APK | 공식 배포 |
 
 ---
