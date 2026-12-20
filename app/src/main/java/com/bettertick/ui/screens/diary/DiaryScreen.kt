@@ -191,6 +191,7 @@ internal fun DiaryPage(
         WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
     val accent = MaterialTheme.colorScheme.primary
     val fmt = remember { DateTimeFormatter.ofPattern("yyyy년 M월 d일 (E)", Locale.KOREAN) }
+    val shortDate = remember { DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN) }
     var displayMonth by remember { mutableStateOf(selectedDate.withDayOfMonth(1)) }
     var textContent by remember(selectedDate) { mutableStateOf(currentEntry?.content.orEmpty()) }
     var selectedMood by remember(selectedDate) { mutableIntStateOf(currentEntry?.mood ?: 0) }
@@ -480,8 +481,11 @@ internal fun DiaryPage(
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(skin.mark, color = accent, fontSize = 17.sp)
                     Spacer(Modifier.width(6.dp))
-                    Text(selectedDate.format(fmt), style = MaterialTheme.typography.titleSmall,
+                    // The year is already above the strip, unless the user is browsing another month.
+                    val sameYear = selectedDate.year == displayMonth.year
+                    Text(selectedDate.format(if (compact && sameYear) shortDate else fmt), style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
                     Text(if (isNotToday) "이날의 기분" else "오늘의 기분", fontSize = 12.sp, color = TextSecondary)
                 }
             } else {
