@@ -37,6 +37,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'schedule' && !inputs.small
     permissions:
       actions: read
+      pull-requests: read
       contents: write
       issues: write
     runs-on: ubuntu-latest
@@ -50,10 +51,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Prepare Android build
-        id: setup
-        uses: ./.github/actions/android-build
 
       - name: Compute version metadata
         id: meta
@@ -69,7 +66,23 @@ jobs:
           echo "sha=$SHA" >> $GITHUB_OUTPUT
           echo "Will tag versionCode=$CODE versionName=$NAME sha=$SHA"
 
+      - name: Reuse verified APK if this is an exact squash merge
+        if: github.event_name == 'push'
+        id: candidate
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_VERSION_CODE: ${{ steps.meta.outputs.code }}
+          CI_VERSION_NAME: ${{ steps.meta.outputs.name }}
+        run: timeout 20s python3 scripts/reuse_debug_apk.py
+
+      - name: Prepare Android build
+        if: steps.candidate.outputs.run == ''
+        id: setup
+        uses: ./.github/actions/android-build
+
       - name: Build debug APK
+        if: steps.candidate.outputs.run == ''
         id: build
         continue-on-error: true
         env:
@@ -87,9 +100,11 @@ jobs:
           exit "$status"
 
       - name: Stage release assets
-        if: steps.build.outcome == 'success'
+        if: steps.candidate.outputs.run != '' || steps.build.outcome == 'success'
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk Daydrift.apk
+          if [[ -z "${{ steps.candidate.outputs.run }}" ]]; then
+            cp app/build/outputs/apk/debug/app-debug.apk Daydrift.apk
+          fi
           cat > version.json <<EOF
           {
             "versionCode": ${{ steps.meta.outputs.code }},
@@ -105,7 +120,7 @@ jobs:
       # gh stages both assets in a draft and publishes only after both uploads.
       # Recreate the tag so the commit and publication date follow this build.
       - name: Publish APK and update metadata
-        if: steps.build.outcome == 'success'
+        if: steps.candidate.outputs.run != '' || steps.build.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -127,17 +142,24 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ steps.candidate.outputs.run }}
           GRADLE_SECONDS: ${{ steps.build.outputs.seconds }}
         run: |
           {
             echo "### Daydrift ${{ steps.meta.outputs.name }}"
-            echo "- Gradle 빌드 ${GRADLE_SECONDS}초"
+            if [[ -n "$CANDIDATE_RUN" ]]; then
+              target=30
+              echo "- [검증된 PR 빌드](https://github.com/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN) 재사용"
+            else
+              target=120
+              echo "- Gradle 빌드 ${GRADLE_SECONDS}초"
+            fi
             echo "- 러너 시작부터 배포까지 $((READY - STARTED))초"
             if [[ "$GITHUB_RUN_ATTEMPT" == 1 ]] && created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at); then
               elapsed=$((READY - $(date -d "$created" +%s)))
-              echo "- 대기 포함 배포까지 ${elapsed}초 (목표 120초)"
-              if (( elapsed > 120 )); then
-                echo "::notice::Update took ${elapsed}s including queue time (target 120s)" >&2
+              echo "- 대기 포함 배포까지 ${elapsed}초 (목표 ${target}초)"
+              if (( elapsed > target )); then
+                echo "::notice::Update took ${elapsed}s including queue time (target ${target}s)" >&2
               fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"
@@ -225,6 +247,7 @@ jobs:
           exit 1
 
       - name: Save missing build caches
+        if: steps.build.outcome == 'success'
         uses: ./.github/actions/android-cache
         with:
           gradle-key: ${{ steps.setup.outputs.gradle-key }}
