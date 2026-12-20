@@ -23,12 +23,17 @@ object ThemeState {
     private const val KEY_DARK = "dark"
     private const val KEY_FOLLOW_SYSTEM = "follow_system"
     private const val KEY_NAME = "name"
+    private const val KEY_SKIN = "style_skin"
 
     const val DEFAULT_THEME_NAME = "기본값"
     const val DARK_THEME_NAME = "어둠"
 
-    var accentColor by mutableStateOf(TickBlue)
+    private var baseAccentColor by mutableStateOf(TickBlue)
+    var styleSkin by mutableStateOf(StyleSkin.CLASSIC)
         private set
+    val colorThemeAccent: Color get() = baseAccentColor
+    val accentColor: Color get() = styleSkin.accent(isDark) ?: baseAccentColor
+    val onAccentColor: Color get() = styleSkin.onAccent(isDark)
     var themeName by mutableStateOf(DEFAULT_THEME_NAME)
         private set
     /** User picked a dark theme (어둠). */
@@ -40,14 +45,15 @@ object ThemeState {
     var systemInDark by mutableStateOf(false)
 
     val isDark: Boolean get() = darkTheme || (followSystemDark && systemInDark)
-    val palette: TickPalette get() = if (isDark) TickDarkPalette else TickLightPalette
+    val palette: TickPalette get() = styleSkin.palette(isDark)
 
     private var appContext: Context? = null
 
     fun init(context: Context) {
         appContext = context.applicationContext
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.contains(KEY_ACCENT)) accentColor = Color(prefs.getInt(KEY_ACCENT, TickBlue.toArgb()))
+        baseAccentColor = Color(prefs.getInt(KEY_ACCENT, TickBlue.toArgb()))
+        styleSkin = StyleSkin.fromKey(prefs.getString(KEY_SKIN, null))
         darkTheme = prefs.getBoolean(KEY_DARK, false)
         followSystemDark = prefs.getBoolean(KEY_FOLLOW_SYSTEM, false)
         themeName = prefs.getString(KEY_NAME, null)
@@ -57,7 +63,7 @@ object ThemeState {
     /** Apply a color theme. [dark] = true for the 어둠 theme. */
     fun applyTheme(name: String, accent: Color, dark: Boolean) {
         themeName = name
-        accentColor = accent
+        baseAccentColor = accent
         darkTheme = dark
         save()
     }
@@ -69,16 +75,22 @@ object ThemeState {
 
     /** Back-compat: change only the accent, keeping the current mode. */
     fun setTheme(color: Color) {
-        accentColor = color
+        baseAccentColor = color
+        save()
+    }
+
+    fun applyStyleSkin(skin: StyleSkin) {
+        styleSkin = skin
         save()
     }
 
     private fun save() {
         appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
-            ?.putInt(KEY_ACCENT, accentColor.toArgb())
+            ?.putInt(KEY_ACCENT, baseAccentColor.toArgb())
             ?.putBoolean(KEY_DARK, darkTheme)
             ?.putBoolean(KEY_FOLLOW_SYSTEM, followSystemDark)
             ?.putString(KEY_NAME, themeName)
+            ?.putString(KEY_SKIN, styleSkin.key)
             ?.apply()
     }
 }

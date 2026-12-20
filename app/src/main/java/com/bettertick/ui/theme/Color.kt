@@ -96,6 +96,6 @@ val AbandonedBlue = TickBlue
 // put white cards on a light-gray page in light mode; in dark mode they use
 // the regular page + card colors.
 val GroupedBackground: Color
-    get() = if (ThemeState.isDark) ThemeState.palette.background else Color(0xFFF3F4F6)
+    get() = if (ThemeState.isDark || ThemeState.styleSkin.isCozy) ThemeState.palette.background else Color(0xFFF3F4F6)
 val GroupedCard: Color
-    get() = if (ThemeState.isDark) ThemeState.palette.card else Color(0xFFFFFFFF)
+    get() = if (ThemeState.isDark || ThemeState.styleSkin.isCozy) ThemeState.palette.card else Color(0xFFFFFFFF)

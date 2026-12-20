@@ -2,6 +2,9 @@ package com.bettertick.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Shapes
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -22,11 +25,11 @@ fun BetterTickTheme(content: @Composable () -> Unit) {
     val colorScheme = if (p.isDark) {
         darkColorScheme(
             primary = accent,
-            onPrimary = Color.White,
+            onPrimary = ThemeState.onAccentColor,
             primaryContainer = accent.copy(alpha = 0.24f),
             onPrimaryContainer = p.textPrimary,
             secondary = accent,
-            onSecondary = Color.White,
+            onSecondary = ThemeState.onAccentColor,
             secondaryContainer = accent.copy(alpha = 0.18f),
             onSecondaryContainer = p.textPrimary,
             tertiary = accent,
@@ -51,11 +54,11 @@ fun BetterTickTheme(content: @Composable () -> Unit) {
     } else {
         lightColorScheme(
             primary = accent,
-            onPrimary = Color.White,
+            onPrimary = ThemeState.onAccentColor,
             primaryContainer = accent.copy(alpha = 0.12f),
             onPrimaryContainer = p.textPrimary,
             secondary = accent,
-            onSecondary = Color.White,
+            onSecondary = ThemeState.onAccentColor,
             secondaryContainer = accent.copy(alpha = 0.10f),
             onSecondaryContainer = p.textPrimary,
             tertiary = accent,
@@ -96,6 +99,15 @@ fun BetterTickTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = colorScheme,
         typography = BetterTickTypography,
+        shapes = if (ThemeState.styleSkin.isCozy) CozyShapes else Shapes(),
         content = content
     )
 }
+
+private val CozyShapes = Shapes(
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(32.dp)
+)

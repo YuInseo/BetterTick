@@ -247,7 +247,7 @@ private fun DayHeaderRow(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = when {
-                                d == selectedDate -> Color.White
+                                d == selectedDate -> ThemeState.onAccentColor
                                 d == today -> ThemeState.accentColor
                                 else -> MaterialTheme.colorScheme.onBackground
                             }

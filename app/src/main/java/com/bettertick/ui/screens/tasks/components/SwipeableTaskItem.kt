@@ -10,6 +10,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -37,6 +40,8 @@ import com.bettertick.data.model.isShiftTask
 import com.bettertick.ui.screens.tasks.SwipeAction
 import com.bettertick.ui.screens.tasks.TaskListPrefs
 import com.bettertick.ui.theme.DarkBackground
+import com.bettertick.ui.theme.DarkCard
+import com.bettertick.ui.theme.ThemeState
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -92,7 +97,9 @@ fun SwipeableTaskItem(
     val offset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
-    Box(modifier = modifier.fillMaxWidth()) {
+    val cozyCard = ThemeState.styleSkin.isCozy && rowBackground == DarkBackground
+    Box(modifier = modifier.fillMaxWidth().then(if (cozyCard) Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+        .clip(RoundedCornerShape(16.dp)) else Modifier)) {
         // Button strips under the row; matchParentSize() makes them as tall
         // as the TaskItem sibling (fillMaxHeight collapses inside LazyColumn).
         Row(modifier = Modifier.matchParentSize()) {
@@ -121,7 +128,7 @@ fun SwipeableTaskItem(
             modifier = Modifier
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .fillMaxWidth()
-                .background(rowBackground)
+                .background(if (cozyCard) DarkCard else rowBackground)
                 .pointerInput(startWidthPx, endWidthPx) {
                     detectHorizontalDragGestures(
                         onDragEnd = {

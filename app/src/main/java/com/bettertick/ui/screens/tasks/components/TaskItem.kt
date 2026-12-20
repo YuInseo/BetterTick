@@ -345,7 +345,7 @@ fun TickCheckbox(
     size: androidx.compose.ui.unit.Dp = 18.dp,
     rounded: Boolean = false
 ) {
-    val shape = if (rounded) RoundedCornerShape(50) else RoundedCornerShape(4.dp)
+    val shape = if (rounded || ThemeState.styleSkin.isCozy) RoundedCornerShape(50) else RoundedCornerShape(4.dp)
     val border = priorityColor(priority)
     Box(
         modifier = Modifier

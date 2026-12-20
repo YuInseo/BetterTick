@@ -2,6 +2,8 @@ package com.bettertick.ui.screens.diary
 
 import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.TextTertiary
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.Pretendard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -74,6 +76,8 @@ import java.util.Locale
 fun DiaryScreen(
     viewModel: DiaryViewModel = hiltViewModel()
 ) {
+    val skin = ThemeState.styleSkin
+    val cozy = skin.isCozy
     val selectedDate by viewModel.selectedDate.collectAsState()
     val currentEntry by viewModel.currentEntry.collectAsState()
     val entriesMap by viewModel.entriesMap.collectAsState()
@@ -155,7 +159,17 @@ fun DiaryScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
+            if (cozy) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("일기", style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                        Spacer(Modifier.width(8.dp))
+                        Text(skin.mark, fontSize = 23.sp, color = MaterialTheme.colorScheme.primary)
+                    }
+                    Text("하루하루, 작은 마음의 기록", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+            } else Text(
                 text = "일기",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
@@ -185,7 +199,8 @@ fun DiaryScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = if (cozy) 16.dp else 8.dp)
+                .then(if (cozy) Modifier.clip(RoundedCornerShape(20.dp)).background(DarkCard).padding(4.dp) else Modifier),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
@@ -252,9 +267,9 @@ fun DiaryScreen(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(if (cozy) 18.dp else 10.dp))
                         .background(
-                            if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+                            if (isSelected) MaterialTheme.colorScheme.primary else if (cozy) DarkCard else Color.Transparent
                         )
                         .clickable {
                             saveIfNeeded()
@@ -268,7 +283,7 @@ fun DiaryScreen(
                         text = dow,
                         fontSize = 10.sp,
                         color = when {
-                            isSelected -> Color.White.copy(alpha = 0.75f)
+                            isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
                             day.dayOfWeek.value == 7 -> Color(0xFFE57373)
                             day.dayOfWeek.value == 6 -> Color(0xFF64B5F6)
                             else -> TextSecondary
@@ -280,7 +295,7 @@ fun DiaryScreen(
                         fontSize = 14.sp,
                         fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
                         color = when {
-                            isSelected -> Color.White
+                            isSelected -> MaterialTheme.colorScheme.onPrimary
                             isToday -> MaterialTheme.colorScheme.primary
                             day.dayOfWeek.value == 7 -> Color(0xFFE57373)
                             day.dayOfWeek.value == 6 -> Color(0xFF64B5F6)
@@ -294,7 +309,7 @@ fun DiaryScreen(
                             .clip(CircleShape)
                             .background(
                                 when {
-                                    isSelected && hasEntry -> Color.White
+                                    isSelected && hasEntry -> MaterialTheme.colorScheme.onPrimary
                                     hasEntry -> MaterialTheme.colorScheme.primary
                                     else -> Color.Transparent
                                 }
@@ -304,14 +319,14 @@ fun DiaryScreen(
             }
         }
 
-        HorizontalDivider(color = DividerColor)
+        if (!cozy) HorizontalDivider(color = DividerColor)
 
         // Date label
         val fmt = DateTimeFormatter.ofPattern("yyyy년 M월 d일 (E)", Locale.KOREAN)
         Text(
-            text = selectedDate.format(fmt),
-            style = MaterialTheme.typography.bodySmall,
-            color = TextSecondary,
+            text = if (cozy) "${skin.mark}  ${selectedDate.format(fmt)}" else selectedDate.format(fmt),
+            style = if (cozy) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+            color = if (cozy) MaterialTheme.colorScheme.onBackground else TextSecondary,
             modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp)
         )
 
@@ -319,7 +334,12 @@ fun DiaryScreen(
             modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 6.dp))
         // Mood selector
         val moods = listOf("😶" to 0, "😔" to 1, "😐" to 2, "🙂" to 3, "😄" to 4)
-        Row(
+        if (cozy) {
+            CozyMoodPicker(selectedMood) { value ->
+                selectedMood = value
+                hasUnsaved = true
+            }
+        } else Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -392,24 +412,37 @@ fun DiaryScreen(
             Text("${textContent.length}자", fontSize = 11.sp, color = TextTertiary)
         }
         // Writing area
-        Box(
+        Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 16.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(if (cozy) 24.dp else 18.dp))
                 .background(DarkCard)
+                .then(if (cozy) Modifier.border(1.dp, DividerColor, RoundedCornerShape(24.dp)) else Modifier)
                 .padding(16.dp)
         ) {
+            if (cozy) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("오늘의 한 페이지", fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary)
+                    Text(skin.mark + "  " + skin.mark, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(color = DividerColor)
+                Spacer(Modifier.height(10.dp))
+            }
             BasicTextField(
                 value = textContent,
                 onValueChange = {
                     textContent = it
                     hasUnsaved = true
                 },
-                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
                 textStyle = TextStyle(
+                    fontFamily = if (cozy) Pretendard else null,
                     fontSize = 16.sp,
                     color = MaterialTheme.colorScheme.onBackground,
                     lineHeight = 26.sp
@@ -418,8 +451,9 @@ fun DiaryScreen(
                 decorationBox = { inner ->
                     if (textContent.isEmpty()) {
                         Text(
-                            text = "오늘은 어떤 하루였나요?\n생각이나 느낌을 자유롭게 적어보세요...",
+                            text = if (cozy) "오늘의 작은 순간을 남겨보세요.\n기억하고 싶은 마음, 어떤 이야기든 좋아요." else "오늘은 어떤 하루였나요?\n생각이나 느낌을 자유롭게 적어보세요...",
                             style = TextStyle(
+                                fontFamily = if (cozy) Pretendard else null,
                                 fontSize = 16.sp,
                                 color = TextTertiary,
                                 lineHeight = 26.sp

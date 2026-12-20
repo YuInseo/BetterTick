@@ -93,7 +93,7 @@ fun ColorThemeDetailScreen(
     val effectiveAccent =
         if (currentTheme.hasCustomAccent) customAccent ?: currentTheme.accentColor
         else currentTheme.accentColor
-    val isCurrentlyApplied = effectiveAccent == ThemeState.accentColor &&
+    val isCurrentlyApplied = effectiveAccent == ThemeState.colorThemeAccent &&
         currentTheme.name == ThemeState.themeName
 
     Column(
