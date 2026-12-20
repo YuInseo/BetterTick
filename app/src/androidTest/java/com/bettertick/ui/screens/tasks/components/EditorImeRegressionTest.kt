@@ -23,6 +23,17 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.DiaryEntry
+import com.bettertick.data.repository.putOverlayTask
+import com.bettertick.ui.screens.tasks.toTask
+import com.bettertick.ui.theme.StyleSkin
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import com.bettertick.data.model.TaskMemo
 import com.bettertick.data.model.noteGrid
 import com.bettertick.ui.theme.BetterTickTheme
@@ -120,6 +131,122 @@ class EditorImeRegressionTest {
                 ThemeState.applyTheme(oldName, oldAccent, oldDark)
                 ThemeState.updateFollowSystemDark(oldFollow)
                 ThemeState.applyStyleSkin(oldSkin)
+            }
+        }
+    }
+
+    @Test fun widgetQuickAddKeepsTheVisibleDayThroughImeAndSend() {
+        val context = compose.activity
+        val day = LocalDate.now().plusDays(1)
+        val first = com.bettertick.QuickAddActivity.widgetIntent(context, day, 12)
+        val second = com.bettertick.QuickAddActivity.widgetIntent(context, day.plusDays(1), 12)
+        val otherWidget = com.bettertick.QuickAddActivity.widgetIntent(context, day, 13)
+        assertFalse(first.filterEquals(second))
+        assertFalse(first.filterEquals(otherWidget))
+        val initial = com.bettertick.QuickAddActivity.initialTaskDay(first)
+        assertEquals(day, initial)
+        val fallback = android.content.Intent()
+        assertEquals(day, com.bettertick.QuickAddActivity.initialTaskDay(fallback, day))
+        fallback.data = android.net.Uri.parse("bettertick://widget/quick-add/bad-date")
+        assertEquals(day, com.bettertick.QuickAddActivity.initialTaskDay(fallback, day))
+
+        val submissions = mutableListOf<com.bettertick.ui.screens.tasks.QuickAddDraft>()
+        compose.setContent {
+            BetterTickTheme {
+                TaskInputSheet(initialDate = initial, onAddTask = { submissions += it }, onDismiss = {})
+            }
+        }
+        compose.onNodeWithText("내일").assertExists()
+        val title = compose.onAllNodes(hasSetText()).onFirst()
+        title.performTextInput("산책")
+        title.performImeAction()
+        title.performTextReplacement("도서관 15:00")
+        compose.onNodeWithContentDescription("추가").performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("산책", "도서관"), submissions.map { it.title })
+            assertEquals(listOf(day, day), submissions.map { it.date })
+            assertEquals(java.time.LocalTime.of(15, 0), submissions.last().time)
+        }
+
+        // A named, offline demo instance keeps the fixture away from the user's project.
+        val options = FirebaseOptions.Builder().setProjectId("demo-widget-offline")
+            .setApplicationId("1:123456789:android:1234567890abcdef").setApiKey("demo-only").build()
+        val app = FirebaseApp.initializeApp(context.applicationContext, options, "widget-test")
+        val db = FirebaseFirestore.getInstance(app)
+        try {
+            db.useEmulator("127.0.0.1", 8080)
+            runBlocking {
+                withTimeout(15_000) {
+                    db.disableNetwork().await()
+                    val tasks = db.collection("tasks")
+                    val doc = tasks.document("quick-add")
+                    val task = submissions.last().toTask(emptyList())
+                    doc.putOverlayTask(task)
+                    doc.putOverlayTask(task)
+                    val local = tasks.get(Source.CACHE).await().documents.single()
+                    assertEquals("도서관", local.getString("title"))
+                    assertEquals(day, local.getTimestamp("dueDate")!!.toDate().toInstant()
+                        .atZone(ZoneId.systemDefault()).toLocalDate())
+                    assertTrue(local.metadata.hasPendingWrites())
+                }
+            }
+        } finally {
+            runBlocking { db.terminate().await(); db.clearPersistence().await() }
+            app.delete()
+        }
+    }
+
+    @Test fun cozyJournalKeepsMoodTextAndDateWhenSaving() {
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val name = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        val day = LocalDate.now()
+        val entry = DiaryEntry(id = "fixture", dateStr = day.toString(), mood = 3,
+            content = "햇살이 예뻐서 천천히 걸었다.\n작은 꽃집에서 튤립 한 송이를 샀다.")
+        var result: Triple<String, Int, LocalDate>? = null
+        var quickAdd = false
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(name, accent, false)
+                ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    com.bettertick.ui.screens.diary.DiaryPage(
+                        day, entry, mapOf(day.toString() to entry), null, 0, null,
+                        saveDraft = { _, _, _ -> },
+                        saveEntry = { text, mood, date -> result = Triple(text, mood, date) },
+                        selectDate = {}, deleteDraft = {}, deleteCurrentEntry = {},
+                        onQuickAdd = { quickAdd = true }
+                    )
+                }
+            }
+            compose.onNodeWithTag("skin-mood-3").assertIsSelected()
+            compose.onNodeWithTag("diary-writing").assertIsDisplayed()
+            compose.onNodeWithContentDescription("할 일 추가").performClick()
+            compose.runOnIdle { assertTrue(quickAdd) }
+            capture("journal_lavender")
+            compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.PEACH) }
+            compose.waitForIdle()
+            capture("journal_peach")
+            compose.runOnUiThread {
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+                ThemeState.applyTheme(name, accent, true)
+            }
+            compose.waitForIdle()
+            capture("journal_sage_night")
+            compose.onNodeWithTag("skin-mood-4").performClick()
+            compose.onNodeWithTag("diary-writing").performTextReplacement("새로운 하루")
+            compose.onNodeWithText("저장").performClick()
+            compose.runOnIdle { assertEquals(Triple("새로운 하루", 4, day), result) }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(name, accent, dark)
+                ThemeState.updateFollowSystemDark(follow)
+                ThemeState.applyStyleSkin(skin)
             }
         }
     }

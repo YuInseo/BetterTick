@@ -5,6 +5,10 @@ import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
 import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -58,6 +62,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bettertick.data.export.DiaryTxtExporter
 import com.bettertick.data.model.DiaryEntry
+import com.bettertick.data.repository.AuthRepository
 import com.bettertick.data.repository.DiaryDraftRepository
 import com.bettertick.data.repository.DiaryRepository
 import kotlinx.coroutines.delay
@@ -124,6 +129,33 @@ class QuickAddDiaryViewModel @Inject constructor(
 
 @AndroidEntryPoint
 class QuickAddActivity : ComponentActivity() {
+    @Inject lateinit var auth: AuthRepository
+    private var initialDay by mutableStateOf(LocalDate.now())
+
+    companion object {
+        // Glance PendingIntents are identified by their data URI, not their extras.
+        internal fun widgetIntent(context: Context, day: LocalDate, widgetId: Int) =
+            Intent(context, QuickAddActivity::class.java).apply {
+                action = "com.bettertick.QUICK_ADD"
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                data = Uri.parse("bettertick://widget/quick-add/$day?w=$widgetId")
+            }
+
+        internal fun initialTaskDay(intent: Intent, today: LocalDate = LocalDate.now()): LocalDate {
+            val uri = intent.data ?: return today
+            if (uri.scheme != "bettertick" || uri.host != "widget" ||
+                uri.pathSegments.size != 2 || uri.pathSegments.first() != "quick-add") return today
+            return runCatching { LocalDate.parse(uri.lastPathSegment) }
+                .getOrNull()?.takeIf { it.year in 1..9999 } ?: today
+        }
+    }
+
+    // The overlay is singleInstance. A second tap may reuse an existing Activity.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        initialDay = initialTaskDay(intent)
+    }
 
     @Suppress("DEPRECATION")
     private fun enableLockScreenDisplay() {
@@ -145,6 +177,12 @@ class QuickAddActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (auth.currentUser == null) {
+            Toast.makeText(this, "앱에서 로그인한 뒤 다시 추가해 주세요.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        initialDay = initialTaskDay(intent)
         enableLockScreenDisplay()
         enableEdgeToEdge()
         setContent {
@@ -152,6 +190,12 @@ class QuickAddActivity : ComponentActivity() {
                 val taskVm: QuickAddViewModel = hiltViewModel()
                 val diaryVm: QuickAddDiaryViewModel = hiltViewModel()
                 var selectedTab by remember { mutableStateOf(0) }
+                val saveState by taskVm.overlaySave.collectAsState()
+                val saving = saveState == QuickAddViewModel.OverlaySave.SAVING
+                BackHandler(enabled = saving) { }
+                LaunchedEffect(saveState) {
+                    if (saveState == QuickAddViewModel.OverlaySave.SAVED) finish()
+                }
 
                 // Full-screen dim, also behind the status and navigation bars (a dialog
                 // window left undimmed strips there) — tap outside to close.
@@ -159,7 +203,9 @@ class QuickAddActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.45f))
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { finish() }
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            if (!saving) finish()
+                        }
                 ) {
                     Box(
                         modifier = Modifier
@@ -181,19 +227,23 @@ class QuickAddActivity : ComponentActivity() {
                             Column(Modifier.navigationBarsPadding()) {
                                 QuickAddTabRow(
                                     selectedTab = selectedTab,
-                                    onTabSelected = { selectedTab = it }
+                                    onTabSelected = { if (!saving) selectedTab = it }
                                 )
                                 HorizontalDivider(color = TextPrimary.copy(alpha = 0.06f))
                                 when (selectedTab) {
                                     0 -> {
                                         val qaLists by taskVm.lists.collectAsState()
                                         val qaTags by taskVm.tags.collectAsState()
+                                        if (saveState == QuickAddViewModel.OverlaySave.FAILED) {
+                                            Text("저장하지 못했어요. 로그인 상태를 확인하고 다시 추가해 주세요.",
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                                        }
+                                        if (saving) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                                         TaskInputSheet(
-                                            onAddTask = { draft ->
-                                                taskVm.addDraft(draft)
-                                                finish()
-                                            },
-                                            onDismiss = { finish() },
+                                            initialDate = initialDay,
+                                            onAddTask = taskVm::saveFromOverlay,
+                                            onDismiss = { if (!saving) finish() },
                                             lists = qaLists,
                                             tags = qaTags,
                                             onCreateTag = { taskVm.createTag(it) }

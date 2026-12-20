@@ -291,10 +291,7 @@ class ReminderWidget : GlanceAppWidget() {
                 }
 
                 if (tasks.isEmpty()) {
-                    val addIntent = Intent(context, QuickAddActivity::class.java).apply {
-                        action = "com.bettertick.QUICK_ADD"
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                    }
+                    val addIntent = QuickAddActivity.widgetIntent(context, selectedDate, LocalWidgetId.current)
                     val holiday = com.bettertick.data.model.KoreanHolidays.name(selectedDate)
                     Column(
                         modifier = GlanceModifier
@@ -461,10 +458,7 @@ class ReminderWidget : GlanceAppWidget() {
         val nextWeek = selectedDate.plusWeeks(1)
         // + opens the app's quick-add sheet (date, tags, list, priority, note
         // blocks) — an Activity, so its pickers and dialogs work.
-        val addIntent = Intent(context, com.bettertick.QuickAddActivity::class.java).apply {
-            action = "com.bettertick.QUICK_ADD"
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val addIntent = QuickAddActivity.widgetIntent(context, selectedDate, LocalWidgetId.current)
         val menuToggleIntent = dispatcherIntent(
             context,
             WidgetActionDispatcher.ACTION_TOGGLE_MENU,

@@ -37,7 +37,7 @@ object QuickAddParser {
         "일" to DayOfWeek.SUNDAY
     )
 
-    fun parse(input: String, today: LocalDate = LocalDate.now()): Result {
+    fun parse(input: String, today: LocalDate = LocalDate.now(), defaultDate: LocalDate = today): Result {
         var text = " $input "
         val recognized = mutableListOf<String>()
         fun take(regex: Regex): MatchResult? {
@@ -80,15 +80,15 @@ object QuickAddParser {
                 repeat = "WEEKLY:${dow.name}"
                 repeatAnchor = today.with(TemporalAdjusters.nextOrSame(dow))
             }
-            ?: take(Regex("""(?<=\s)매주(?=\s)"""))?.let { repeat = "WEEKLY:${today.dayOfWeek.name}" }
+            ?: take(Regex("""(?<=\s)매주(?=\s)"""))?.let { repeat = "WEEKLY:${defaultDate.dayOfWeek.name}" }
             ?: take(Regex("""(?<=\s)(매월|매달)\s*(\d{1,2})일(?=\s)"""))?.let {
                 val d = it.groupValues[2].toInt().coerceIn(1, 31)
                 repeat = "MONTHLY:$d"
                 val candidate = today.withDayOfMonth(d.coerceAtMost(today.lengthOfMonth()))
                 repeatAnchor = if (candidate.isBefore(today)) candidate.plusMonths(1) else candidate
             }
-            ?: take(Regex("""(?<=\s)(매월|매달)(?=\s)"""))?.let { repeat = "MONTHLY:${today.dayOfMonth}" }
-            ?: take(Regex("""(?<=\s)매년(?=\s)"""))?.let { repeat = "YEARLY:${today.monthValue}:${today.dayOfMonth}" }
+            ?: take(Regex("""(?<=\s)(매월|매달)(?=\s)"""))?.let { repeat = "MONTHLY:${defaultDate.dayOfMonth}" }
+            ?: take(Regex("""(?<=\s)매년(?=\s)"""))?.let { repeat = "YEARLY:${defaultDate.monthValue}:${defaultDate.dayOfMonth}" }
 
         // 날짜
         var date: LocalDate? = null
@@ -145,7 +145,8 @@ object QuickAddParser {
         }
 
         if (date == null && repeatAnchor != null) date = repeatAnchor
-        if (date == null && (time != null || repeat != null)) date = today
+        // A clock time alone does not move a widget/calendar task back to today.
+        if (date == null && (time != null || repeat != null)) date = defaultDate
 
         val title = text.replace(Regex("""\s+"""), " ").trim()
         return Result(
