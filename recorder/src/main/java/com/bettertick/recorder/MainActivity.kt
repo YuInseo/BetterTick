@@ -4,7 +4,6 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -75,6 +74,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -85,6 +85,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -99,6 +100,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -336,6 +339,16 @@ private fun RecorderScreen(
     val items by RecordingStore.get(ctx).items.collectAsState()
     val player = remember { PlayerHolder() }
     DisposableEffect(Unit) { onDispose { player.stop() } }
+    val activePlayback by remember(player) { derivedStateOf { player.state.fileName } }
+    LaunchedEffect(activePlayback) {
+        val playbackFile = activePlayback
+        if (playbackFile != null) {
+            while (player.state.fileName == playbackFile) {
+                player.refreshPosition()
+                delay(200)
+            }
+        }
+    }
 
     var tab by rememberSaveable { mutableStateOf(Tab.RECORD) }
     var splitDialog by rememberSaveable { mutableStateOf(false) }
@@ -912,54 +925,6 @@ private fun ChipRow(options: List<Pair<Int, String>>, selected: Int, onSelect: (
 
 // ─── 목록 ───
 
-private class PlayerHolder {
-    var playing by mutableStateOf<String?>(null)
-        private set
-    private var mp: MediaPlayer? = null
-
-    fun toggle(file: File) {
-        if (playing == file.name) stop() else playAt(file, 0)
-    }
-
-    fun playAt(file: File, offsetMs: Long) {
-        if (playing == file.name) {
-            mp?.let { player ->
-                runCatching { player.seekTo(clampedOffset(player, offsetMs), MediaPlayer.SEEK_CLOSEST) }
-            }
-            return
-        }
-        stop()
-        val p = MediaPlayer()
-        try {
-            p.setDataSource(file.absolutePath)
-            p.setOnCompletionListener { if (mp === p) stop() }
-            p.prepare()
-            if (offsetMs > 0) {
-                p.setOnSeekCompleteListener { player ->
-                    if (mp === player) {
-                        player.setOnSeekCompleteListener(null)
-                        runCatching { player.start() }.onFailure { stop() }
-                    }
-                }
-            }
-            mp = p
-            playing = file.name
-            if (offsetMs > 0) p.seekTo(clampedOffset(p, offsetMs), MediaPlayer.SEEK_CLOSEST) else p.start()
-        } catch (_: Exception) {
-            if (mp === p) stop() else p.release()
-        }
-    }
-
-    private fun clampedOffset(player: MediaPlayer, offsetMs: Long) =
-        offsetMs.coerceIn(0, (player.duration.toLong() - 1).coerceAtLeast(0))
-
-    fun stop() {
-        mp?.let { runCatching { it.stop() }; it.release() }
-        mp = null
-        playing = null
-    }
-}
-
 private val nameFormat = SimpleDateFormat("'rec_'yyyyMMdd_HHmmss", Locale.US)
 private val shownFormat = SimpleDateFormat("M월 d일 (E) a h:mm", Locale.KOREA)
 
@@ -984,7 +949,8 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val isPlaying = player.playing == rec.file.name
+    val isActive by remember(rec.file.name, player) { derivedStateOf { player.state.fileName == rec.file.name } }
+    val isPlaying by remember(rec.file.name, player) { derivedStateOf { player.state.fileName == rec.file.name && player.state.isPlaying } }
 
     Column(Modifier.fillMaxWidth()) {
         Card(
@@ -993,7 +959,7 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
         ) {
             Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { player.toggle(rec.file) }, enabled = !rec.inProgress) {
-                    Icon(if (isPlaying) Icons.Filled.Stop else Icons.Filled.PlayArrow, if (isPlaying) "멈춤" else "재생")
+                    Icon(if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (isPlaying) "일시정지" else "재생")
                 }
                 Column(Modifier.weight(1f)) {
                     Text(displayName(rec.file), style = MaterialTheme.typography.bodyLarge, maxLines = 1)
@@ -1045,6 +1011,7 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
                     }
                 }
             }
+            if (isActive) PlaybackBar(rec.file, player)
         }
         if (bookmarks.isNotEmpty()) {
             Card(Modifier.fillMaxWidth()) {
@@ -1077,12 +1044,52 @@ private fun RecordingRow(rec: Recording, player: PlayerHolder) {
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
-                    if (isPlaying) player.stop()
+                    if (isActive) player.stop()
                     scope.launch(Dispatchers.IO) { store.delete(rec.file) }
                 }) { Text("삭제") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } },
         )
+    }
+}
+
+/** Only the active item expands; paused playback keeps its position and seek bar. */
+@Composable
+private fun PlaybackBar(file: File, player: PlayerHolder) {
+    val state = player.state
+    var dragFraction by remember(file.name) { mutableStateOf<Float?>(null) }
+    val progress = dragFraction ?: playbackFraction(state.positionMs, state.durationMs)
+    val shownMs = dragFraction?.let { playbackOffset(it, state.durationMs) } ?: state.positionMs
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 7.dp)) {
+        Slider(
+            value = progress,
+            onValueChange = { dragFraction = it },
+            onValueChangeFinished = {
+                dragFraction?.let { player.seek(file, playbackOffset(it, player.state.durationMs)) }
+                dragFraction = null
+            },
+            enabled = state.durationMs > 0L,
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = "재생 위치" },
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                formatDuration(shownMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontFamily = FontFamily.Monospace,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                formatDuration(state.durationMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontFamily = FontFamily.Monospace,
+            )
+            IconButton(onClick = { if (player.state.fileName == file.name) player.stop() },
+                modifier = Modifier.size(40.dp)) {
+                Icon(Icons.Filled.Stop, contentDescription = "재생 종료", modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }
 
