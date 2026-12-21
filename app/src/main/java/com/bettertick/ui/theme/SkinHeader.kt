@@ -24,9 +24,9 @@ fun Modifier.skinHeader(
     return clip(RoundedCornerShape(bottomStart = 23.dp, bottomEnd = 23.dp)).drawWithCache {
         val color = Brush.horizontalGradient(skin.headerColors(dark))
         val ink = skin.accent(dark) ?: Color.White
-        val wash = ink.copy(alpha = if (dark) .11f else .105f)
+        val wash = ink.copy(alpha = if (dark) .17f else .14f)
         val thread = ink.copy(alpha = .32f)
-        val highlight = ink.copy(alpha = if (dark) .55f else .46f)
+        val highlight = ink.copy(alpha = if (dark) .82f else .68f)
         val radius = 9.dp.toPx()
         val star = Path().apply {
             moveTo(0f, -radius)

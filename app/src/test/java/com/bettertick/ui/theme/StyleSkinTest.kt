@@ -71,6 +71,18 @@ class StyleSkinTest {
         }
     }
 
+    @Test fun darkCalendarKeepsActiveColoursDistinctFromFadedTasks() {
+        fun spread(c: Color) = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)
+        for (skin in StyleSkin.entries.filter { it.isCozy }) {
+            val p = skin.palette(true)
+            for (base in listOf(requireNotNull(skin.accent(true)), Color(0xFFB997EB), Color(0xFF26A69A))) {
+                val active = skinFilledChip(base, false, p).background
+                val completed = skinFilledChip(base, true, p).background
+                assertTrue("$skin $base", spread(active) > spread(completed) + .15f)
+            }
+        }
+    }
+
     @Test fun widgetSkinsKeepOpacityAndContrastWithIndependentBrightness() {
         for (skin in StyleSkin.entries.filter { it.isCozy }) {
             for (dark in listOf(false, true)) {
