@@ -29,19 +29,19 @@ enum class StyleSkin(val key: String, val label: String, val subtitle: String, v
 
     fun accent(dark: Boolean): Color? = when (this) {
         CLASSIC -> null
-        PEACH -> if (dark) Color(0xFFEBB0B8) else Color(0xFF71283F)
-        LAVENDER -> if (dark) Color(0xFFCDB5EB) else Color(0xFF50306E)
-        SAGE -> if (dark) Color(0xFFA0D8BD) else Color(0xFF1A4738)
+        PEACH -> if (dark) Color(0xFFFF9FB5) else Color(0xFF79233F)
+        LAVENDER -> if (dark) Color(0xFFC9ACFC) else Color(0xFF503078)
+        SAGE -> if (dark) Color(0xFF88DBC1) else Color(0xFF10483D)
     }
 
     fun headerColors(dark: Boolean): List<Color> = when (this) {
         CLASSIC -> listOf(Color.Transparent, Color.Transparent)
-        PEACH -> if (dark) listOf(Color(0xFF513441), Color(0xFF523840))
-            else listOf(Color(0xFFBB9190), Color(0xFFC8A391))
-        LAVENDER -> if (dark) listOf(Color(0xFF403450), Color(0xFF473A52))
-            else listOf(Color(0xFFA393B7), Color(0xFFB79CAC))
-        SAGE -> if (dark) listOf(Color(0xFF29433D), Color(0xFF31483F))
-            else listOf(Color(0xFF87A998), Color(0xFFA7B191))
+        PEACH -> if (dark) listOf(Color(0xFF452F47), Color(0xFF5C3443))
+            else listOf(Color(0xFFC28F9E), Color(0xFFD49D91))
+        LAVENDER -> if (dark) listOf(Color(0xFF32345A), Color(0xFF52345C))
+            else listOf(Color(0xFF9796CC), Color(0xFFBD98BB))
+        SAGE -> if (dark) listOf(Color(0xFF204347), Color(0xFF32483E))
+            else listOf(Color(0xFF79AAA8), Color(0xFF9EB899))
     }
 
     fun onAccent(dark: Boolean): Color =
@@ -60,72 +60,72 @@ internal val TickPalette.saturdayInk: Color
 
 private val peachLight = TickPalette(
     isDark = false,
-    background = Color(0xFFC4B0AC),
-    surface = Color(0xFFD9C4BD),
-    surfaceVariant = Color(0xFFC29E98),
-    card = Color(0xFFD5B9B4),
+    background = Color(0xFFCCADB0),
+    surface = Color(0xFFE2C1BF),
+    surfaceVariant = Color(0xFFCC9B9F),
+    card = Color(0xFFDFB6B6),
     textPrimary = Color(0xFF302024),
     textSecondary = Color(0xFF4F3039),
     textTertiary = Color(0xFF5D3A42),
-    divider = Color(0xFFAB8D89),
+    divider = Color(0xFFAC8890),
 )
 
 private val peachDark = TickPalette(
     isDark = true,
-    background = Color(0xFF241E22),
-    surface = Color(0xFF30272B),
-    surfaceVariant = Color(0xFF503943),
-    card = Color(0xFF402F36),
-    textPrimary = Color(0xFFFFF2EE),
-    textSecondary = Color(0xFFFFCCD4),
-    textTertiary = Color(0xFFF3A6B8),
-    divider = Color(0xFF6C4E59),
+    background = Color(0xFF221D28),
+    surface = Color(0xFF302534),
+    surfaceVariant = Color(0xFF52354A),
+    card = Color(0xFF3E2D3D),
+    textPrimary = Color(0xFFFFF0F2),
+    textSecondary = Color(0xFFF3CAD7),
+    textTertiary = Color(0xFFE8A9C0),
+    divider = Color(0xFF67465B),
 )
 
 private val lavenderLight = TickPalette(
     isDark = false,
-    background = Color(0xFFB9B1C5),
-    surface = Color(0xFFCFC5D9),
-    surfaceVariant = Color(0xFFAD9CC2),
-    card = Color(0xFFC8BBD7),
+    background = Color(0xFFB8B0CD),
+    surface = Color(0xFFCFC4E3),
+    surfaceVariant = Color(0xFFAF9CCB),
+    card = Color(0xFFC9B9E0),
     textPrimary = Color(0xFF281F35),
     textSecondary = Color(0xFF403153),
     textTertiary = Color(0xFF50395E),
-    divider = Color(0xFF9586A8),
+    divider = Color(0xFF9181AC),
 )
 
 private val lavenderDark = TickPalette(
     isDark = true,
-    background = Color(0xFF211E28),
-    surface = Color(0xFF2C2735),
-    surfaceVariant = Color(0xFF483A58),
-    card = Color(0xFF393045),
+    background = Color(0xFF201D2C),
+    surface = Color(0xFF2A263A),
+    surfaceVariant = Color(0xFF473961),
+    card = Color(0xFF362F4B),
     textPrimary = Color(0xFFFBF5FF),
     textSecondary = Color(0xFFE5D5FF),
     textTertiary = Color(0xFFCCB5F6),
-    divider = Color(0xFF605173),
+    divider = Color(0xFF5A4B76),
 )
 
 private val sageLight = TickPalette(
     isDark = false,
-    background = Color(0xFFAABCB0),
-    surface = Color(0xFFC0D0C4),
-    surfaceVariant = Color(0xFF96AD9F),
-    card = Color(0xFFB6CBBE),
+    background = Color(0xFFA0BEB7),
+    surface = Color(0xFFB9D1C8),
+    surfaceVariant = Color(0xFF8DAFA3),
+    card = Color(0xFFADCDBF),
     textPrimary = Color(0xFF162E26),
     textSecondary = Color(0xFF203F34),
     textTertiary = Color(0xFF2D483C),
-    divider = Color(0xFF7B988B),
+    divider = Color(0xFF719A90),
 )
 
 private val sageDark = TickPalette(
     isDark = true,
-    background = Color(0xFF1A2321),
-    surface = Color(0xFF23302C),
-    surfaceVariant = Color(0xFF385046),
-    card = Color(0xFF2C4038),
+    background = Color(0xFF172426),
+    surface = Color(0xFF20302F),
+    surfaceVariant = Color(0xFF31524B),
+    card = Color(0xFF263E3B),
     textPrimary = Color(0xFFEDFFF7),
     textSecondary = Color(0xFFC3F5DF),
     textTertiary = Color(0xFF98DDC1),
-    divider = Color(0xFF466757),
+    divider = Color(0xFF42675D),
 )
