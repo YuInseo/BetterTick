@@ -250,6 +250,7 @@ private fun CalendarWeekRow(
                 date = date,
                 isToday = date == today,
                 isSelected = date == selectedDate,
+                focused = date == (selectedDate ?: today),
                 lookup = lookup,
                 monthChips = monthChips,
                 edges = week.edges[dayIdx],
@@ -300,12 +301,15 @@ private fun DayCell(
     date: LocalDate,
     isToday: Boolean,
     isSelected: Boolean,
+    focused: Boolean,
     lookup: TaskDateLookup,
     monthChips: androidx.compose.runtime.State<Boolean>?,
     edges: BorderEdges,
     onDateSelected: (LocalDate) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val focus = ThemeState.palette.focusAccent
+    val dateAccent = if (focused && focus != null) focus else MaterialTheme.colorScheme.primary
     val maxVisibleTasks = MAX_CHIPS_PER_DAY
     val tasks = lookup.tasksOn(date)
     val leaveTypes = tasks.mapNotNull { task ->
@@ -341,13 +345,13 @@ private fun DayCell(
                         isSelected && leaveInk != null -> Modifier
                             .clip(CircleShape)
                             .background(leaveInk.copy(alpha = 0.12f))
-                            .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                            .border(1.5.dp, dateAccent, CircleShape)
                         isSelected -> Modifier
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
+                            .background(dateAccent)
                         isToday -> Modifier
                             .clip(CircleShape)
-                            .border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
+                            .border(1.5.dp, dateAccent, CircleShape)
                         else -> Modifier
                     }
                 ),
@@ -363,7 +367,7 @@ private fun DayCell(
                 color = when {
                     leaveInk != null -> leaveInk
                     isSelected -> MaterialTheme.colorScheme.onPrimary
-                    isToday -> MaterialTheme.colorScheme.primary
+                    isToday -> dateAccent
                     isCalendarRedDay(date) -> CalendarRedDay
                     else -> MaterialTheme.colorScheme.onBackground
                 },
@@ -388,10 +392,11 @@ private fun DayCell(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TaskChip(
+                        CalendarTaskChip(
                             task = task,
                             modifier = Modifier.weight(1f),
-                            day = date
+                            day = date,
+                            focused = focused
                         )
                         Spacer(modifier = Modifier.size(2.dp))
                         Text(
@@ -402,21 +407,12 @@ private fun DayCell(
                         )
                     }
                 } else {
-                    TaskChip(task = task, day = date)
+                    CalendarTaskChip(task = task, day = date, focused = focused)
                 }
                 Spacer(modifier = Modifier.height(1.dp))
             }
         }
     }
-}
-
-@Composable
-private fun TaskChip(
-    task: Task,
-    modifier: Modifier = Modifier.fillMaxWidth(),
-    day: java.time.LocalDate? = null
-) {
-    CalendarTaskChip(task = task, modifier = modifier, day = day)
 }
 
 /**
@@ -431,7 +427,8 @@ fun CalendarTaskChip(
     /** Cell date — lets a 근무 chip show the 병가 / 지휴 used that day. */
     day: java.time.LocalDate? = null,
     /** False hides the leading "9:00 " — the week strip shows titles only. */
-    showTime: Boolean = com.bettertick.ui.screens.calendar.LocalChipShowTime.current
+    showTime: Boolean = com.bettertick.ui.screens.calendar.LocalChipShowTime.current,
+    focused: Boolean = false
 ) {
     val isShift = day != null && task.isShiftTask()
     val leave = if (isShift) task.leaveOn(day) else null
@@ -443,7 +440,8 @@ fun CalendarTaskChip(
     }
     val colors = chipColors(
         com.bettertick.ui.screens.tasks.components.shiftAwareColor(task, day, LocalTaskColor.current(task)),
-        task.isCompleted
+        task.isCompleted,
+        focused = focused && !isShift
     )
     // On narrow days, preserve the leave label instead of clipping it after the time.
     val time = if (leave == null && showTime && CalendarPrefs.showDetails) {
@@ -454,12 +452,13 @@ fun CalendarTaskChip(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(2.dp))
-            .background(colors.background),
+            .background(colors.background)
+            .then(if (colors.bar == null) Modifier else Modifier.drawBehind {
+                // Paint inside the existing padding so a stripe cannot displace the start time.
+                drawRect(colors.bar, size = size.copy(width = 1.5.dp.toPx()))
+            }),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (colors.bar != null) {
-            Box(Modifier.width(2.dp).height(13.dp).background(colors.bar))
-        }
         val decoration = if (task.isCompleted) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
         Spacer(Modifier.width(2.dp))
         if (time.isNotEmpty()) {

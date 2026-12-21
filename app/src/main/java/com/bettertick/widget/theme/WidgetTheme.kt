@@ -14,7 +14,8 @@ import com.bettertick.ui.theme.ThemeState
 // Read skin state inside Glance composition, including after an in-place theme change.
 object WidgetColors {
     val background get() = ColorProvider(WidgetPalette.current().background)
-    val today get() = ColorProvider(if (ThemeState.styleSkin.isCozy) WidgetPalette.current().accent else WidgetColorValues.blue)
+    val today get() = ColorProvider(ThemeState.palette.focusAccent
+        ?: if (ThemeState.styleSkin.isCozy) WidgetPalette.current().accent else WidgetColorValues.blue)
     val onToday get() = ColorProvider(WidgetPalette.current().onAccent)
     val chartTrack get() = ColorProvider(if (ThemeState.styleSkin.isCozy) ThemeState.palette.surfaceVariant else Color(0xFF26272B))
     val surface: ColorProvider = ColorProvider(Color(0xFF1E1E1E))
