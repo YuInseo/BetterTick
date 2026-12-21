@@ -43,6 +43,8 @@ data class TickPalette(
     val textSecondary: Color,
     val textTertiary: Color,
     val divider: Color,
+    /** Optional high-contrast fill shared by calendar blocks and the primary action. */
+    val solidAccent: Color? = null,
 )
 
 val TickLightPalette = TickPalette(

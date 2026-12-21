@@ -63,12 +63,30 @@ class StyleSkinTest {
                 for (base in samples + requireNotNull(skin.accent(dark))) {
                     for (completed in listOf(false, true)) {
                         val chip = skinFilledChip(base, completed, p)
-                        if (dark) assertTrue(chip.background.luminance() < .15f)
+                        if (dark && skin == StyleSkin.LAVENDER && !completed) {
+                            assertEquals(p.background, chip.content)
+                            assertTrue(chip.background.red > .85f && chip.background.green > .7f && chip.background.blue < .4f)
+                        } else if (dark) assertTrue(chip.background.luminance() < .15f)
                         assertTrue("$skin $dark $base $completed", contrast(chip.content, chip.background) >= 4.5)
                     }
                 }
             }
         }
+    }
+
+    @Test fun lavenderGoldIsSharedByActiveBlocksAndDarkWidgets() {
+        val skin = StyleSkin.LAVENDER
+        val p = skin.palette(true)
+        val gold = Color(0xFFFFD849)
+        val custom = Color(0xFF6B42C3)
+        assertEquals(gold, skin.accent(true))
+        assertEquals(gold, WidgetPalette.resolve("black", skin, false, TickBlue).accent)
+        assertEquals(gold, skinFilledChip(gold, false, p).background)
+        assertNull(skinFilledChip(gold, false, p).bar)
+        assertEquals(custom, skinFilledChip(custom, false, p).bar)
+        assertNotEquals(gold, skinFilledChip(gold, true, p).background)
+        assertNull(skin.palette(false).solidAccent)
+        StyleSkin.entries.filterNot { it == skin }.forEach { assertNull(it.palette(true).solidAccent) }
     }
 
     @Test fun darkCalendarKeepsActiveColoursDistinctFromFadedTasks() {

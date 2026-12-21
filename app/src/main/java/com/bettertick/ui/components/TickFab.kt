@@ -32,6 +32,7 @@ fun TickFab(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val cozy = ThemeState.styleSkin.isCozy
+    val softSurface = cozy && ThemeState.palette.solidAccent == null
     val shape = if (cozy) RoundedCornerShape(18.dp) else CircleShape
     Box(
         modifier = modifier
@@ -43,14 +44,14 @@ fun TickFab(
                 spotColor = accent
             )
             .clip(shape)
-            .background(if (cozy) ThemeState.palette.surfaceVariant else accent)
+            .background(if (softSurface) ThemeState.palette.surfaceVariant else accent)
             .clickable(role = Role.Button, onClickLabel = contentDescription) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (cozy) ThemeState.palette.textPrimary else MaterialTheme.colorScheme.onPrimary,
+            tint = if (softSurface) ThemeState.palette.textPrimary else MaterialTheme.colorScheme.onPrimary,
             modifier = Modifier.size(size * 0.5f)
         )
     }

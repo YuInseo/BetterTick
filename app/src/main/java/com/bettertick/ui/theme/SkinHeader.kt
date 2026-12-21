@@ -24,7 +24,10 @@ fun Modifier.skinHeader(
     return clip(RoundedCornerShape(bottomStart = 23.dp, bottomEnd = 23.dp)).drawWithCache {
         val color = Brush.horizontalGradient(skin.headerColors(dark))
         val ink = skin.accent(dark) ?: Color.White
-        val wash = ink.copy(alpha = if (dark) .17f else .14f)
+        // Keep the large background print violet, with gold reserved for the stars.
+        val print = if (skin == StyleSkin.LAVENDER && dark) Color(0xFFB58AFF) else ink
+        val wash = print.copy(alpha = if (dark) .17f else .14f)
+        val starlight = if (dark) ink.copy(alpha = .72f) else wash
         val thread = ink.copy(alpha = .32f)
         val highlight = ink.copy(alpha = if (dark) .82f else .68f)
         val radius = 9.dp.toPx()
@@ -44,7 +47,7 @@ fun Modifier.skinHeader(
                 val y = if (i % 2 == 0) size.height * .17f else size.height * .76f
                 val center = Offset(x, y)
                 when (skin) {
-                    StyleSkin.LAVENDER -> translate(x, y) { drawPath(star, wash) }
+                    StyleSkin.LAVENDER -> translate(x, y) { drawPath(star, starlight) }
                     StyleSkin.PEACH -> {
                         repeat(5) { petal ->
                             rotate(72f * petal, center) {

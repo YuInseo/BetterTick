@@ -47,6 +47,8 @@ import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.forDay
+import com.bettertick.ui.screens.calendar.skinFilledChip
+import com.bettertick.ui.theme.ThemeState
 import com.bettertick.widget.WidgetServiceLocator
 import com.bettertick.widget.theme.WidgetColors
 import com.bettertick.widget.theme.WidgetColorValues
@@ -315,9 +317,12 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
     @androidx.compose.runtime.Composable
     private fun TaskChip(task: Task, listById: Map<String, TaskList>) {
         val list = listById[task.listId]
-        val color = parseColor(list?.color, fallback = WidgetColorValues.blue)
+        val palette = ThemeState.palette
+        val base = parseColor(list?.color, fallback = palette.solidAccent ?: WidgetColorValues.blue)
+        val chip = palette.solidAccent?.let { skinFilledChip(base, task.isCompleted, palette) }
+        val color = chip?.background ?: base
         val timeLabel = formatTimeRange(task)
-        val chipText = ColorProvider(if (color.luminance() > .18f) Color.Black else Color.White)
+        val chipText = ColorProvider(chip?.content ?: if (color.luminance() > .18f) Color.Black else Color.White)
         Column(
             modifier = GlanceModifier
                 .fillMaxWidth()

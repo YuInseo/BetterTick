@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextAlign
@@ -34,6 +35,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.model.Task
+import com.bettertick.ui.components.TickFab
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
 import com.bettertick.ui.screens.calendar.LocalChipShowTime
@@ -144,10 +146,14 @@ class HomeLayoutTest {
                                     }
                                 }
                                 if (ThemeState.isDark) {
-                                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                                        weeks.forEachIndexed { i, days ->
-                                            WeekRow(days, i, weeks, day, null, lookup, {}, showMonthChips = true)
+                                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                                        Column(Modifier.padding(horizontal = 8.dp)) {
+                                            weeks.forEachIndexed { i, days ->
+                                                WeekRow(days, i, weeks, day, null, lookup, {}, showMonthChips = true)
+                                            }
                                         }
+                                        TickFab(onClick = {}, size = 48.dp,
+                                            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
                                     }
                                 } else {
                                     Box(Modifier.padding(horizontal = 8.dp)) {
@@ -169,8 +175,8 @@ class HomeLayoutTest {
                     }
                 }
                 bounds("Selected date panel") { it.text?.toString()?.contains("수첩") == true }
-                fun checkFrame(dark: Boolean, label: String) {
-                    val expected = StyleSkin.PEACH.palette(dark).background.toArgb()
+                fun checkFrame(dark: Boolean, label: String, skin: StyleSkin = StyleSkin.PEACH) {
+                    val expected = skin.palette(dark).background.toArgb()
                     awaitCondition("Wrong background beside the calendar in $label") {
                         val frame = automation.takeScreenshot() ?: return@awaitCondition false
                         try {
@@ -184,6 +190,8 @@ class HomeLayoutTest {
                 checkFrame(false, "calendar_peach")
                 scenario.onActivity { ThemeState.applyTheme(name, accent, true) }
                 checkFrame(true, "calendar_peach_dark")
+                scenario.onActivity { ThemeState.applyStyleSkin(StyleSkin.LAVENDER) }
+                checkFrame(true, "calendar_lavender_dark", StyleSkin.LAVENDER)
             }
         } finally {
             instrumentation.runOnMainSync {

@@ -288,6 +288,12 @@ internal fun skinFilledChip(base: Color, completed: Boolean, palette: TickPalett
         val faded = base.copy(alpha = if (palette.isDark) .14f else .08f).compositeOver(palette.background)
         return ChipColors(faded, palette.textSecondary)
     }
+    palette.solidAccent?.let { accent ->
+        // Keep category and shift colours as a stripe on the shared yellow fill.
+        val bar = base.takeUnless { it == accent }
+        val fill = bar?.copy(alpha = .12f)?.compositeOver(accent) ?: accent
+        return ChipColors(fill, palette.background, bar)
+    }
     if (!palette.isDark && base.luminance() <= .18f) return ChipColors(base, Color.White)
 
     // Expand the channel range at constant hue. Stop before any channel clips.

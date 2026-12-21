@@ -30,7 +30,7 @@ enum class StyleSkin(val key: String, val label: String, val subtitle: String, v
     fun accent(dark: Boolean): Color? = when (this) {
         CLASSIC -> null
         PEACH -> if (dark) Color(0xFFFF6796) else Color(0xFF830C3D)
-        LAVENDER -> if (dark) Color(0xFFB58AFF) else Color(0xFF551594)
+        LAVENDER -> if (dark) lavenderDark.solidAccent else Color(0xFF551594)
         SAGE -> if (dark) Color(0xFF38DCA7) else Color(0xFF004939)
     }
 
@@ -104,6 +104,7 @@ private val lavenderDark = TickPalette(
     textSecondary = Color(0xFFE5D5FF),
     textTertiary = Color(0xFFCCB5F6),
     divider = Color(0xFF704EA1),
+    solidAccent = Color(0xFFFFD849),
 )
 
 private val sageLight = TickPalette(

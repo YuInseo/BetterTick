@@ -454,12 +454,13 @@ fun CalendarTaskChip(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(2.dp))
-            .background(colors.background),
+            .background(colors.background)
+            .then(if (colors.bar == null) Modifier else Modifier.drawBehind {
+                // Paint inside the existing padding so a stripe cannot displace the start time.
+                drawRect(colors.bar, size = size.copy(width = 1.5.dp.toPx()))
+            }),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (colors.bar != null) {
-            Box(Modifier.width(2.dp).height(13.dp).background(colors.bar))
-        }
         val decoration = if (task.isCompleted) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
         Spacer(Modifier.width(2.dp))
         if (time.isNotEmpty()) {
