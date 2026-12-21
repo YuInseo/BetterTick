@@ -283,10 +283,15 @@ val LocalChipShowTime = compositionLocalOf { true }
 data class ChipColors(val background: Color, val content: Color, val bar: Color? = null)
 
 /** Blend only the on-screen fill. The list, tag and shift colours remain user preferences. */
-internal fun skinFilledChip(base: Color, completed: Boolean, palette: TickPalette): ChipColors {
+internal fun skinFilledChip(
+    base: Color, completed: Boolean, palette: TickPalette, focused: Boolean = false
+): ChipColors {
     if (completed) {
         val faded = base.copy(alpha = if (palette.isDark) .14f else .08f).compositeOver(palette.background)
         return ChipColors(faded, palette.textSecondary)
+    }
+    if (focused && palette.focusAccent != null) {
+        return ChipColors(palette.focusAccent, palette.background, bar = base)
     }
     if (!palette.isDark && base.luminance() <= .18f) return ChipColors(base, Color.White)
 
@@ -313,11 +318,11 @@ internal fun skinFilledChip(base: Color, completed: Boolean, palette: TickPalett
  * chosen 스타일. Light base colors get dark text so labels stay readable
  * (TickTick: "텍스트의 명확성을 보장하기 위해 색상이 약간 조정됩니다").
  */
-fun chipColors(base: Color, completed: Boolean): ChipColors {
+fun chipColors(base: Color, completed: Boolean, focused: Boolean = false): ChipColors {
     val dark = ThemeState.isDark
     return when (CalendarPrefs.chipStyle) {
         CalendarChipStyle.FILLED -> {
-            if (ThemeState.styleSkin.isCozy) return skinFilledChip(base, completed, ThemeState.palette)
+            if (ThemeState.styleSkin.isCozy) return skinFilledChip(base, completed, ThemeState.palette, focused)
             val bg = if (completed) base.copy(alpha = 0.4f) else base
             val fg = if (base.luminance() > 0.62f && !completed) Color(0xFF191919) else Color.White
             ChipColors(bg, if (completed) fg.copy(alpha = 0.8f) else fg)

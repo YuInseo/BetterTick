@@ -71,6 +71,24 @@ class StyleSkinTest {
         }
     }
 
+    @Test fun onlyFocusedActiveTasksInDarkLavenderUseGold() {
+        val gold = Color(0xFFFFD464)
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            val base = skin.accent(dark) ?: TickBlue
+            val normal = skinFilledChip(base, false, p)
+            val focused = skinFilledChip(base, false, p, focused = true)
+            assertNotEquals(gold, base)
+            assertNotEquals(gold, normal.background)
+            assertEquals(skinFilledChip(base, true, p), skinFilledChip(base, true, p, focused = true))
+            if (skin == StyleSkin.LAVENDER && dark) {
+                assertEquals(gold, focused.background)
+                assertEquals(base, focused.bar)
+                assertTrue(contrast(focused.content, gold) >= 7.0)
+            } else assertEquals(normal, focused)
+        }
+    }
+
     @Test fun darkCalendarKeepsActiveColoursDistinctFromFadedTasks() {
         fun spread(c: Color) = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)
         for (skin in StyleSkin.entries.filter { it.isCozy }) {

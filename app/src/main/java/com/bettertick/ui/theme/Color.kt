@@ -43,6 +43,8 @@ data class TickPalette(
     val textSecondary: Color,
     val textTertiary: Color,
     val divider: Color,
+    /** Highlight for the focused date and primary action, separate from repeating category colours. */
+    val focusAccent: Color? = null,
 )
 
 val TickLightPalette = TickPalette(

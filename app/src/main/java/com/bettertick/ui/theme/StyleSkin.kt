@@ -104,6 +104,7 @@ private val lavenderDark = TickPalette(
     textSecondary = Color(0xFFE5D5FF),
     textTertiary = Color(0xFFCCB5F6),
     divider = Color(0xFF704EA1),
+    focusAccent = Color(0xFFFFD464),
 )
 
 private val sageLight = TickPalette(

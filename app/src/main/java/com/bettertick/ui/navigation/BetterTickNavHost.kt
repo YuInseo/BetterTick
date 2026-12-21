@@ -132,17 +132,19 @@ internal fun BottomNavTab(
     ) {
         // Icon only (no label) — the name stays for TalkBack.
         if (cozy) {
+            val focus = com.bettertick.ui.theme.ThemeState.palette.focusAccent
+            val indicator = if (focus != null) accent.copy(alpha = .18f) else accent
             Box(
                 modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                    .background(if (selected) accent else Color.Transparent)
+                    .background(if (selected) indicator else Color.Transparent)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = label,
-                    tint = if (selected) MaterialTheme.colorScheme.onPrimary else TextSecondary,
+                    tint = if (selected) focus ?: MaterialTheme.colorScheme.onPrimary else TextSecondary,
                     modifier = Modifier.size(22.dp))
             }
-            Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = if (selected) accent else TextSecondary,
+            Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = if (selected) focus ?: accent else TextSecondary,
                 fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else Icon(

@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextAlign
@@ -34,6 +35,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.model.Task
+import com.bettertick.ui.components.TickFab
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
 import com.bettertick.ui.screens.calendar.LocalChipShowTime
@@ -113,6 +115,7 @@ class HomeLayoutTest {
         val weeks = List(42) { LocalDate.of(2026, 11, 29).plusDays(it.toLong()) }.chunked(7)
         val week = weeks[3]
         val day = week[1]
+        val selected = androidx.compose.runtime.mutableStateOf<LocalDate?>(null)
         val shifts = listOf("비", "주간", "야간", "주간", "야간", "휴", "일근")
         val plans = listOf("산책", "독서", "요가", "장보기", "수영", "도서관", "청소")
         val lookup = TaskDateLookup(weeks.flatten().associateWith { date ->
@@ -144,10 +147,15 @@ class HomeLayoutTest {
                                     }
                                 }
                                 if (ThemeState.isDark) {
-                                    Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                                        weeks.forEachIndexed { i, days ->
-                                            WeekRow(days, i, weeks, day, null, lookup, {}, showMonthChips = true)
+                                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                                        Column(Modifier.padding(horizontal = 8.dp)) {
+                                            weeks.forEachIndexed { i, days ->
+                                                WeekRow(days, i, weeks, day, selected.value, lookup,
+                                                    { selected.value = it }, showMonthChips = true)
+                                            }
                                         }
+                                        TickFab(onClick = {}, size = 48.dp,
+                                            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
                                     }
                                 } else {
                                     Box(Modifier.padding(horizontal = 8.dp)) {
@@ -169,12 +177,25 @@ class HomeLayoutTest {
                     }
                 }
                 bounds("Selected date panel") { it.text?.toString()?.contains("수첩") == true }
-                fun checkFrame(dark: Boolean, label: String) {
-                    val expected = StyleSkin.PEACH.palette(dark).background.toArgb()
+                fun checkFrame(dark: Boolean, label: String, skin: StyleSkin = StyleSkin.PEACH) {
+                    val palette = skin.palette(dark)
+                    val expected = palette.background.toArgb()
+                    val focus = palette.focusAccent?.toArgb()
+                    val column = week.indexOf(selected.value ?: day)
                     awaitCondition("Wrong background beside the calendar in $label") {
                         val frame = automation.takeScreenshot() ?: return@awaitCondition false
                         try {
-                            frame.getPixel(3, frame.height / 2) == expected
+                            if (frame.getPixel(3, frame.height / 2) != expected) return@awaitCondition false
+                            if (focus == null) return@awaitCondition true
+                            // Sample the grid away from the header, add button and navigation.
+                            // A full yellow calendar or a stale highlight after selection must fail.
+                            val columns = (0..6).filter { i ->
+                                val center = (2 * i + 1) * frame.width / 14
+                                (frame.height / 6 until frame.height * 3 / 4 step 3).any { y ->
+                                    (center - 12..center + 12 step 4).any { x -> frame.getPixel(x, y) == focus }
+                                }
+                            }
+                            columns == listOf(column)
                         } finally {
                             frame.recycle()
                         }
@@ -184,6 +205,10 @@ class HomeLayoutTest {
                 checkFrame(false, "calendar_peach")
                 scenario.onActivity { ThemeState.applyTheme(name, accent, true) }
                 checkFrame(true, "calendar_peach_dark")
+                scenario.onActivity { ThemeState.applyStyleSkin(StyleSkin.LAVENDER) }
+                checkFrame(true, "calendar_lavender_dark", StyleSkin.LAVENDER)
+                scenario.onActivity { selected.value = week[4] }
+                checkFrame(true, "calendar_lavender_selected", StyleSkin.LAVENDER)
             }
         } finally {
             instrumentation.runOnMainSync {

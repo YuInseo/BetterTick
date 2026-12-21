@@ -26,7 +26,7 @@ fun Modifier.skinHeader(
         val ink = skin.accent(dark) ?: Color.White
         val wash = ink.copy(alpha = if (dark) .17f else .14f)
         val thread = ink.copy(alpha = .32f)
-        val highlight = ink.copy(alpha = if (dark) .82f else .68f)
+        val highlight = (skin.palette(dark).focusAccent ?: ink).copy(alpha = if (dark) .82f else .68f)
         val radius = 9.dp.toPx()
         val star = Path().apply {
             moveTo(0f, -radius)
