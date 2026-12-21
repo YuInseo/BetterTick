@@ -291,7 +291,10 @@ internal fun skinFilledChip(base: Color, completed: Boolean, palette: TickPalett
     // A whole month of pastel accents at full strength overwhelms the dark page.
     if (palette.isDark || base.luminance() > .18f) {
         val fill = base.copy(alpha = .32f).compositeOver(palette.background)
-        return ChipColors(fill, palette.textPrimary)
+        // Let each label pick up a hint of its own colour without brightening the fill.
+        val ink = if (palette.isDark) base.copy(alpha = .16f).compositeOver(palette.textPrimary)
+            else palette.textPrimary
+        return ChipColors(fill, ink)
     }
     return ChipColors(base, Color.White)
 }
