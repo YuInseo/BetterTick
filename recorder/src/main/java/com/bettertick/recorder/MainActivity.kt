@@ -119,6 +119,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
@@ -352,6 +353,21 @@ private fun RecorderScreen(
 
     var tab by rememberSaveable { mutableStateOf(Tab.RECORD) }
     var splitDialog by rememberSaveable { mutableStateOf(false) }
+    val today by produceState(LocalDate.now(), tab) {
+        if (tab == Tab.LIST) {
+            while (true) {
+                value = LocalDate.now()
+                delay(1_000)
+            }
+        }
+    }
+    val visibleItems = remember(items, settings.todayOnly, today) {
+        if (settings.todayOnly) items.filter {
+            recordingDate(it.file.name, it.lastModified) == today
+        } else items
+    }
+    val hiddenPlayback = activePlayback != null &&
+        settings.todayOnly && visibleItems.none { it.file.name == activePlayback }
 
     Scaffold(
         bottomBar = {
@@ -419,22 +435,44 @@ private fun RecorderScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
-                    Text(
-                        "녹음 ${items.size}개",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(bottom = 2.dp, start = 4.dp),
-                    )
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        Text(
+                            "녹음 ${visibleItems.size}개",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(bottom = 2.dp),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = !settings.todayOnly,
+                                onClick = { Settings.get(ctx).setTodayOnly(false) },
+                                label = { Text("전체") },
+                            )
+                            FilterChip(
+                                selected = settings.todayOnly,
+                                onClick = { Settings.get(ctx).setTodayOnly(true) },
+                                label = { Text("오늘만") },
+                            )
+                        }
+                        if (hiddenPlayback) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("다른 날짜 녹음 재생 중", modifier = Modifier.weight(1f),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { player.stop() }) { Text("정지") }
+                            }
+                        }
+                    }
                 }
-                if (items.isEmpty()) {
+                if (visibleItems.isEmpty()) {
                     item {
                         Text(
-                            "아직 녹음이 없어요. '녹음' 탭에서 시작하세요.",
+                            if (settings.todayOnly) "오늘 녹음이 없어요." else "아직 녹음이 없어요. '녹음' 탭에서 시작하세요.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(4.dp),
                         )
                     }
                 }
-                items(items, key = { it.file.name }) { rec ->
+                items(visibleItems, key = { it.file.name }) { rec ->
                     RecordingRow(rec, player)
                 }
             }
