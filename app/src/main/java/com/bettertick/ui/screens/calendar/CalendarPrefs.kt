@@ -288,15 +288,24 @@ internal fun skinFilledChip(base: Color, completed: Boolean, palette: TickPalett
         val faded = base.copy(alpha = if (palette.isDark) .14f else .08f).compositeOver(palette.background)
         return ChipColors(faded, palette.textSecondary)
     }
-    // A whole month of pastel accents at full strength overwhelms the dark page.
-    if (palette.isDark || base.luminance() > .18f) {
-        val fill = base.copy(alpha = .32f).compositeOver(palette.background)
-        // Let each label pick up a hint of its own colour without brightening the fill.
-        val ink = if (palette.isDark) base.copy(alpha = .16f).compositeOver(palette.textPrimary)
-            else palette.textPrimary
-        return ChipColors(fill, ink)
+    if (!palette.isDark && base.luminance() <= .18f) return ChipColors(base, Color.White)
+
+    // Expand the channel range at constant hue. Stop before any channel clips.
+    val peak = maxOf(base.red, base.green, base.blue)
+    val range = peak - minOf(base.red, base.green, base.blue)
+    val boost = if (range == 0f) 1f else minOf(1.45f, peak / range)
+    fun channel(value: Float) = (peak - (peak - value) * boost).coerceAtLeast(0f)
+    val rich = Color(channel(base.red), channel(base.green), channel(base.blue),
+        alpha = if (palette.isDark) .62f else .82f).compositeOver(palette.background)
+
+    // Dim bright fills uniformly to keep the hue and contrast with light text.
+    val light = rich.luminance()
+    val limit = if (palette.isDark) .13f else .15f
+    val fill = if (light <= limit) rich else {
+        val scale = kotlin.math.sqrt(limit / light)
+        Color(rich.red * scale, rich.green * scale, rich.blue * scale)
     }
-    return ChipColors(base, Color.White)
+    return ChipColors(fill, if (palette.isDark) palette.textPrimary else Color.White)
 }
 
 /**
