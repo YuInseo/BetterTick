@@ -5,7 +5,12 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -44,7 +49,8 @@ object Updater {
     @Volatile var isForeground: Boolean = false
 
     private val mutex = Mutex()
-    @Volatile private var pending: Pair<File, String>? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val queue = InstallQueue()
 
     suspend fun fetchLatest(): Release? {
         repeat(3) { attempt ->
@@ -116,12 +122,15 @@ object Updater {
         data class Installing(val versionName: String) : Outcome()
     }
 
-    enum class Trigger { APP_OPEN, USER }
+    suspend fun run(context: Context, trigger: UpdateTrigger): Outcome = withContext(Dispatchers.Main.immediate) {
+        runOnMain(context, trigger)
+    }
 
-    suspend fun run(context: Context, trigger: Trigger): Outcome {
+    private suspend fun runOnMain(context: Context, trigger: UpdateTrigger): Outcome {
         val app = context.applicationContext
         if (!mutex.tryLock()) return Outcome.Busy
         try {
+            val failures = queue.saveFailures
             val release = fetchLatest()
                 ?: return if (lastFetchPublishing) Outcome.Publishing
                 else Outcome.Failed("업데이트 확인 실패: ${lastFetchError ?: "(원인 불명)"}")
@@ -131,13 +140,12 @@ object Updater {
             val apk = downloadVerified(app, release)
                 ?: return Outcome.Failed("다운로드 실패: ${lastDownloadError ?: "(원인 불명)"}")
 
-            // 녹음 중일 수 있으니, 사용자가 직접 누른 게 아니면 앱을 나갈 때 조용히 설치.
-            if (ReplayState.status.value.active || (trigger != Trigger.USER && canInstallSilently(app) && isForeground)) {
-                pending = apk to release.versionName
-                return Outcome.Ready(release.versionName)
-            }
-            withContext(Dispatchers.IO) { install(app, apk, release.versionName) }
-            return Outcome.Installing(release.versionName)
+            if (failures != queue.saveFailures) return Outcome.Failed(SAVE_FAILED)
+            if (installationSubmitted(app)) return Outcome.Busy
+            queue.enqueue(PendingInstall(apk, release.versionName, trigger, canInstallSilently(app)))
+            return if (installIfReady(app)) Outcome.Installing(release.versionName)
+            else if (failures != queue.saveFailures) Outcome.Failed(SAVE_FAILED)
+            else Outcome.Ready(release.versionName)
         } catch (e: Exception) {
             Log.w(TAG, "run failed", e)
             return Outcome.Failed("업데이트 실패: ${e.javaClass.simpleName}: ${e.message ?: ""}")
@@ -146,13 +154,31 @@ object Updater {
         }
     }
 
-    fun onAppBackground(context: Context) {
-        if (ReplayState.status.value.active) return
-        val (apk, name) = pending ?: return
-        pending = null
-        if (!apk.exists()) return
+    private const val SAVE_FAILED = "녹음 파일을 저장하지 못해 대기 중인 업데이트를 취소했어요."
+
+    fun onSaveFailed() = queue.saveFailed()
+
+    fun retryPending(context: Context) {
         val app = context.applicationContext
-        Thread { runCatching { install(app, apk, name) }.onFailure { Log.w(TAG, "deferred install", it) } }.start()
+        scope.launch {
+            mutex.withLock {
+                runCatching { installIfReady(app) }.onFailure { Log.w(TAG, "deferred install", it) }
+            }
+        }
+    }
+
+    // Includes sessions waiting for Android's confirmation UI, even after a process restart.
+    fun installationSubmitted(context: Context): Boolean =
+        context.packageManager.packageInstaller.mySessions.any { it.isSealed && it.appPackageName == context.packageName }
+
+    private suspend fun installIfReady(context: Context): Boolean = withContext(NonCancellable) {
+        queue.installIfReady(
+            allowed = { update ->
+                update.allowed(RecorderState.status.value, ReplayState.status.value,
+                    Settings.get(context).wasRecording, isForeground) && !installationSubmitted(context)
+            },
+            prepare = { update -> withContext(Dispatchers.IO) { prepareInstall(context, update) } },
+        )
     }
 
     fun canInstallSilently(context: Context): Boolean {
@@ -256,7 +282,8 @@ object Updater {
         }
     }
 
-    fun install(context: Context, apk: File, versionName: String) {
+    private fun prepareInstall(context: Context, update: PendingInstall): InstallQueue.PreparedInstall {
+        val apk = update.apk
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -266,17 +293,33 @@ object Updater {
             }
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("base.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("base.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
             }
             val intent = Intent(context, UpdateInstallReceiver::class.java)
-                .putExtra(UpdateInstallReceiver.EXTRA_VERSION, versionName)
+                .putExtra(UpdateInstallReceiver.EXTRA_VERSION, update.versionName)
             val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
                 (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
             val sender = android.app.PendingIntent.getBroadcast(context, id, intent, flags)
-            session.commit(sender.intentSender)
+            return object : InstallQueue.PreparedInstall {
+                private var submitted = false
+
+                override fun commit() {
+                    installer.openSession(id).use { it.commit(sender.intentSender) }
+                    submitted = true
+                }
+
+                override fun close() {
+                    if (!submitted) installer.abandonSession(id)
+                }
+            }
+        } catch (e: Exception) {
+            installer.abandonSession(id)
+            throw e
         }
     }
 }

@@ -191,7 +191,7 @@ class MainActivity : ComponentActivity() {
         val last = getPreferences(MODE_PRIVATE).getLong("last_update_check", 0)
         if (now - last > 12 * 60 * 60 * 1000) {
             getPreferences(MODE_PRIVATE).edit().putLong("last_update_check", now).apply()
-            lifecycleScopeLaunch { runCatching { Updater.run(this, Updater.Trigger.APP_OPEN) } }
+            lifecycleScopeLaunch { runCatching { Updater.run(this, UpdateTrigger.APP_OPEN) } }
         }
     }
 
@@ -909,11 +909,11 @@ private fun UpdateCard() {
                         checking = true
                         message = "확인 중…"
                         scope.launch {
-                            val r = Updater.run(ctx, Updater.Trigger.USER)
+                            val r = Updater.run(ctx, UpdateTrigger.USER)
                             message = when (r) {
                                 is Updater.Outcome.UpToDate -> "최신 버전이에요"
                                 is Updater.Outcome.Installing -> "v${r.versionName} 설치 중…"
-                                is Updater.Outcome.Ready -> "v${r.versionName} 준비됨 — 앱을 나가면 설치돼요"
+                                is Updater.Outcome.Ready -> "v${r.versionName} 준비됨 — 녹음 종료와 파일 저장 후 설치돼요"
                                 is Updater.Outcome.Publishing -> Updater.PUBLISHING_MESSAGE
                                 is Updater.Outcome.Busy -> "이미 확인 중이에요"
                                 is Updater.Outcome.Failed -> r.message

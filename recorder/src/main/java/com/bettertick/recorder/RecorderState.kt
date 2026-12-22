@@ -17,6 +17,9 @@ object RecorderState {
         val bookmarkCount: Int = 0,
         val error: String? = null,
     ) {
+        // recording stays true while a segment closes and the next one opens.
+        val blocksInstallation: Boolean get() = recording || paused
+
         fun elapsedMs(now: Long = SystemClock.elapsedRealtime()): Long =
             accumulatedMs + (runningSince?.let { now - it } ?: 0L)
     }
@@ -25,4 +28,18 @@ object RecorderState {
 
     /** 0..1 입력 음량 */
     val level = MutableStateFlow(0f)
+}
+
+internal object ReplayState {
+    data class Status(
+        val active: Boolean = false,
+        val listening: Boolean = false,
+        val stopping: Boolean = false,
+        val saving: Boolean = false,
+        val seconds: Int = 30,
+        val availableMs: Long = 0,
+        val message: String? = null,
+        val error: Boolean = false,
+    )
+    val status = MutableStateFlow(Status())
 }
