@@ -52,7 +52,7 @@ class RecorderApp : Application() {
                 started--
                 if (started <= 0) {
                     Updater.isForeground = false
-                    Updater.onAppBackground(this@RecorderApp)
+                    Updater.retryPending(this@RecorderApp)
                 }
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}

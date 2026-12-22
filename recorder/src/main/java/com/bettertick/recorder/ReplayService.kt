@@ -25,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import java.io.File
@@ -34,20 +33,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-
-internal object ReplayState {
-    data class Status(
-        val active: Boolean = false,
-        val listening: Boolean = false,
-        val stopping: Boolean = false,
-        val saving: Boolean = false,
-        val seconds: Int = 30,
-        val availableMs: Long = 0,
-        val message: String? = null,
-        val error: Boolean = false,
-    )
-    val status = MutableStateFlow(Status())
-}
 
 internal val replayIntervals = listOf(15, 30, 60, 120)
 
@@ -79,6 +64,16 @@ class ReplayService : Service() {
 
     private fun arm(requested: Int) {
         if (buffer != null) return
+        if (ReplayState.status.value.active) {
+            // A previous service instance is still closing its capture or WAV file.
+            stopSelf()
+            return
+        }
+        if (Updater.installationSubmitted(this)) {
+            ReplayState.status.value = ReplayState.Status(message = "업데이트 설치가 끝난 뒤 리플레이를 켜 주세요.", error = true)
+            stopSelf()
+            return
+        }
         if (RecorderState.status.value.recording) {
             ReplayState.status.value = ReplayState.Status(message = "일반 녹음을 중지한 뒤 켜 주세요.", error = true)
             stopSelf()
@@ -173,7 +168,7 @@ class ReplayService : Service() {
             wakeLock?.let { if (it.isHeld) it.release() }
             ring.clear()
             main.post {
-                if (!destroyed && buffer === ring) {
+                if (buffer === ring) {
                     captureFinished = true
                     stopBookmarkTriggers()
                     captureWanted = false
@@ -246,16 +241,15 @@ class ReplayService : Service() {
                 samples.fill(0)
             }
             main.post {
-                if (!destroyed) {
-                    val current = ReplayState.status.value
-                    ReplayState.status.value = current.copy(
-                        saving = false,
-                        message = if (ok) "직전 ${formatDuration(duration)}을 목록에 저장했어요."
-                            else "리플레이 저장에 실패했어요. 저장 공간을 확인해 주세요.",
-                        error = !ok,
-                    )
-                    if (captureFinished) endIfIdle() else refreshNotification()
-                }
+                if (!ok) Updater.onSaveFailed()
+                val current = ReplayState.status.value
+                ReplayState.status.value = current.copy(
+                    saving = false,
+                    message = if (ok) "직전 ${formatDuration(duration)}을 목록에 저장했어요."
+                        else "리플레이 저장에 실패했어요. 저장 공간을 확인해 주세요.",
+                    error = !ok,
+                )
+                if (captureFinished) endIfIdle() else refreshNotification()
             }
         }, "daydrift-replay-save").start()
     }
@@ -276,14 +270,16 @@ class ReplayService : Service() {
         buffer = null
         marks.clear()
         ReplayState.status.value = s.copy(active = false, listening = false, stopping = false, availableMs = 0)
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
-        if (!Updater.isForeground) Updater.onAppBackground(this)
+        if (!destroyed) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+        Updater.retryPending(this)
     }
 
     @SuppressLint("MissingPermission")
     private fun refreshNotification() {
-        if (notificationsVisible(this)) NotificationManagerCompat.from(this).notify(ID, notification())
+        if (!destroyed && notificationsVisible(this)) NotificationManagerCompat.from(this).notify(ID, notification())
     }
 
     private fun notification(): Notification {
@@ -321,9 +317,11 @@ class ReplayService : Service() {
         marks.clear()
         captureWanted = false
         buffer?.clear()
-        buffer = null
-        val s = ReplayState.status.value
-        if (s.active) ReplayState.status.value = s.copy(active = false, listening = false, stopping = false, saving = false, availableMs = 0)
+        if (buffer != null) {
+            ReplayState.status.value = ReplayState.status.value.copy(listening = false, stopping = true)
+            // Keep this instance's buffer identity until both worker callbacks finish.
+            endIfIdle()
+        }
         super.onDestroy()
     }
 

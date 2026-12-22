@@ -11,7 +11,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 
 /**
- * [Updater.install] 세션 결과를 받는다. 시스템이 사용자 확인을 요구하면
+ * [Updater] 설치 세션 결과를 받는다. 시스템이 사용자 확인을 요구하면
  * 앱이 떠 있을 땐 확인창을 바로 띄우고, 아니면 알림으로 넘긴다.
  * 조용히 교체되면(ACTION_MY_PACKAGE_REPLACED) "업데이트 완료" 알림을 띄운다.
  */

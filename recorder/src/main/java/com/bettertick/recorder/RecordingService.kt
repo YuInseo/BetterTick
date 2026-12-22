@@ -74,6 +74,12 @@ class RecordingService : Service() {
 
     private fun startSession() {
         if (recorder != null) return
+        if (Updater.installationSubmitted(this)) {
+            Settings.get(this).wasRecording = false
+            RecorderState.status.value = RecorderState.Status(error = "업데이트 설치가 끝난 뒤 녹음을 시작해 주세요.")
+            stopSelf()
+            return
+        }
         if (ReplayState.status.value.active) {
             Settings.get(this).wasRecording = false
             RecorderState.status.value = RecorderState.Status(error = "리플레이를 끈 뒤 일반 녹음을 시작해 주세요.")
@@ -100,10 +106,10 @@ class RecordingService : Service() {
         }
     }
 
-    private fun stopSession(error: String? = null) {
+    private fun stopSession(error: String? = null, previousSegmentSaved: Boolean = true) {
         bookmarkJob?.cancel()
         bookmarkTriggers.close()
-        val saved = finishSegment()
+        val saved = finishSegment() && previousSegmentSaved
         levelJob?.cancel()
         RecorderState.level.value = 0f
         RecorderState.status.value = RecorderState.Status(
@@ -114,6 +120,7 @@ class RecordingService : Service() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
         RecordingStore.get(this).refresh()
+        if (saved) Updater.retryPending(this) else Updater.onSaveFailed()
     }
 
     private fun pause() {
@@ -240,7 +247,7 @@ class RecordingService : Service() {
         if (s.paused) return
         val elapsed = s.elapsedMs()
         if (!finishSegment()) {
-            stopSession(SAVE_ERROR)
+            stopSession(SAVE_ERROR, previousSegmentSaved = false)
             return
         }
         RecorderState.status.value = s.copy(accumulatedMs = elapsed, runningSince = null, currentFile = null)
@@ -406,7 +413,11 @@ class RecordingService : Service() {
         bookmarkTriggers.close()
         // 시스템이 서비스를 끝내도 지금까지 녹음한 부분은 저장한다.
         // wasRecording 표시는 남겨 두어 START_STICKY로 다시 살아나면 이어서 녹음한다.
-        finishSegment()
+        if (recorder != null) {
+            val saved = finishSegment()
+            RecorderState.status.value = RecorderState.Status(error = if (saved) null else SAVE_ERROR)
+            if (saved) Updater.retryPending(this) else Updater.onSaveFailed()
+        }
         levelJob?.cancel()
         releaseWakeLock()
         scope.cancel()
