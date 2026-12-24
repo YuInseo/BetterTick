@@ -1,6 +1,7 @@
 package com.bettertick.ui.screens.calendar.components
 
 import com.bettertick.ui.theme.TextPrimary
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.geometry.Offset
@@ -57,7 +59,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -78,10 +82,14 @@ import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
 import com.bettertick.ui.screens.tasks.components.TaskItem
 import com.bettertick.ui.theme.AbandonedBlue
 import com.bettertick.ui.theme.DarkCard
+import com.bettertick.ui.theme.DividerColor
+import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.OverdueRed
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -129,8 +137,9 @@ fun SelectedDatePanel(
     tags: List<Tag> = emptyList(),
     onCreateTag: suspend (String) -> String = { "" }
 ) {
+    val cozy = ThemeState.styleSkin.isCozy
     val listPadding = remember { PaddingValues(vertical = 0.dp) }
-    val shape = remember { RoundedCornerShape(18.dp) }
+    val shape = RoundedCornerShape(if (cozy) 16.dp else 18.dp)
 
     // Subtasks sit right under their parent.
     // Whole families stay together: a group (a top task and everything under
@@ -259,11 +268,13 @@ fun SelectedDatePanel(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
+        if (cozy) SelectedDateHeading(selectedDate)
+
         // Each root and its descendants form one card. Keep row-level lazy keys
         // and drag bounds so crossing a card gap still supports reorder/nesting.
         Column(
             modifier = Modifier
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = if (cozy) 12.dp else 8.dp)
                 .fillMaxWidth()
                 // Bounded so the list scrolls instead of running off the bottom.
                 .weight(1f, fill = false)
@@ -901,10 +912,12 @@ private fun EmptyState(modifier: Modifier = Modifier) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(
-            text = "\uD83D\uDCC5",
-            fontSize = 56.sp
-        )
+        val sticker = ThemeState.styleSkin.stickerRes
+        if (sticker != null) {
+            Image(painterResource(sticker), contentDescription = null, modifier = Modifier.size(52.dp))
+        } else {
+            Text(text = "\uD83D\uDCC5", fontSize = 56.sp)
+        }
         Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = "이 날에는 일정이 없어요",
@@ -921,17 +934,54 @@ private fun EmptyState(modifier: Modifier = Modifier) {
     }
 }
 
+private val detailDateFormat = DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)
+
+@Composable
+private fun SelectedDateHeading(date: LocalDate) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = remember(date) { date.format(detailDateFormat) },
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (date == LocalDate.now()) {
+            Spacer(Modifier.width(8.dp))
+            val accent = MaterialTheme.colorScheme.primary
+            Text(
+                text = "오늘",
+                color = TextPrimary,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .background(accent.copy(alpha = .12f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
+            )
+        }
+        Box(Modifier.padding(start = 12.dp).weight(1f).height(1.dp).background(DividerColor))
+    }
+}
+
 /** Paint contiguous row segments as one card, with a real background gap between families. */
-private fun Modifier.familyCardSegment(first: Boolean, last: Boolean, separated: Boolean): Modifier =
-    padding(top = if (separated) 12.dp else 0.dp)
+private fun Modifier.familyCardSegment(first: Boolean, last: Boolean, separated: Boolean): Modifier {
+    val cozy = ThemeState.styleSkin.isCozy
+    val radius = if (cozy) 16.dp else 18.dp
+    val verticalInset = if (cozy) 8.dp else 10.dp
+    val gap = if (cozy) 10.dp else 12.dp
+    return padding(top = if (separated) gap else 0.dp)
         .clip(RoundedCornerShape(
-            topStart = if (first) 18.dp else 0.dp,
-            topEnd = if (first) 18.dp else 0.dp,
-            bottomStart = if (last) 18.dp else 0.dp,
-            bottomEnd = if (last) 18.dp else 0.dp
+            topStart = if (first) radius else 0.dp,
+            topEnd = if (first) radius else 0.dp,
+            bottomStart = if (last) radius else 0.dp,
+            bottomEnd = if (last) radius else 0.dp
         ))
         .background(DarkCard)
-        .padding(top = if (first) 10.dp else 0.dp, bottom = if (last) 10.dp else 0.dp)
+        .padding(top = if (first) verticalInset else 0.dp, bottom = if (last) verticalInset else 0.dp)
+}
 
 /** A quiet inset surface replaces the old checkbox-to-checkbox elbow tree.
  * Keep indentation bounded so deep descendants still have room for titles.

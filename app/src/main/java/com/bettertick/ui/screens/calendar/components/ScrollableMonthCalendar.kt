@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -63,7 +64,8 @@ import java.time.YearMonth
 
 // File-scope constants — previously allocated on every DayCell recomposition,
 // which added GC churn during scroll.
-private val DayCellBorderColor: Color get() = TextTertiary.copy(alpha = 0.35f)
+private val DayCellBorderColor: Color
+    get() = TextTertiary.copy(alpha = if (ThemeState.styleSkin.isCozy) 0.19f else 0.35f)
 
 /**
  * Vertically scrollable calendar rendered week-by-week. Borders are drawn per
@@ -308,6 +310,8 @@ private fun DayCell(
     onDateSelected: (LocalDate) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val cozy = ThemeState.styleSkin.isCozy
+    val badgeShape = if (cozy) RoundedCornerShape(10.dp) else CircleShape
     val focus = ThemeState.palette.focusAccent
     val dateAccent = if (focused && focus != null) focus else MaterialTheme.colorScheme.primary
     val maxVisibleTasks = MAX_CHIPS_PER_DAY
@@ -331,27 +335,29 @@ private fun DayCell(
                 if (edges.right) drawLine(DayCellBorderColor, Offset(w, 0f), Offset(w, h), sw)
             }
             .clickable { onDateSelected(date) }
+            .semantics { selected = isSelected }
             .padding(1.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(modifier = Modifier.height(2.dp))
-        // Keep the same 28.dp circular box in both states so the day cell
+        // Keep the same 28.dp badge box in both states so the day cell
         // never shifts when the "4월" chip appears — only the text swaps.
         Box(
             modifier = Modifier
                 .size(28.dp)
                 .then(
                     when {
-                        isSelected && leaveInk != null -> Modifier
-                            .clip(CircleShape)
-                            .background(leaveInk.copy(alpha = 0.12f))
-                            .border(1.5.dp, dateAccent, CircleShape)
+                        isSelected && (cozy || leaveInk != null) -> Modifier
+                            .clip(badgeShape)
+                            .background(selectedDateBadgeTint(leaveInk ?: dateAccent))
+                            .border(if (cozy) 1.dp else 1.5.dp, dateAccent, badgeShape)
                         isSelected -> Modifier
-                            .clip(CircleShape)
+                            .clip(badgeShape)
                             .background(dateAccent)
                         isToday -> Modifier
-                            .clip(CircleShape)
-                            .border(1.5.dp, dateAccent, CircleShape)
+                            .clip(badgeShape)
+                            .border(if (cozy) 1.dp else 1.5.dp,
+                                if (cozy) dateAccent.copy(alpha = .78f) else dateAccent, badgeShape)
                         else -> Modifier
                     }
                 ),
@@ -366,6 +372,7 @@ private fun DayCell(
                 fontWeight = if (isToday || isSelected || showMonthChip || leaveInk != null) FontWeight.Bold else FontWeight.Normal,
                 color = when {
                     leaveInk != null -> leaveInk
+                    isSelected && cozy -> MaterialTheme.colorScheme.onBackground
                     isSelected -> MaterialTheme.colorScheme.onPrimary
                     isToday -> dateAccent
                     isCalendarRedDay(date) -> CalendarRedDay
@@ -451,7 +458,7 @@ fun CalendarTaskChip(
     } else ""
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(2.dp))
+            .clip(RoundedCornerShape(if (ThemeState.styleSkin.isCozy) 4.dp else 2.dp))
             .background(colors.background)
             .then(if (colors.bar == null) Modifier else Modifier.drawBehind {
                 // Paint inside the existing padding so a stripe cannot displace the start time.
@@ -479,6 +486,9 @@ fun CalendarTaskChip(
             modifier = Modifier.padding(top = 1.dp, bottom = 1.dp, end = 2.dp))
     }
 }
+
+/** Translucent badge keeps leave ink legible without adding a solid color block. */
+internal fun selectedDateBadgeTint(ink: Color): Color = ink.copy(alpha = .12f)
 
 internal fun calendarLeaveInk(type: String, dark: Boolean, cozy: Boolean = ThemeState.styleSkin.isCozy): Color {
     if (dark) {

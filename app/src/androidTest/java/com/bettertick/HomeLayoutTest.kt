@@ -116,6 +116,7 @@ class HomeLayoutTest {
         val week = weeks[3]
         val day = week[1]
         val selected = androidx.compose.runtime.mutableStateOf<LocalDate?>(null)
+        val showDarkSelectedWeek = androidx.compose.runtime.mutableStateOf(false)
         val shifts = listOf("비", "주간", "야간", "주간", "야간", "휴", "일근")
         val plans = listOf("산책", "독서", "요가", "장보기", "수영", "도서관", "청소")
         val lookup = TaskDateLookup(weeks.flatten().associateWith { date ->
@@ -146,7 +147,7 @@ class HomeLayoutTest {
                                             textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
-                                if (ThemeState.isDark) {
+                                if (ThemeState.isDark && !showDarkSelectedWeek.value) {
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                         Column(Modifier.padding(horizontal = 8.dp)) {
                                             weeks.forEachIndexed { i, days ->
@@ -158,13 +159,15 @@ class HomeLayoutTest {
                                             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
                                     }
                                 } else {
+                                    val activeDay = selected.value ?: day
                                     Box(Modifier.padding(horizontal = 8.dp)) {
                                         CompositionLocalProvider(LocalChipShowTime provides false) {
-                                            WeekRow(week, 0, listOf(week), day, day, lookup, {}, height = 84.dp)
+                                            WeekRow(week, 0, listOf(week), day, activeDay, lookup,
+                                                { selected.value = it }, height = 84.dp)
                                         }
                                     }
                                     Spacer(Modifier.height(6.dp))
-                                    SelectedDatePanel(lookup.tasksOn(day), day, {}, {}, Modifier.weight(1f))
+                                    SelectedDatePanel(lookup.tasksOn(activeDay), activeDay, {}, {}, Modifier.weight(1f))
                                 }
                                 Row(Modifier.fillMaxWidth().background(DarkSurface).height(52.dp)) {
                                     tabs.forEach { (tab, label) ->
@@ -203,7 +206,18 @@ class HomeLayoutTest {
                     capture(label)
                 }
                 checkFrame(false, "calendar_peach")
-                scenario.onActivity { ThemeState.applyTheme(name, accent, true) }
+                tap(bounds("December 24 in the selected week") { it.text?.toString() == "24" })
+                bounds("Selected panel follows calendar tap") { it.text?.toString() == "12월 24일 목요일" }
+                bounds("Selected day's subtask is visible") { it.text?.toString() == "수영" }
+                scenario.onActivity {
+                    showDarkSelectedWeek.value = true
+                    ThemeState.applyTheme(name, accent, true)
+                }
+                checkFrame(true, "calendar_peach_dark_selected_week")
+                scenario.onActivity {
+                    showDarkSelectedWeek.value = false
+                    selected.value = null
+                }
                 checkFrame(true, "calendar_peach_dark")
                 scenario.onActivity { ThemeState.applyStyleSkin(StyleSkin.LAVENDER) }
                 checkFrame(true, "calendar_lavender_dark", StyleSkin.LAVENDER)
