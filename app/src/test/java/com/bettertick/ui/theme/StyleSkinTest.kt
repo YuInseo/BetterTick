@@ -53,6 +53,35 @@ class StyleSkinTest {
         }
     }
 
+    @Test fun cozyMaterialSurfacesAndControlsStayReadableAcrossTheApp() {
+        for (skin in StyleSkin.entries.filter { it.isCozy }) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            val accent = requireNotNull(skin.accent(dark))
+            val colors = daydriftColorScheme(p, accent, skin.onAccent(dark), cozy = true)
+            assertEquals(p.background, colors.surfaceContainerLowest)
+            assertEquals(p.surface, colors.surfaceContainerLow)
+            assertEquals(p.card, colors.surfaceContainer)
+            assertEquals(p.card, colors.surfaceContainerHigh)
+            assertEquals(p.surfaceVariant, colors.surfaceContainerHighest)
+            assertEquals(Color.Transparent, colors.surfaceTint)
+            for (surface in listOf(p.background, p.surface, p.card, p.surfaceVariant)) {
+                assertTrue("$skin $dark secondary text", contrast(p.textSecondary, surface) >= 4.5)
+                assertTrue("$skin $dark error text", contrast(colors.error, surface) >= 4.5)
+            }
+            for ((ink, fill) in listOf(
+                colors.onPrimaryContainer to colors.primaryContainer,
+                colors.onSecondaryContainer to colors.secondaryContainer,
+                colors.onErrorContainer to colors.errorContainer,
+                colors.onError to colors.error,
+                colors.inverseOnSurface to colors.inverseSurface,
+            )) {
+                assertEquals(1f, fill.alpha, 0f)
+                assertTrue("$skin $dark $ink on $fill", contrast(ink, fill) >= 4.5)
+            }
+            assertTrue("$skin $dark selected outline", contrast(accent, colors.primaryContainer) >= 3.0)
+        }
+    }
+
     @Test fun mutedSurfacesKeepCalendarLabelsReadable() {
         val samples = listOf(Color(0xFFF2994A), Color(0xFF5C6BC0), Color(0xFF8A94A6),
             Color(0xFF26A69A), Color(0xFFB997EB), Color.White, Color.Black)
