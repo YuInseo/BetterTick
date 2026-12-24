@@ -39,6 +39,7 @@ import com.bettertick.ui.components.TickFab
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
 import com.bettertick.ui.screens.calendar.LocalChipShowTime
+import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.components.WeekRow
@@ -61,6 +62,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.YearMonth
 import java.util.Date
 
 /** Real window coordinates and Android host views, with synthetic content and no user account. */
@@ -230,6 +232,42 @@ class HomeLayoutTest {
                 ThemeState.applyTheme(name, accent, oldDark)
                 ThemeState.updateFollowSystemDark(oldFollow)
             }
+        }
+    }
+
+    @Test fun monthHeaderFollowsCalendarScrollingInBothDirections() {
+        val january = YearMonth.of(2026, 1)
+        val months = (0L..5L).map { january.plusMonths(it) }
+        val first = january.atDay(1)
+        val lookup = TaskDateLookup((0L..150L).associate { offset ->
+            val date = first.plusDays(offset)
+            date to List(3) { n -> Task(id = "scroll-$offset-$n", title = "스크롤 일정 $n") }
+        })
+        val visible = androidx.compose.runtime.mutableStateOf(january)
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    BetterTickTheme {
+                        Column(Modifier.fillMaxSize().background(DarkBackground).systemBarsPadding()) {
+                            Text(visible.value.toString(), Modifier.padding(16.dp))
+                            ScrollableMonthCalendar(months, null, lookup, january, {}, { visible.value = it },
+                                Modifier.weight(1f).fillMaxWidth())
+                        }
+                    }
+                }
+            }
+            bounds("initial January heading") { it.text?.toString() == "2026-01" }
+            val frame = requireNotNull(automation.takeScreenshot())
+            val w = frame.width
+            val h = frame.height
+            frame.recycle()
+            fun swipe(from: Int, to: Int) = shell("input swipe ${w / 2} $from ${w / 2} $to 230")
+            repeat(2) { swipe(h * 8 / 10, h * 3 / 10) }
+            awaitCondition("month header moves forward with the calendar") {
+                find(automation.rootInActiveWindow) { it.text?.toString() in setOf("2026-02", "2026-03", "2026-04", "2026-05", "2026-06") } != null
+            }
+            repeat(4) { swipe(h * 3 / 10, h * 8 / 10) }
+            bounds("January heading returns after reversing scroll") { it.text?.toString() == "2026-01" }
         }
     }
 

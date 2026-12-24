@@ -28,7 +28,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import com.bettertick.data.model.isShiftTask
@@ -154,9 +153,9 @@ fun SelectedDatePanel(
         out
     }
     fun finished(t: Task) = t.isCompleted || t.isAbandoned
-    val activeFamilies = families.filter { family -> family.any { !finished(it) } }
-    val active = activeFamilies.flatten()
-    val done = families.filter { f -> f.all { finished(it) } }.flatten()
+    val activeFamilies = remember(families) { families.filter { family -> family.any { !finished(it) } } }
+    val active = remember(activeFamilies) { activeFamilies.flatten() }
+    val done = remember(families) { families.filter { f -> f.all { finished(it) } }.flatten() }
     val doneDepths = remember(done) { done.subtaskDepths() }
 
     var rescheduleFor by remember { mutableStateOf<Task?>(null) }
@@ -175,16 +174,18 @@ fun SelectedDatePanel(
     var localDrag by remember { mutableStateOf<ActiveDrag?>(null) }
     // Always the task as it is now (the drag payload can be an older copy,
     // e.g. still nested right after it was unlinked).
-    val dragged = localDrag?.task?.let { d -> active.firstOrNull { it.id == d.id } }
+    val activeIndexById = remember(active) { active.withIndex().associate { (i, task) -> task.id to i } }
+    val draggedIndex = localDrag?.task?.id?.let(activeIndexById::get) ?: -1
+    val dragged = active.getOrNull(draggedIndex)
     val depths = remember(active) { active.subtaskDepths() }
-    val draggedIndex = active.indexOfFirst { it.id == dragged?.id }
-    val draggedBranch = if (draggedIndex < 0) emptyList() else {
-        val depth = depths[active[draggedIndex].id] ?: 0
-        active.drop(draggedIndex).let { tail ->
-            tail.take(1) + tail.drop(1).takeWhile { (depths[it.id] ?: 0) > depth }
-        }
+    val descendants = remember(active, depths) {
+        descendantCounts(IntArray(active.size) { depths[active[it].id] ?: 0 })
     }
-    val others = active - draggedBranch.toSet()
+    val endOfBranch = if (draggedIndex < 0) -1 else draggedIndex + descendants[draggedIndex] + 1
+    val draggedBranch = if (draggedIndex < 0) emptyList() else active.subList(draggedIndex, endOfBranch)
+    val others = remember(active, draggedIndex, endOfBranch) {
+        if (draggedIndex < 0) active else active.take(draggedIndex) + active.drop(endOfBranch)
+    }
     // Over the middle of a row = nest under it; near a row's edge = reorder.
     val nestTarget: Task? = localDrag?.currentOffset?.let { p ->
         if (dragged == null || listBounds?.contains(p) != true) null
@@ -236,7 +237,10 @@ fun SelectedDatePanel(
         }
         return false
     }
-    val shown = if (localDrag != null || collapsed.isEmpty()) active else active.filterNot { hiddenByCollapse(it) }
+    val isDragging = localDrag != null
+    val shown = remember(active, byId, collapsed, isDragging) {
+        if (isDragging || collapsed.isEmpty()) active else active.filterNot { hiddenByCollapse(it) }
+    }
     var reorderDrag by remember(selectedDate) { mutableStateOf<ActiveDrag?>(null) }
     fun reorderDestination(drag: ActiveDrag): Int? {
         val viewport = listBounds ?: return null
@@ -249,23 +253,17 @@ fun SelectedDatePanel(
         return visible.firstOrNull { (_, midpoint) -> drag.currentOffset.y < midpoint }?.first
             ?: visible.lastOrNull()?.first?.plus(1)
     }
-    val movingFamily = activeFamilies.firstOrNull { it.first().id == reorderDrag?.task?.id }
-    val otherFamilies = activeFamilies.filterNot { it == movingFamily }
+    val movingFamily = reorderDrag?.task?.id?.let { id -> activeFamilies.firstOrNull { it.first().id == id } }
+    val otherFamilies = if (movingFamily == null) activeFamilies else activeFamilies.filterNot { it == movingFamily }
     val destination = reorderDrag?.let(::reorderDestination)
     val beforeId = destination?.let { otherFamilies.getOrNull(it)?.first()?.id }
     val afterId = if (destination == otherFamilies.size) {
         otherFamilies.lastOrNull()?.lastOrNull { !hiddenByCollapse(it) }?.id
     } else null
 
-    /** Every task below [parent] in its family (children, grandchildren …). */
-    fun descendantCount(parent: Task): Int {
-        val at = active.indexOfFirst { it.id == parent.id }
-        if (at < 0) return 0
-        val base = depths[parent.id] ?: 0
-        var n = 0
-        for (i in at + 1 until active.size) { if ((depths[active[i].id] ?: 0) > base) n++ else break }
-        return n
-    }
+    val tagsById = remember(tags) { tags.associateBy { it.id } }
+    val insertBeforeId = insertAt?.let { others.getOrNull(it)?.id }
+    val insertAfterId = if (insertAt == others.size) others.lastOrNull()?.id else null
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (cozy) SelectedDateHeading(selectedDate)
@@ -296,20 +294,15 @@ fun SelectedDatePanel(
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     contentPadding = listPadding
                 ) {
-                    items(shown, key = { it.id }) { task ->
+                    itemsIndexed(shown, key = { _, task -> task.id }, contentType = { _, _ -> "active-task" }) { activeIdx, task ->
                         DisposableEffect(task.id) {
                             onDispose { rowBounds.remove(task.id) }
                         }
-                        val taskTags = remember(task.tagIds, tags) {
-                            task.tagIds.mapNotNull { id -> tags.firstOrNull { it.id == id } }
-                        }
-                        val othersIdx = others.indexOfFirst { it.id == task.id }
-                        val lineAbove = insertAt != null && othersIdx >= 0 && othersIdx == insertAt
-                        val lineBelow = insertAt != null && othersIdx >= 0 &&
-                            othersIdx == others.lastIndex && insertAt == others.size
+                        val taskTags = remember(task.tagIds, tagsById) { task.tagIds.mapNotNull(tagsById::get) }
+                        val lineAbove = task.id == insertBeforeId
+                        val lineBelow = task.id == insertAfterId
                         val depth = depths[task.id] ?: 0
                         val nestedRow = depth > 0
-                        val activeIdx = shown.indexOfFirst { it.id == task.id }
                         val firstNested = nestedRow &&
                             (shown.getOrNull(activeIdx - 1)?.let { depths[it.id] ?: 0 } ?: 0) == 0
                         val lastNested = nestedRow &&
@@ -363,7 +356,7 @@ fun SelectedDatePanel(
                         if (lineAbove && dropParent != null) ReorderLine(nestUnder = dropParent.title, indent = !nestedRow)
                         // 하위 할일 접기: a chevron just left of the parent's title (in the
                         // empty slot of a 근무 row, beside the checkbox otherwise).
-                        val familySize = descendantCount(task)
+                        val familySize = activeIndexById[task.id]?.let { descendants[it] } ?: 0
                         Box {
                         androidx.compose.runtime.CompositionLocalProvider(
                             com.bettertick.ui.screens.tasks.components.LocalCompactTaskRow provides nestedRow

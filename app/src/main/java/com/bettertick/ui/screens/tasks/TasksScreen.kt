@@ -112,6 +112,8 @@ fun TasksScreen(
     val todayHabits by viewModel.todayHabits.collectAsState()
     val lists by viewModel.lists.collectAsState()
     val tags by viewModel.tags.collectAsState()
+    val tagsById = remember(tags) { tags.associateBy { it.id } }
+    val listNames = remember(lists) { lists.associate { it.id to it.name } }
 
     // Per-section tag filter — `hiddenTagsBySection[section]` holds the
     // SnapshotStateMap of tagId → hidden bool for that section. A task is
@@ -381,7 +383,12 @@ fun TasksScreen(
         val openTasks = remember(tasks) { tasks.filter { !it.isCompleted && !it.isAbandoned && !it.isPastShift() } }
         val archive = currentFilter.isArchive
         // 완료 / 하지 않음 lists: finished tasks grouped by when they ended.
-        val groups = if (archive) archiveGroups(completedTasks) else currentGroups(openTasks, lists, tags)
+        val groupBy = TaskListPrefs.groupBy
+        val sortBy = TaskListPrefs.sortBy
+        val groups = remember(archive, groupBy, sortBy, buckets, openTasks, lists, tags,
+            sectionOrder.toList(), hiddenSections.toMap()) {
+            if (archive) archiveGroups(completedTasks) else currentGroups(openTasks, lists, tags)
+        }
         val completedGroup = if (!archive && TaskListPrefs.showCompleted && completedTasks.isNotEmpty())
             TaskGroup("completed", "완료됨", completedTasks) else null
 
@@ -406,7 +413,7 @@ fun TasksScreen(
                 // 완료됨 starts collapsed, like TickTick.
                 val expanded = groupExpanded[group.key] ?: (group.key != "completed")
                 if (group.title.isNotEmpty()) {
-                    item(key = "header-${group.key}") {
+                    item(key = "header-${group.key}", contentType = "group-header") {
                         SectionHeader(
                             title = group.title,
                             count = group.tasks.size,
@@ -417,11 +424,10 @@ fun TasksScreen(
                     }
                 }
                 if (expanded) {
-                    items(group.tasks, key = { "${group.key}-${it.id}" }) { task ->
-                        val taskTags = remember(task.tagIds, tags) {
-                            task.tagIds.mapNotNull { id -> tags.firstOrNull { it.id == id } }
-                        }
-                        val listName = lists.firstOrNull { it.id == task.listId }?.name ?: "기본함"
+                    items(group.tasks, key = { "${group.key}-${it.id}" },
+                        contentType = { if (selectionMode) "selectable-task" else "task" }) { task ->
+                        val taskTags = remember(task.tagIds, tagsById) { task.tagIds.mapNotNull(tagsById::get) }
+                        val listName = listNames[task.listId] ?: "기본함"
                         if (selectionMode) {
                             SelectableTaskRow(
                                 task = task,
