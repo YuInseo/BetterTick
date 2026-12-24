@@ -11,13 +11,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.animation.togetherWith
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,7 +75,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -108,6 +105,7 @@ import com.bettertick.ui.screens.calendar.components.WeekRow
 import com.bettertick.ui.screens.calendar.components.WeekTimelineView
 import com.bettertick.ui.screens.calendar.components.YearView
 import com.bettertick.ui.screens.calendar.components.weekContaining
+import com.bettertick.ui.screens.calendar.components.rememberMonthCalendarGrid
 import com.bettertick.ui.theme.DarkBackground
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.TextSecondary
@@ -285,8 +283,7 @@ fun CalendarScreen(
             .background(DarkBackground)
             .pointerInput(viewMode) {
                 var acc = 1f
-                detectTransformGestures { _, _, zoom, _ ->
-                    if (zoom == 1f) return@detectTransformGestures
+                detectCalendarPinch { zoom ->
                     if (viewMode in timelineViewModes) {
                         hourHeight = (hourHeight.value * zoom)
                             .coerceIn(minHourHeight.value, maxHourHeight.value).dp
@@ -546,48 +543,30 @@ fun CalendarScreen(
                 )
             }
 
-            // Week strip + day list ↔ whole month: the month unrolls downward from the
-            // week row while the list slides away (and back), instead of a crossfade.
             CalendarViewMode.MONTH -> {
-            // Pulled down into the month: the coming weeks are already on screen,
-            // so the switch is a short cross-fade instead of a second unroll.
-            var monthFromPull by remember { mutableStateOf(false) }
-            androidx.compose.runtime.LaunchedEffect(date) { if (date != null) monthFromPull = false }
-            androidx.compose.animation.AnimatedContent(
-                targetState = date,
-                contentKey = { it == null },
-                transitionSpec = {
-                    val toMonth = targetState == null
-                    if (toMonth && monthFromPull) {
-                        return@AnimatedContent androidx.compose.animation.fadeIn(tween(120)) togetherWith
-                            androidx.compose.animation.fadeOut(tween(120))
+                val grid = rememberMonthCalendarGrid(viewModel.monthsList)
+                var lastPanelDate by remember { mutableStateOf(date) }
+                // Show a single calendar surface at full size: no second lazy list
+                // underneath it and no animated remeasurement of the viewport.
+                if (date == null) {
+                    val returnMonth = remember { viewModel.selectedMonth.value }
+                    val returnDate = remember {
+                        lastPanelDate?.takeIf { java.time.YearMonth.from(it) == returnMonth }
                     }
-                    val enter = if (toMonth)
-                        androidx.compose.animation.fadeIn(tween(200)) +
-                            androidx.compose.animation.expandVertically(tween(320), expandFrom = Alignment.Top)
-                    else androidx.compose.animation.fadeIn(tween(220, delayMillis = 60)) +
-                        androidx.compose.animation.slideInVertically(tween(320)) { it / 4 }
-                    val exit = if (toMonth)
-                        androidx.compose.animation.fadeOut(tween(160)) +
-                            androidx.compose.animation.slideOutVertically(tween(320)) { it / 4 }
-                    else androidx.compose.animation.fadeOut(tween(200)) +
-                        androidx.compose.animation.shrinkVertically(tween(320), shrinkTowards = Alignment.Top)
-                    (enter togetherWith exit).using(androidx.compose.animation.SizeTransform(clip = true))
-                },
-                label = "calendar_month",
-                modifier = Modifier.weight(1f).fillMaxWidth()
-            ) { currentDate ->
-                if (currentDate == null) {
                     ScrollableMonthCalendar(
                         months = viewModel.monthsList,
                         selectedDate = null,
                         lookup = displayLookup,
-                        initialMonth = initialMonth,
+                        initialMonth = returnMonth,
                         onDateSelected = onDatePick,
                         onVisibleMonthChanged = { viewModel.onVisibleMonthChanged(it) },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        grid = grid,
+                        initialDate = returnDate
                     )
                 } else {
+                    val currentDate = date
+                    androidx.compose.runtime.SideEffect { lastPanelDate = currentDate }
                     val today = remember { java.time.LocalDate.now() }
                     var activeDrag by remember { mutableStateOf<ActiveDrag?>(null) }
                     val dateBounds = remember { mutableStateMapOf<java.time.LocalDate, Rect>() }
@@ -623,7 +602,8 @@ fun CalendarScreen(
 
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
+                            .weight(1f)
+                            .fillMaxWidth()
                             .onGloballyPositioned { outerBoxRootPos = it.positionInRoot() }
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
@@ -639,29 +619,27 @@ fun CalendarScreen(
                                 onExpandMonth = { viewModel.clearSelection() },
                                 onSwipeWeek = { dir -> viewModel.setSelectedDate(currentDate.plusWeeks(dir.toLong())) }
                             )
-                            // 아래로 당기면 월 달력으로: the list follows the finger, and a
-                            // long enough pull opens the month (also from an empty day).
+                            // Pull-to-month uses only a lightweight reveal. The list's viewport
+                            // and task rows keep their size while the finger moves.
                             val pullScope = androidx.compose.runtime.rememberCoroutineScope()
                             var pull by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+                            var settlePull by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
                             val pullThreshold = with(density) { 72.dp.toPx() }
-                            val maxPull = with(density) { 252.dp.toPx() }
-                            // Enough pulled → keep going on our own until the next weeks fill
-                            // the screen, then hand over to the month (no jump, one motion).
-                            val monthPx = with(density) { (84 * 5).dp.toPx() }
-                            // A quick flick down opens the month even before the threshold.
+                            val maxPull = with(density) { 112.dp.toPx() }
+                            val previewOffset = with(density) { 32.dp.toPx() }
                             val flingToMonth = with(density) { 900.dp.toPx() }
                             val releasePull: (Float) -> Unit = { velocity ->
                                 val from = pull
-                                pullScope.launch {
-                                    if (from > 0f && (from > pullThreshold || velocity > flingToMonth)) {
-                                        // Carry on at the finger's speed, easing out into the month.
-                                        androidx.compose.animation.core.animate(from, monthPx, initialVelocity = velocity.coerceAtLeast(0f),
-                                            animationSpec = tween(170, easing = androidx.compose.animation.core.LinearOutSlowInEasing)) { v, _ -> pull = v }
-                                        monthFromPull = true
+                                if (from > 0f) {
+                                    settlePull?.cancel()
+                                    if (shouldOpenMonthFromPull(from, velocity, pullThreshold, flingToMonth)) {
+                                        pull = 0f
                                         viewModel.clearSelection()
-                                    } else if (from > 0f) {
-                                        androidx.compose.animation.core.animate(from, 0f,
-                                            animationSpec = androidx.compose.animation.core.spring(stiffness = 900f)) { v, _ -> pull = v }
+                                    } else {
+                                        settlePull = pullScope.launch {
+                                            androidx.compose.animation.core.animate(from, 0f,
+                                                animationSpec = tween(120)) { v, _ -> pull = v }
+                                        }
                                     }
                                 }
                             }
@@ -672,6 +650,7 @@ fun CalendarScreen(
                                                              source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
                                         // While pulled, scrolling back up first undoes the pull.
                                         if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag && available.y < 0f && pull > 0f) {
+                                            settlePull?.cancel()
                                             val used = maxOf(available.y, -pull)
                                             pull += used
                                             return androidx.compose.ui.geometry.Offset(0f, used)
@@ -682,7 +661,7 @@ fun CalendarScreen(
                                                               source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
                                         // The list is at its top and the finger keeps going down.
                                         if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag && available.y > 0f) {
-                                            // 1:1 with the finger — a damped pull felt like lag.
+                                            settlePull?.cancel()
                                             pull = (pull + available.y).coerceAtMost(maxPull)
                                             return androidx.compose.ui.geometry.Offset(0f, available.y)
                                         }
@@ -694,59 +673,18 @@ fun CalendarScreen(
                                     }
                                 }
                             }
-                            Column(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                            // While pulling, the next weeks unroll in the gap above the
-                            // list — the month calendar growing out of this week.
-                            // Only "pulled or not" is read here, so a pull doesn't recompose the
-                            // screen every frame; the height is applied in the layout phase.
                             val pulling by remember { androidx.compose.runtime.derivedStateOf { pull > 0f } }
-                            if (pulling) {
-                                val upcoming = remember(selectedWeek) {
-                                    (1..5).map { n -> selectedWeek.map { it.plusWeeks(n.toLong()) } }
-                                }
-                                Column(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .layout { measurable, constraints ->
-                                            val h = pull.roundToInt().coerceIn(0, constraints.maxHeight)
-                                            val placeable = measurable.measure(constraints.copy(minHeight = 0,
-                                                maxHeight = androidx.compose.ui.unit.Constraints.Infinity))
-                                            layout(placeable.width, h) { placeable.place(0, 0) }
-                                        }
-                                        .clipToBounds()
-                                        .padding(horizontal = 8.dp)
-                                        .graphicsLayer { alpha = (pull / pullThreshold).coerceIn(0f, 1f) }
-                                ) {
-                                    androidx.compose.runtime.CompositionLocalProvider(
-                                        com.bettertick.ui.screens.calendar.LocalChipShowTime provides false
-                                    ) {
-                                        upcoming.forEach { weekDays ->
-                                            WeekRow(
-                                                week = weekDays,
-                                                weekIdx = 0,
-                                                allWeeks = listOf(weekDays),
-                                                today = today,
-                                                selectedDate = currentDate,
-                                                lookup = displayLookup,
-                                                onDateSelected = onDatePick,
-                                                height = 84.dp
-                                            )
-                                        }
+                            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                                        translationY = (pull / pullThreshold).coerceIn(0f, 1f) * previewOffset
                                     }
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .clipToBounds()
-                                    .graphicsLayer { alpha = (1f - pull / monthPx).coerceIn(0f, 1f) }
                                     .nestedScroll(pullConnection)
                                     // A day whose list doesn't scroll (empty, short) still pulls.
                                     .pointerInput(Unit) {
                                         val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
                                         detectVerticalDragGestures(
-                                            onDragStart = { tracker.resetTracking() },
+                                            onDragStart = { settlePull?.cancel(); tracker.resetTracking() },
                                             onDragEnd = { latestRelease(tracker.calculateVelocity().y) },
                                             onDragCancel = { latestRelease(0f) },
                                             onVerticalDrag = { change, delta ->
@@ -762,6 +700,7 @@ fun CalendarScreen(
                             SelectedDatePanel(
                                 tasks = lookup.tasksOn(currentDate),
                                 selectedDate = currentDate,
+                                onShowMonth = { viewModel.clearSelection() },
                                 onToggleComplete = { task ->
                                     viewModel.toggleTaskCompleteOn(task, currentDate)
                                 },
@@ -818,7 +757,22 @@ fun CalendarScreen(
                                     .fillMaxSize()
                                     .padding(vertical = 6.dp)
                             )
-                            }
+                                }
+                                if (pulling) {
+                                    val ready by remember {
+                                        androidx.compose.runtime.derivedStateOf { pull >= pullThreshold }
+                                    }
+                                    Text(
+                                        text = if (ready) "놓으면 월 달력이 열려요" else "당겨서 월 달력 보기",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.align(Alignment.TopCenter)
+                                            .graphicsLayer { alpha = (pull / previewOffset).coerceIn(0f, 1f) }
+                                            .padding(top = 3.dp)
+                                            .background(DarkSurface, RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                         }
 
@@ -862,7 +816,6 @@ fun CalendarScreen(
                         }
                     }
                 }
-            }
             }
         }
 
