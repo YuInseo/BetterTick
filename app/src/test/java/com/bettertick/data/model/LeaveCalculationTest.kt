@@ -127,6 +127,57 @@ class LeaveCalculationTest {
         }
     }
 
+    @Test fun halfAnnualLeaveUsesFourHoursFromAnnualAllowance() {
+        val date = day("2037-12-17")
+        val next = date.plusDays(1)
+        val previousEditing = LeavePrefs.editingId
+        val workplace = LeavePrefs.addWorkplace("half leave test", date.minusDays(2), next.plusDays(2))
+        try {
+            LeavePrefs.selectEditing(workplace.id)
+            LeavePrefs.updateQuota("연차", 10)
+            LeavePrefs.updateQuota("병가", 12)
+            assertEquals(listOf("연차", "전반차", "후반차"), SELECTABLE_LEAVE_TYPES.takeLast(3))
+            val morning = task("주간", date.toString()).copy(id = "day")
+            val start = Timestamp(Date.from(next.atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant()))
+            val night = task("야간", next.toString()).copy(id = "night", dueDate = start, durationMinutes = 900)
+            val firstHalf = morning.withLeaveToggled(date, "전반차")
+            val secondHalf = night.withLeaveToggled(next, "후반차")
+            assertEquals("전반차", firstHalf.leaveOn(date))
+            assertEquals("후반차", secondHalf.leaveOn(next))
+            assertEquals("전반차", morning.copy(title = "주간 (전반차)").leaveOn(date))
+
+            LeavePrefs.recount(listOf(morning, night))
+            val preview = LeavePrefs.previewRemaining(date, morning, firstHalf)
+            for (type in listOf("연차", "전반차", "후반차")) {
+                assertEquals(9.5, preview[type] ?: Double.NaN, 0.0)
+            }
+            val switched = firstHalf.withLeaveToggled(date, "후반차")
+            assertEquals("후반차", switched.leaveOn(date))
+            assertEquals(9.5, LeavePrefs.previewRemaining(date, morning, switched)["연차"] ?: Double.NaN, 0.0)
+
+            LeavePrefs.recount(listOf(firstHalf, firstHalf.copy(id = "duplicate"), secondHalf))
+            assertEquals(1.0, LeavePrefs.used("연차", next), 0.0)
+            assertEquals(0.0, LeavePrefs.used("병가", next), 0.0)
+            assertEquals(12.0, LeavePrefs.remaining("병가", next) ?: Double.NaN, 0.0)
+            assertEquals(9.0, LeavePrefs.remaining("후반차", next) ?: Double.NaN, 0.0)
+            assertEquals(1.0, LeavePrefs.history(workplace.id).single().used, 0.0)
+
+            val cleared = secondHalf.withLeaveToggled(next, "후반차")
+            assertNull(cleared.leaveOn(next))
+            assertEquals(9.5, LeavePrefs.previewRemaining(next, secondHalf, cleared)["연차"] ?: Double.NaN, 0.0)
+
+            LeavePrefs.recount(listOf(firstHalf, night.withLeaveToggled(next, "연차")))
+            assertEquals(2.5, LeavePrefs.used("연차", next), 0.0)
+            assertEquals("7.5일 남음", LeavePrefs.remainingLabel("전반차", next))
+            val fullNight = night.withLeaveToggled(next, "연차")
+            assertEquals(9.0, LeavePrefs.previewRemaining(next, fullNight, secondHalf)["연차"] ?: Double.NaN, 0.0)
+        } finally {
+            LeavePrefs.recount(emptyList())
+            LeavePrefs.selectEditing(previousEditing)
+            LeavePrefs.deleteWorkplace(workplace.id)
+        }
+    }
+
     @Test fun dayDutyIsAWorkShiftAndEarnsItsOwnWeight() {
         val duty = task("일근", "2026-09-10")
         assertTrue(duty.isShiftTask())

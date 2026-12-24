@@ -46,7 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Tag
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.memosOn
-import com.bettertick.data.model.HALF_SICK_LEAVE_TYPES
+import com.bettertick.data.model.HALF_DAY_LEAVE_TYPES
 import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.data.model.formatLeaveDays
 import com.bettertick.data.model.isShiftTask
@@ -441,6 +441,8 @@ fun leaveColor(type: String): Color = when (type) {
     "전병가" -> Color(0xFFDA507C)
     "후병가" -> Color(0xFFC85CAD)
     "연차" -> Color(0xFF35B36A)
+    "전반차" -> Color(0xFF31A982)
+    "후반차" -> Color(0xFF58BBA7)
     "특휴" -> Color(0xFFE59A1A)
     else -> Color(0xFF8E6CEF)
 }
@@ -581,7 +583,7 @@ fun ShiftDayPickers(
                     androidx.compose.material3.DropdownMenuItem(
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (type in HALF_SICK_LEAVE_TYPES) "$type · 4시간" else type,
+                                Text(if (type in HALF_DAY_LEAVE_TYPES) "$type · 4시간" else type,
                                     color = leaveColor(type), fontWeight = FontWeight.SemiBold)
                                 leftLabel(l)?.let {
                                     Spacer(Modifier.width(8.dp))
