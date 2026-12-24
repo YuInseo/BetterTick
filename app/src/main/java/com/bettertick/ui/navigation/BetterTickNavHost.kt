@@ -143,7 +143,7 @@ internal fun BottomNavTab(
                     tint = if (selected) colors.onSecondaryContainer else TextSecondary,
                     modifier = Modifier.size(22.dp))
             }
-            Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = if (selected) focus ?: accent else TextSecondary,
+            Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = if (selected) colors.onSecondaryContainer else TextSecondary,
                 fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         } else Icon(
