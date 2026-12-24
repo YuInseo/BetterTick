@@ -168,6 +168,9 @@ fun CalendarScreen(
         onSelectedDateChanged(selectedDate)
     }
     val tasksByDate by viewModel.tasksByDate.collectAsState()
+    // Keep the sharing/menu callbacks' StateFlow populated in month mode
+    // without invalidating the month body when its flat task list changes.
+    val flatTasks = viewModel.allTasks.collectAsState()
     val calLists by viewModel.lists.collectAsState()
     val calTags by viewModel.tags.collectAsState()
     val focusSessions by viewModel.focusSessions.collectAsState()
@@ -468,7 +471,7 @@ fun CalendarScreen(
         val date = selectedDate
         when (viewMode) {
             CalendarViewMode.WEEK, CalendarViewMode.THREE_DAY, CalendarViewMode.DAY -> {
-                val weekTasks by viewModel.allTasks.collectAsState()
+                val weekTasks = flatTasks.value
                 val anchor = date ?: java.time.LocalDate.now()
                 val timelineTasks = remember(weekTasks, filterKey, checkItems) {
                     val base = weekTasks.filter { CalendarPrefs.passesFilter(it) }
@@ -516,7 +519,7 @@ fun CalendarScreen(
             }
 
             CalendarViewMode.LIST -> {
-                val weekTasks by viewModel.allTasks.collectAsState()
+                val weekTasks = flatTasks.value
                 val listTasks = remember(weekTasks, filterKey) { weekTasks.filter { CalendarPrefs.passesFilter(it) } }
                 ListCalendarView(
                     allTasks = listTasks,
