@@ -3,6 +3,7 @@ package com.bettertick.ui.theme
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.MaterialTheme
@@ -10,7 +11,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -22,14 +25,45 @@ fun BetterTickTheme(content: @Composable () -> Unit) {
     val accent = ThemeState.accentColor
     val p = ThemeState.palette
 
-    val colorScheme = if (p.isDark) {
+    val onAccent = ThemeState.onAccentColor
+    val cozy = ThemeState.styleSkin.isCozy
+    val colorScheme = remember(p, accent, onAccent, cozy) {
+        daydriftColorScheme(p, accent, onAccent, cozy)
+    }
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            // Overlay services host Compose in a non-Activity context — only
+            // touch window chrome when we actually own an Activity window.
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            window.statusBarColor = p.background.toArgb()
+            window.navigationBarColor = p.surface.toArgb()
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !p.isDark
+            controller.isAppearanceLightNavigationBars = !p.isDark
+        }
+    }
+
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = BetterTickTypography,
+        shapes = if (cozy) CozyShapes else Shapes(),
+        content = content
+    )
+}
+
+internal fun daydriftColorScheme(
+    p: TickPalette, accent: Color, onAccent: Color, cozy: Boolean
+): ColorScheme {
+    val base = if (p.isDark) {
         darkColorScheme(
             primary = accent,
-            onPrimary = ThemeState.onAccentColor,
+            onPrimary = onAccent,
             primaryContainer = accent.copy(alpha = 0.24f),
             onPrimaryContainer = p.textPrimary,
             secondary = accent,
-            onSecondary = ThemeState.onAccentColor,
+            onSecondary = onAccent,
             secondaryContainer = accent.copy(alpha = 0.18f),
             onSecondaryContainer = p.textPrimary,
             tertiary = accent,
@@ -54,11 +88,11 @@ fun BetterTickTheme(content: @Composable () -> Unit) {
     } else {
         lightColorScheme(
             primary = accent,
-            onPrimary = ThemeState.onAccentColor,
+            onPrimary = onAccent,
             primaryContainer = accent.copy(alpha = 0.12f),
             onPrimaryContainer = p.textPrimary,
             secondary = accent,
-            onSecondary = ThemeState.onAccentColor,
+            onSecondary = onAccent,
             secondaryContainer = accent.copy(alpha = 0.10f),
             onSecondaryContainer = p.textPrimary,
             tertiary = accent,
@@ -82,25 +116,32 @@ fun BetterTickTheme(content: @Composable () -> Unit) {
         )
     }
 
-    val view = LocalView.current
-    if (!view.isInEditMode) {
-        SideEffect {
-            // Overlay services host Compose in a non-Activity context — only
-            // touch window chrome when we actually own an Activity window.
-            val window = (view.context as? Activity)?.window ?: return@SideEffect
-            window.statusBarColor = p.background.toArgb()
-            window.navigationBarColor = p.surface.toArgb()
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !p.isDark
-            controller.isAppearanceLightNavigationBars = !p.isDark
-        }
-    }
+    if (!cozy) return base
+    val selected = accent.copy(alpha = if (p.isDark) .14f else .09f).compositeOver(p.surface)
+    val strongSelection = accent.copy(alpha = if (p.isDark) .22f else .15f).compositeOver(p.surface)
+    val errorInk = if (p.isDark) Color(0xFFFFB4A8) else Color(0xFFA03C33)
+    val errorSurface = errorInk.copy(alpha = if (p.isDark) .16f else .08f).compositeOver(p.surface)
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = BetterTickTypography,
-        shapes = if (ThemeState.styleSkin.isCozy) CozyShapes else Shapes(),
-        content = content
+    // Raised sheets, menus and dialogs stay the colour of the skin, not the accent.
+    // Opaque containers give selection and error states the same contrast on any surface.
+    return base.copy(
+        surfaceTint = Color.Transparent,
+        surfaceContainer = p.card,
+        surfaceContainerHigh = p.card,
+        primaryContainer = strongSelection,
+        onPrimaryContainer = p.textPrimary,
+        secondaryContainer = selected,
+        onSecondaryContainer = p.focusAccent ?: accent,
+        onTertiary = onAccent,
+        tertiaryContainer = selected,
+        onTertiaryContainer = p.textPrimary,
+        inverseSurface = p.textPrimary,
+        inverseOnSurface = p.background,
+        inversePrimary = if (p.isDark) p.background else p.surface,
+        error = errorInk,
+        onError = if (p.isDark) p.background else Color.White,
+        errorContainer = errorSurface,
+        onErrorContainer = errorInk,
     )
 }
 

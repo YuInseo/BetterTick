@@ -401,12 +401,21 @@ internal fun DiaryPage(
                             1 -> "월"; 2 -> "화"; 3 -> "수"; 4 -> "목"
                             5 -> "금"; 6 -> "토"; else -> "일"
                         }
+                        val colors = MaterialTheme.colorScheme
+                        val selectedDayInk = if (cozy) colors.onPrimaryContainer else colors.onPrimary
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
                                 .then(if (cozy) Modifier.fillParentMaxWidth(1f / 7f).padding(horizontal = 2.dp) else Modifier)
                                 .clip(RoundedCornerShape(if (cozy) 16.dp else 10.dp))
-                                .background(if (isSelected) accent else Color.Transparent)
+                                .background(when {
+                                    !isSelected -> Color.Transparent
+                                    cozy -> colors.primaryContainer
+                                    else -> accent
+                                })
+                                .then(if (cozy && isSelected) {
+                                    Modifier.border(1.dp, accent, RoundedCornerShape(16.dp))
+                                } else Modifier)
                                 .testTag("diary-day-$key")
                                 .semantics {
                                     selected = isSelected
@@ -426,7 +435,7 @@ internal fun DiaryPage(
                                 fontSize = 10.sp,
                                 lineHeight = 14.sp,
                                 color = when {
-                                    isSelected -> MaterialTheme.colorScheme.onPrimary.copy(alpha = if (cozy) 1f else .85f)
+                                    isSelected -> selectedDayInk.copy(alpha = if (cozy) 1f else .85f)
                                     day.dayOfWeek.value == 7 -> sunday
                                     day.dayOfWeek.value == 6 -> saturday
                                     else -> TextSecondary
@@ -439,7 +448,7 @@ internal fun DiaryPage(
                                 lineHeight = 19.sp,
                                 fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
                                 color = when {
-                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                    isSelected -> selectedDayInk
                                     isToday -> MaterialTheme.colorScheme.primary
                                     day.dayOfWeek.value == 7 -> sunday
                                     day.dayOfWeek.value == 6 -> saturday
@@ -453,7 +462,7 @@ internal fun DiaryPage(
                                     mood != null -> Text(mood.emoji, fontSize = 15.sp, lineHeight = 20.sp,
                                         maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
                                     entry != null -> Box(Modifier.size(4.dp).background(
-                                        if (isSelected) MaterialTheme.colorScheme.onPrimary else accent,
+                                        if (isSelected) selectedDayInk else accent,
                                         CircleShape
                                     ))
                                 }
