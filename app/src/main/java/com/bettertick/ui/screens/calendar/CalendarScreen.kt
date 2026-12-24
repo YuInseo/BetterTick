@@ -161,7 +161,8 @@ fun CalendarScreen(
     onSelectedDateChanged: (java.time.LocalDate?) -> Unit = {},
     onOpenViewOptions: () -> Unit = {}
 ) {
-    val selectedMonth by viewModel.selectedMonth.collectAsState()
+    // Only the app-bar title observes scroll-driven month changes.
+    val visibleMonth = viewModel.selectedMonth.collectAsState()
     val selectedDate by viewModel.selectedDate.collectAsState()
     androidx.compose.runtime.LaunchedEffect(selectedDate) {
         onSelectedDateChanged(selectedDate)
@@ -183,7 +184,8 @@ fun CalendarScreen(
     // The "current cycle" of each recurring task: its first occurrence from
     // today on (or its last one when the series has ended). Used when
     // 반복 주기 표시 is off so a repeat shows up once instead of every day.
-    val currentCycle: Map<String, java.time.LocalDate> = remember(tasksByDate) {
+    val currentCycle: Map<String, java.time.LocalDate> = remember(tasksByDate, todayDate, repeatCycles) {
+        if (repeatCycles) return@remember emptyMap()
         val next = mutableMapOf<String, java.time.LocalDate>()
         val last = mutableMapOf<String, java.time.LocalDate>()
         tasksByDate.keys.sorted().forEach { d ->
@@ -248,8 +250,8 @@ fun CalendarScreen(
     var selectedTaskDay by remember { mutableStateOf<java.time.LocalDate?>(null) }
     val tags by viewModel.tags.collectAsState()
 
-    val monthFormatter = DateTimeFormatter.ofPattern("M월", Locale.KOREAN)
-    val initialMonth = remember { selectedMonth }
+    val monthFormatter = remember { DateTimeFormatter.ofPattern("M월", Locale.KOREAN) }
+    val initialMonth = remember { viewModel.selectedMonth.value }
 
     /** Date taps: assign the picked task while 할 일 배정하기 is active. */
     val onDatePick: (java.time.LocalDate) -> Unit = { d ->
@@ -312,7 +314,7 @@ fun CalendarScreen(
             title = {
                 if (viewMode == CalendarViewMode.YEAR) {
                     Text(
-                        text = "${selectedMonth.year}",
+                        text = "${visibleMonth.value.year}",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
                         color = SkinHeaderInk,
@@ -321,7 +323,7 @@ fun CalendarScreen(
                 } else {
                     // Timeline / list views follow the shown date, not the
                     // month the month-grid last scrolled to.
-                    val titleMonth = if (viewMode == CalendarViewMode.MONTH) selectedMonth
+                    val titleMonth = if (viewMode == CalendarViewMode.MONTH) visibleMonth.value
                         else java.time.YearMonth.from(selectedDate ?: java.time.LocalDate.now())
                     Text(
                         text = "${titleMonth.year}년 ${titleMonth.format(monthFormatter)}",
@@ -425,6 +427,7 @@ fun CalendarScreen(
                             onClick = {
                                 showMoreMenu = false
                                 val anchor = selectedDate ?: java.time.LocalDate.now()
+                                val selectedMonth = viewModel.selectedMonth.value
                                 val (title, dates) = when (viewMode) {
                                     CalendarViewMode.WEEK -> "${anchor.year}년 ${anchor.monthValue}월 주간 일정" to weekContaining(anchor)
                                     CalendarViewMode.THREE_DAY -> "3일 일정" to listOf(anchor.minusDays(1), anchor, anchor.plusDays(1))
@@ -463,10 +466,9 @@ fun CalendarScreen(
         }
 
         val date = selectedDate
-        val weekTasks by viewModel.allTasks.collectAsState()
-
         when (viewMode) {
             CalendarViewMode.WEEK, CalendarViewMode.THREE_DAY, CalendarViewMode.DAY -> {
+                val weekTasks by viewModel.allTasks.collectAsState()
                 val anchor = date ?: java.time.LocalDate.now()
                 val timelineTasks = remember(weekTasks, filterKey, checkItems) {
                     val base = weekTasks.filter { CalendarPrefs.passesFilter(it) }
@@ -514,8 +516,10 @@ fun CalendarScreen(
             }
 
             CalendarViewMode.LIST -> {
+                val weekTasks by viewModel.allTasks.collectAsState()
+                val listTasks = remember(weekTasks, filterKey) { weekTasks.filter { CalendarPrefs.passesFilter(it) } }
                 ListCalendarView(
-                    allTasks = weekTasks.filter { CalendarPrefs.passesFilter(it) },
+                    allTasks = listTasks,
                     today = java.time.LocalDate.now(),
                     selectedDate = date,
                     onDateSelected = onDatePick,
@@ -1010,12 +1014,14 @@ private fun DragAwareWeekStrip(
     /** Horizontal swipe: -1 = previous week, +1 = next week. */
     onSwipeWeek: (Int) -> Unit = {}
 ) {
-    val selectedWeek = week.take(7)
+    val selectedWeek = remember(week) { week.take(7) }
     val selectedWeekList = remember(selectedWeek) { listOf(selectedWeek) }
     val latestSwipeWeek by androidx.compose.runtime.rememberUpdatedState(onSwipeWeek)
     // Pager-like swipe: the previous / next week sit right beside this one and
     // slide in with the finger, then the selection moves when it settles.
     var swipeX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // Compose neighbor weeks once per gesture; pixel updates only move their layers.
+    val swiping by remember { androidx.compose.runtime.derivedStateOf { swipeX != 0f } }
     var stripWidth by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     val swipeScope = androidx.compose.runtime.rememberCoroutineScope()
     var settleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -1090,7 +1096,7 @@ private fun DragAwareWeekStrip(
                 com.bettertick.ui.screens.calendar.LocalChipShowTime provides false
             ) {
                 // Previous and next weeks, drawn only while swiping.
-                if (swipeX != 0f) {
+                if (swiping) {
                     listOf(-1 to prevWeek, 1 to nextWeek).forEach { (side, weekDays) ->
                         Box(Modifier.fillMaxWidth().graphicsLayer { translationX = swipeX + side * size.width }) {
                             WeekRow(

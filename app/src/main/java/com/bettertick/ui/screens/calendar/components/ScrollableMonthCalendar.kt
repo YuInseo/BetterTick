@@ -99,6 +99,8 @@ fun ScrollableMonthCalendar(
     val scrolling = remember { derivedStateOf { listState.isScrollInProgress } }
     val latestSelect = rememberUpdatedState(onDateSelected)
     val select: (LocalDate) -> Unit = remember { { d -> latestSelect.value(d) } }
+    val latestVisibleMonth = rememberUpdatedState(onVisibleMonthChanged)
+    val monthScores = remember(weeks) { VisibleMonthScores(weeks) }
 
     // When a date is selected, animate the calendar so the week containing
     // that date sits at the top of the viewport — the bottom card then has
@@ -111,28 +113,25 @@ fun ScrollableMonthCalendar(
 
     // Track the month that occupies the largest visible area, weighted by
     // each week's visible height × number of cells belonging to that month.
-    LaunchedEffect(listState, weeks) {
+    LaunchedEffect(listState, monthScores) {
         snapshotFlow {
             val layoutInfo = listState.layoutInfo
             val viewportStart = layoutInfo.viewportStartOffset
             val viewportEnd = layoutInfo.viewportEndOffset
-            val scores = mutableMapOf<YearMonth, Long>()
-            for (item in layoutInfo.visibleItemsInfo) {
-                val week = weeks.getOrNull(item.index) ?: continue
-                val top = item.offset
-                val bottom = item.offset + item.size
-                val visible = (minOf(bottom, viewportEnd) - maxOf(top, viewportStart))
-                    .coerceAtLeast(0)
-                if (visible == 0) continue
-                week.groupingBy { YearMonth.from(it) }.eachCount().forEach { (m, c) ->
-                    scores[m] = (scores[m] ?: 0L) + visible.toLong() * c
-                }
+            monthScores.clear()
+            // This runs for every new scroll position, so keep date conversion,
+            // grouping and map allocations out of the frame path.
+            val visibleItems = layoutInfo.visibleItemsInfo
+            for (i in visibleItems.indices) {
+                val item = visibleItems[i]
+                val visible = minOf(item.offset + item.size, viewportEnd) - maxOf(item.offset, viewportStart)
+                monthScores.add(item.index, visible)
             }
-            scores.maxByOrNull { it.value }?.key
+            monthScores.dominantMonth()
         }
             .filterNotNull()
             .distinctUntilChanged()
-            .collect { onVisibleMonthChanged(it) }
+            .collect { latestVisibleMonth.value(it) }
     }
 
     LazyColumn(
@@ -316,9 +315,11 @@ private fun DayCell(
     val dateAccent = if (focused && focus != null) focus else MaterialTheme.colorScheme.primary
     val maxVisibleTasks = MAX_CHIPS_PER_DAY
     val tasks = lookup.tasksOn(date)
-    val leaveTypes = tasks.mapNotNull { task ->
-        task.takeIf { it.isShiftTask() }?.leaveOn(date)?.takeIf { it in SELECTABLE_LEAVE_TYPES }
-    }.distinct()
+    val leaveTypes = remember(tasks, date) {
+        tasks.mapNotNull { task ->
+            task.takeIf { it.isShiftTask() }?.leaveOn(date)?.takeIf { it in SELECTABLE_LEAVE_TYPES }
+        }.distinct()
+    }
     val leaveInk = leaveTypes.firstOrNull()?.let { calendarLeaveInk(it, ThemeState.isDark) }
     // Only the 1st of a month subscribes to the scrolling state.
     val showMonthChip = date.dayOfMonth == 1 && monthChips?.value == true
