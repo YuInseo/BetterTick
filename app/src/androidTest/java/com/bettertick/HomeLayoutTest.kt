@@ -19,6 +19,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,7 @@ import com.bettertick.ui.components.TickFab
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
 import com.bettertick.ui.screens.calendar.LocalChipShowTime
+import com.bettertick.ui.screens.calendar.detectCalendarPinch
 import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
@@ -119,6 +121,7 @@ class HomeLayoutTest {
         val day = week[1]
         val selected = androidx.compose.runtime.mutableStateOf<LocalDate?>(null)
         val showDarkSelectedWeek = androidx.compose.runtime.mutableStateOf(false)
+        val testedMonthButton = androidx.compose.runtime.mutableStateOf(false)
         val shifts = listOf("비", "주간", "야간", "주간", "야간", "휴", "일근")
         val plans = listOf("산책", "독서", "요가", "장보기", "수영", "도서관", "청소")
         val lookup = TaskDateLookup(weeks.flatten().associateWith { date ->
@@ -149,7 +152,7 @@ class HomeLayoutTest {
                                             textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
-                                if (ThemeState.isDark && !showDarkSelectedWeek.value) {
+                                if (testedMonthButton.value || (ThemeState.isDark && !showDarkSelectedWeek.value)) {
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                         Column(Modifier.padding(horizontal = 8.dp)) {
                                             weeks.forEachIndexed { i, days ->
@@ -169,7 +172,8 @@ class HomeLayoutTest {
                                         }
                                     }
                                     Spacer(Modifier.height(6.dp))
-                                    SelectedDatePanel(lookup.tasksOn(activeDay), activeDay, {}, {}, Modifier.weight(1f))
+                                    SelectedDatePanel(lookup.tasksOn(activeDay), activeDay, {}, {}, Modifier.weight(1f),
+                                        onShowMonth = { testedMonthButton.value = true })
                                 }
                                 Row(Modifier.fillMaxWidth().background(DarkSurface).height(52.dp)) {
                                     tabs.forEach { (tab, label) ->
@@ -216,7 +220,10 @@ class HomeLayoutTest {
                     ThemeState.applyTheme(name, accent, true)
                 }
                 checkFrame(true, "calendar_peach_dark_selected_week")
+                tap(bounds("Show month action") { it.text?.toString() == "월 보기" })
+                awaitCondition("month action returns to month") { testedMonthButton.value }
                 scenario.onActivity {
+                    testedMonthButton.value = false
                     showDarkSelectedWeek.value = false
                     selected.value = null
                 }
@@ -244,6 +251,7 @@ class HomeLayoutTest {
             date to List(3) { n -> Task(id = "scroll-$offset-$n", title = "스크롤 일정 $n") }
         })
         val visible = androidx.compose.runtime.mutableStateOf(january)
+        val pinchCalls = java.util.concurrent.atomic.AtomicInteger()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
@@ -251,7 +259,9 @@ class HomeLayoutTest {
                         Column(Modifier.fillMaxSize().background(DarkBackground).systemBarsPadding()) {
                             Text(visible.value.toString(), Modifier.padding(16.dp))
                             ScrollableMonthCalendar(months, null, lookup, january, {}, { visible.value = it },
-                                Modifier.weight(1f).fillMaxWidth())
+                                Modifier.weight(1f).fillMaxWidth().pointerInput(Unit) {
+                                    detectCalendarPinch { pinchCalls.incrementAndGet() }
+                                })
                         }
                     }
                 }
@@ -268,6 +278,7 @@ class HomeLayoutTest {
             }
             repeat(4) { swipe(h * 3 / 10, h * 8 / 10) }
             bounds("January heading returns after reversing scroll") { it.text?.toString() == "2026-01" }
+            assertEquals("A one-finger fling is not a pinch", 0, pinchCalls.get())
         }
     }
 

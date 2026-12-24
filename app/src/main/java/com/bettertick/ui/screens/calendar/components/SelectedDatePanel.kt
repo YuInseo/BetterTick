@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import com.bettertick.data.model.isShiftTask
+import androidx.compose.material.icons.outlined.CalendarViewMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DragHandle
@@ -43,6 +44,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -134,7 +136,8 @@ fun SelectedDatePanel(
     /** Subtask dragged out of its parent's group (or 분리): (child, day). */
     onUnnest: (Task, LocalDate) -> Unit = { _, _ -> },
     tags: List<Tag> = emptyList(),
-    onCreateTag: suspend (String) -> String = { "" }
+    onCreateTag: suspend (String) -> String = { "" },
+    onShowMonth: (() -> Unit)? = null
 ) {
     val cozy = ThemeState.styleSkin.isCozy
     val listPadding = remember { PaddingValues(vertical = 0.dp) }
@@ -266,7 +269,7 @@ fun SelectedDatePanel(
     val insertAfterId = if (insertAt == others.size) others.lastOrNull()?.id else null
 
     Column(modifier = modifier.fillMaxWidth()) {
-        if (cozy) SelectedDateHeading(selectedDate)
+        if (cozy) SelectedDateHeading(selectedDate, onShowMonth)
 
         // Each root and its descendants form one card. Keep row-level lazy keys
         // and drag bounds so crossing a card gap still supports reorder/nesting.
@@ -930,32 +933,51 @@ private fun EmptyState(modifier: Modifier = Modifier) {
 private val detailDateFormat = DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)
 
 @Composable
-private fun SelectedDateHeading(date: LocalDate) {
+private fun SelectedDateHeading(date: LocalDate, onShowMonth: (() -> Unit)?) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(
+            start = 16.dp, end = 12.dp,
+            top = if (onShowMonth == null) 9.dp else 0.dp,
+            bottom = if (onShowMonth == null) 8.dp else 0.dp
+        ),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = remember(date) { date.format(detailDateFormat) },
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = TextPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        if (date == LocalDate.now()) {
-            Spacer(Modifier.width(8.dp))
-            val accent = MaterialTheme.colorScheme.primary
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = "오늘",
+                text = remember(date) { date.format(detailDateFormat) },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
                 color = TextPrimary,
-                style = MaterialTheme.typography.labelSmall,
-                modifier = Modifier
-                    .background(accent.copy(alpha = .12f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
+            if (date == LocalDate.now()) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "오늘",
+                    color = TextPrimary,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = .12f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
         }
-        Box(Modifier.padding(start = 12.dp).weight(1f).height(1.dp).background(DividerColor))
+        if (onShowMonth == null) {
+            Box(Modifier.padding(start = 8.dp).weight(.5f).height(1.dp).background(DividerColor))
+        } else {
+            TextButton(onClick = onShowMonth, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Icon(Icons.Outlined.CalendarViewMonth, contentDescription = null,
+                    modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("월 보기", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+            }
+        }
     }
 }
 

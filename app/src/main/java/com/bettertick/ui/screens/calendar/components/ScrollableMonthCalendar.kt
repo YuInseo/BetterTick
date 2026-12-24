@@ -73,28 +73,28 @@ private val DayCellBorderColor: Color
  * that flows naturally across shared week rows.
  */
 @Composable
-fun ScrollableMonthCalendar(
+internal fun ScrollableMonthCalendar(
     months: List<YearMonth>,
     selectedDate: LocalDate?,
     lookup: TaskDateLookup,
     initialMonth: YearMonth,
     onDateSelected: (LocalDate) -> Unit,
     onVisibleMonthChanged: (YearMonth) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    grid: MonthCalendarGrid = rememberMonthCalendarGrid(months),
+    initialDate: LocalDate? = null
 ) {
     val today = remember { LocalDate.now() }
-    val weeks = remember(months) { buildWeeks(months) }
-    val initialIndex = remember(weeks, initialMonth) {
-        val target = initialMonth.atDay(1)
-        weeks.indexOfFirst { it.contains(target) }.coerceAtLeast(0)
+    val weeks = grid.weeks
+    val initialIndex = remember(grid, initialMonth, initialDate) {
+        val monthStart = grid.weekIndexFor(initialMonth.atDay(1)).coerceAtLeast(0)
+        // Reopening from a late date keeps that week visible without putting
+        // the following month at the top while the panel was being dismissed.
+        val anchor = initialDate?.let(grid::weekIndexFor) ?: -1
+        maxOf(monthStart, anchor - 2)
     }
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
-    // Each week with its 7 border edges, built once — the rows get one
-    // stable (@Immutable) value instead of the whole weeks list, so a row
-    // whose inputs didn't change is skipped while scrolling.
-    val calendarWeeks = remember(weeks) {
-        weeks.indices.map { w -> CalendarWeek(weeks[w], List(7) { d -> computeBorderEdges(w, d, weeks) }) }
-    }
+    val calendarWeeks = grid.rows
     // Read only by the cell showing the 1st of a month, not by every row.
     val scrolling = remember { derivedStateOf { listState.isScrollInProgress } }
     val latestSelect = rememberUpdatedState(onDateSelected)
@@ -105,9 +105,9 @@ fun ScrollableMonthCalendar(
     // When a date is selected, animate the calendar so the week containing
     // that date sits at the top of the viewport — the bottom card then has
     // room to stretch upward as the dominant content.
-    LaunchedEffect(selectedDate, weeks) {
+    LaunchedEffect(selectedDate, grid) {
         val target = selectedDate ?: return@LaunchedEffect
-        val idx = weeks.indexOfFirst { it.contains(target) }
+        val idx = grid.weekIndexFor(target)
         if (idx >= 0) listState.animateScrollToItem(idx)
     }
 
@@ -176,7 +176,27 @@ fun weekContaining(date: LocalDate): List<LocalDate> {
     return (0..6).map { sunday.plusDays(it.toLong()) }
 }
 
-/** Build continuous weeks covering all [months], with Sunday-starting rows. */
+/** Keep calendar geometry across the month ↔ day switch, and refresh it for a new week-start preference. */
+@Composable
+internal fun rememberMonthCalendarGrid(months: List<YearMonth>): MonthCalendarGrid {
+    val weekStart = com.bettertick.ui.theme.AppPrefs.weekStart
+    return remember(months, weekStart) { MonthCalendarGrid(buildWeeks(months)) }
+}
+
+internal class MonthCalendarGrid(val weeks: List<List<LocalDate>>) {
+    val rows = weeks.indices.map { w ->
+        CalendarWeek(weeks[w], List(7) { d -> computeBorderEdges(w, d, weeks) })
+    }
+
+    fun weekIndexFor(date: LocalDate): Int {
+        val start = weeks.firstOrNull()?.firstOrNull() ?: return -1
+        val dayIndex = date.toEpochDay() - start.toEpochDay()
+        if (dayIndex < 0 || dayIndex >= weeks.size.toLong() * 7) return -1
+        return (dayIndex / 7).toInt()
+    }
+}
+
+/** Build continuous weeks covering all [months], honoring the chosen starting day. */
 private fun buildWeeks(months: List<YearMonth>): List<List<LocalDate>> {
     if (months.isEmpty()) return emptyList()
     val firstMonth = months.first()
@@ -222,7 +242,7 @@ fun WeekRow(
 
 /** One week of days with their border edges; immutable so rows can skip. */
 @androidx.compose.runtime.Immutable
-private class CalendarWeek(val days: List<LocalDate>, val edges: List<BorderEdges>)
+internal class CalendarWeek(val days: List<LocalDate>, val edges: List<BorderEdges>)
 
 @Composable
 private fun CalendarWeekRow(
@@ -267,7 +287,7 @@ private fun CalendarWeekRow(
 private const val MAX_CHIPS_PER_DAY = 3
 
 @androidx.compose.runtime.Immutable
-private data class BorderEdges(
+internal data class BorderEdges(
     val top: Boolean,
     val right: Boolean,
     val bottom: Boolean,
@@ -349,14 +369,10 @@ private fun DayCell(
                 .then(
                     when {
                         isSelected && (cozy || leaveInk != null) -> Modifier
-                            .clip(badgeShape)
-                            .background(selectedDateBadgeTint(leaveInk ?: dateAccent))
+                            .background(selectedDateBadgeTint(leaveInk ?: dateAccent), badgeShape)
                             .border(if (cozy) 1.dp else 1.5.dp, dateAccent, badgeShape)
-                        isSelected -> Modifier
-                            .clip(badgeShape)
-                            .background(dateAccent)
+                        isSelected -> Modifier.background(dateAccent, badgeShape)
                         isToday -> Modifier
-                            .clip(badgeShape)
                             .border(if (cozy) 1.dp else 1.5.dp,
                                 if (cozy) dateAccent.copy(alpha = .78f) else dateAccent, badgeShape)
                         else -> Modifier
@@ -457,14 +473,16 @@ fun CalendarTaskChip(
             ?.takeIf { it != java.time.LocalTime.MIDNIGHT }
             ?.let { "${it.hour}:${if (it.minute < 10) "0" else ""}${it.minute} " } ?: ""
     } else ""
+    val chipShape = if (ThemeState.styleSkin.isCozy) CozyCalendarChipShape else ClassicCalendarChipShape
+    val bar = colors.bar
+    // Filled/tinted chips don't need a clipping layer: just draw the rounded background.
+    // Only a leading stripe must be clipped at its ends.
+    val chipPaint = if (bar == null) Modifier.background(colors.background, chipShape)
+        else Modifier.clip(chipShape).background(colors.background).drawBehind {
+            drawRect(bar, size = size.copy(width = 1.5.dp.toPx()))
+        }
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(if (ThemeState.styleSkin.isCozy) 4.dp else 2.dp))
-            .background(colors.background)
-            .then(if (colors.bar == null) Modifier else Modifier.drawBehind {
-                // Paint inside the existing padding so a stripe cannot displace the start time.
-                drawRect(colors.bar, size = size.copy(width = 1.5.dp.toPx()))
-            }),
+        modifier = modifier.then(chipPaint),
         verticalAlignment = Alignment.CenterVertically
     ) {
         val decoration = if (task.isCompleted) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
@@ -487,6 +505,9 @@ fun CalendarTaskChip(
             modifier = Modifier.padding(top = 1.dp, bottom = 1.dp, end = 2.dp))
     }
 }
+
+private val CozyCalendarChipShape = RoundedCornerShape(4.dp)
+private val ClassicCalendarChipShape = RoundedCornerShape(2.dp)
 
 /** Translucent badge keeps leave ink legible without adding a solid color block. */
 internal fun selectedDateBadgeTint(ink: Color): Color = ink.copy(alpha = .12f)
