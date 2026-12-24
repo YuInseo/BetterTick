@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.ui.screens.calendar.components.calendarLeaveInk
+import com.bettertick.ui.screens.calendar.components.selectedDateBadgeTint
 import com.bettertick.ui.screens.calendar.skinFilledChip
 import com.bettertick.widget.theme.WidgetPalette
 import org.junit.Assert.*
@@ -39,6 +40,11 @@ class StyleSkinTest {
                 assertTrue(contrast(p.textPrimary, p.surface) >= 4.5)
                 assertTrue(contrast(p.textPrimary, p.surfaceVariant) >= 4.5)
                 assertTrue(contrast(accent, p.card) >= 4.5)
+                val badgeAccent = p.focusAccent ?: accent
+                val selectedDate = selectedDateBadgeTint(badgeAccent).compositeOver(p.background)
+                assertTrue(contrast(p.textPrimary, selectedDate) >= 4.5)
+                assertTrue(contrast(badgeAccent, selectedDate) >= 3.0)
+                assertTrue(contrast(accent.copy(alpha = .78f).compositeOver(p.background), p.background) >= 3.0)
                 val tab = accent.copy(alpha = if (dark) .16f else .12f).compositeOver(p.surface)
                 assertTrue(contrast(p.focusAccent ?: accent, tab) >= 4.5)
                 skin.headerColors(dark).forEach { assertTrue(contrast(p.textPrimary, it) >= 4.5) }
@@ -58,7 +64,7 @@ class StyleSkinTest {
                 assertTrue(p.card.luminance() > p.background.luminance())
                 for (kind in SELECTABLE_LEAVE_TYPES) {
                     val ink = calendarLeaveInk(kind, dark, cozy = true)
-                    val selected = ink.copy(alpha = .12f).compositeOver(p.background)
+                    val selected = selectedDateBadgeTint(ink).compositeOver(p.background)
                     assertTrue("$skin $dark $kind", contrast(ink, selected) >= 4.5)
                 }
                 for (base in samples + requireNotNull(skin.accent(dark))) {
