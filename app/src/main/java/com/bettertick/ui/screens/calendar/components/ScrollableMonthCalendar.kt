@@ -491,6 +491,8 @@ internal fun calendarLeaveInk(type: String, dark: Boolean, cozy: Boolean = Theme
         "전병가" -> Color(0xFFAB315A)
         "후병가" -> Color(0xFF923877)
         "연차" -> Color(0xFF1D7440)
+        "전반차" -> Color(0xFF187459)
+        "후반차" -> Color(0xFF216D62)
         "특휴" -> Color(0xFF8F5907)
         else -> Color(0xFF6D44C9) // 지휴
     }

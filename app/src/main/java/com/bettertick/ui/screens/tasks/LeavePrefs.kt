@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bettertick.data.model.KoreanHolidays
 import com.bettertick.data.model.LEAVE_TYPES
-import com.bettertick.data.model.HALF_SICK_LEAVE_TYPES
+import com.bettertick.data.model.HALF_DAY_LEAVE_TYPES
 import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.data.model.formatLeaveDays
 import com.bettertick.data.model.leaveAllowanceType
@@ -633,19 +633,19 @@ object LeavePrefs {
         return (java.time.temporal.ChronoUnit.DAYS.between(day, to.toLocalDate()) + 1).toInt().coerceIn(1, 7)
     }
 
-    /** Deduplicate each leave choice by day, then combine portions into the sick allowance. */
+    /** Deduplicate each leave choice by day, then combine portions into their shared allowance. */
     private fun weightedLeaves(tasks: List<Task>): List<Triple<LocalDate, String, Double>> =
         tasks.flatMap { t ->
             t.leaveEntries().map { (day, type) ->
-                Triple(day, type, if (type in HALF_SICK_LEAVE_TYPES) 0.5 else leaveDays(t, day).toDouble())
+                Triple(day, type, if (type in HALF_DAY_LEAVE_TYPES) 0.5 else leaveDays(t, day).toDouble())
             }
         }
             .groupBy { it.first to it.second }
             .map { (_, list) -> list.maxByOrNull { it.third }!! }
             .groupBy { it.first to leaveAllowanceType(it.second) }
             .map { (key, list) ->
-                // A whole sick day covers any same-day partial records, never charge twice.
-                val full = list.filterNot { it.second in HALF_SICK_LEAVE_TYPES }.maxOfOrNull { it.third }
+                // A whole leave day covers any same-day partial records, never charge twice.
+                val full = list.filterNot { it.second in HALF_DAY_LEAVE_TYPES }.maxOfOrNull { it.third }
                 Triple(key.first, key.second, full ?: list.sumOf { it.third })
             }
 
