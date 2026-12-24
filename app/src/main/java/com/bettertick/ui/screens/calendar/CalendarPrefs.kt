@@ -32,7 +32,7 @@ enum class CalendarColorBy(val key: String, val label: String, val description: 
 
 /** 캘린더 ⋮ > 옵션 보기 > 스타일 — how task chips/blocks are painted. */
 enum class CalendarChipStyle(val key: String, val label: String, val description: String) {
-    FILLED("filled", "채우기", "색상으로 채운 블록에 흰 글씨"),
+    FILLED("filled", "채우기", "색상으로 채운 블록"),
     TINTED("tinted", "연한 배경", "연한 색 배경에 색상 글씨"),
     OUTLINED("outlined", "테두리", "왼쪽 색 막대와 연한 배경")
 }
@@ -293,24 +293,9 @@ internal fun skinFilledChip(
     if (focused && palette.focusAccent != null) {
         return ChipColors(palette.focusAccent, palette.background, bar = base)
     }
-    if (!palette.isDark && base.luminance() <= .18f) return ChipColors(base, Color.White)
-
-    // Expand the channel range at constant hue. Stop before any channel clips.
-    val peak = maxOf(base.red, base.green, base.blue)
-    val range = peak - minOf(base.red, base.green, base.blue)
-    val boost = if (range == 0f) 1f else minOf(1.45f, peak / range)
-    fun channel(value: Float) = (peak - (peak - value) * boost).coerceAtLeast(0f)
-    val rich = Color(channel(base.red), channel(base.green), channel(base.blue),
-        alpha = if (palette.isDark) .62f else .82f).compositeOver(palette.background)
-
-    // Dim bright fills uniformly to keep the hue and contrast with light text.
-    val light = rich.luminance()
-    val limit = if (palette.isDark) .13f else .15f
-    val fill = if (light <= limit) rich else {
-        val scale = kotlin.math.sqrt(limit / light)
-        Color(rich.red * scale, rich.green * scale, rich.blue * scale)
-    }
-    return ChipColors(fill, if (palette.isDark) palette.textPrimary else Color.White)
+    // Keep the category hue, but let the page colour lead instead of boosting saturation.
+    val fill = base.copy(alpha = if (palette.isDark) .34f else .25f).compositeOver(palette.background)
+    return ChipColors(fill, palette.textPrimary)
 }
 
 /**
