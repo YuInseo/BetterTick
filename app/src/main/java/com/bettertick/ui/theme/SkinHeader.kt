@@ -24,10 +24,9 @@ fun Modifier.skinHeader(
     return clip(RoundedCornerShape(bottomStart = 23.dp, bottomEnd = 23.dp)).drawWithCache {
         val color = Brush.horizontalGradient(skin.headerColors(dark))
         val ink = skin.accent(dark) ?: Color.White
-        val wash = ink.copy(alpha = if (dark) .17f else .14f)
-        val thread = ink.copy(alpha = .32f)
-        val highlight = (skin.palette(dark).focusAccent ?: ink).copy(alpha = if (dark) .82f else .68f)
-        val radius = 9.dp.toPx()
+        val wash = ink.copy(alpha = if (dark) .13f else .11f)
+        val dot = ink.copy(alpha = if (dark) .28f else .22f)
+        val radius = 7.dp.toPx()
         val star = Path().apply {
             moveTo(0f, -radius)
             quadraticBezierTo(.16f * radius, -.16f * radius, radius * .8f, 0f)
@@ -37,11 +36,10 @@ fun Modifier.skinHeader(
         }
         onDrawBehind {
             drawRect(color)
-            drawCircle(wash, size.height * .88f, Offset(size.width * .8f, size.height * 1.53f))
-            var x = 13.dp.toPx()
+            var x = 22.dp.toPx()
             var i = 0
             while (x < size.width) {
-                val y = if (i % 2 == 0) size.height * .17f else size.height * .76f
+                val y = if (i % 2 == 0) size.height * .14f else size.height * .84f
                 val center = Offset(x, y)
                 when (skin) {
                     StyleSkin.LAVENDER -> translate(x, y) { drawPath(star, wash) }
@@ -51,7 +49,7 @@ fun Modifier.skinHeader(
                                 drawCircle(wash, radius * .47f, Offset(x, y - radius * .64f))
                             }
                         }
-                        drawCircle(highlight, radius * .22f, center, alpha = .65f)
+                        drawCircle(dot, radius * .20f, center)
                     }
                     StyleSkin.SAGE -> repeat(4) { petal ->
                         rotate(90f * petal + 30f, center) {
@@ -61,9 +59,10 @@ fun Modifier.skinHeader(
                     }
                     StyleSkin.CLASSIC -> Unit
                 }
-                drawCircle(if (i % 3 == 0) highlight else thread, 1.45.dp.toPx(),
-                    Offset(x + radius * 1.8f, y + if (i % 2 == 0) radius * .56f else -radius * .54f))
-                x += 47.dp.toPx()
+                if (i % 3 == 1) {
+                    drawCircle(dot, 1.dp.toPx(), Offset(x + radius * 1.6f, y - radius * .5f))
+                }
+                x += 78.dp.toPx()
                 i++
             }
         }

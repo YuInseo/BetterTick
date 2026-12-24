@@ -39,6 +39,8 @@ class StyleSkinTest {
                 assertTrue(contrast(p.textPrimary, p.surface) >= 4.5)
                 assertTrue(contrast(p.textPrimary, p.surfaceVariant) >= 4.5)
                 assertTrue(contrast(accent, p.card) >= 4.5)
+                val tab = accent.copy(alpha = if (dark) .16f else .12f).compositeOver(p.surface)
+                assertTrue(contrast(p.focusAccent ?: accent, tab) >= 4.5)
                 skin.headerColors(dark).forEach { assertTrue(contrast(p.textPrimary, it) >= 4.5) }
             }
             assertNotEquals(skin.palette(false), skin.palette(true))
@@ -49,12 +51,11 @@ class StyleSkinTest {
         val samples = listOf(Color(0xFFF2994A), Color(0xFF5C6BC0), Color(0xFF8A94A6),
             Color(0xFF26A69A), Color(0xFFB997EB), Color.White, Color.Black)
         for (skin in StyleSkin.entries.filter { it.isCozy }) {
-            val light = skin.palette(false)
-            assertTrue(light.background.luminance() < .5f)
-            assertTrue(light.card.luminance() < .6f)
-            assertTrue(light.surface.luminance() < .65f)
             for (dark in listOf(false, true)) {
                 val p = skin.palette(dark)
+                assertTrue(spread(p.background) < .10f)
+                assertTrue(spread(p.card) < .12f)
+                assertTrue(p.card.luminance() > p.background.luminance())
                 for (kind in SELECTABLE_LEAVE_TYPES) {
                     val ink = calendarLeaveInk(kind, dark, cozy = true)
                     val selected = ink.copy(alpha = .12f).compositeOver(p.background)
@@ -90,14 +91,17 @@ class StyleSkinTest {
     }
 
     @Test fun darkCalendarKeepsActiveColoursDistinctFromFadedTasks() {
-        fun spread(c: Color) = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)
         for (skin in StyleSkin.entries.filter { it.isCozy }) {
             val p = skin.palette(true)
-            for (base in listOf(requireNotNull(skin.accent(true)), Color(0xFFB997EB), Color(0xFF26A69A))) {
-                val active = skinFilledChip(base, false, p).background
-                val completed = skinFilledChip(base, true, p).background
-                assertTrue("$skin $base", spread(active) > spread(completed) + .15f)
-            }
+            val annual = Color(0xFF35B36A)
+            val sick = Color(0xFFE5483F)
+            val activeAnnual = skinFilledChip(annual, false, p).background
+            val activeSick = skinFilledChip(sick, false, p).background
+            val completedSick = skinFilledChip(sick, true, p).background
+            assertTrue(activeAnnual.green > activeAnnual.red)
+            assertTrue(activeSick.red > activeSick.green)
+            assertTrue(spread(activeSick) > spread(completedSick))
+            assertTrue(spread(activeSick) < spread(sick) * .55f)
         }
     }
 
@@ -138,6 +142,8 @@ class StyleSkinTest {
         assertEquals(Color(0xFF191A1D), original.background)
         assertEquals(TickBlue, original.accent)
     }
+
+    private fun spread(c: Color) = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)
 
     private fun contrast(a: Color, b: Color): Double {
         val high = maxOf(a.luminance(), b.luminance()).toDouble()

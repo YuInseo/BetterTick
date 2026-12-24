@@ -39,10 +39,10 @@ fun TickFab(
         modifier = modifier
             .size(size)
             .shadow(
-                elevation = if (cozy) 3.dp else 6.dp,
+                elevation = if (cozy) 2.dp else 6.dp,
                 shape = shape,
-                ambientColor = accent,
-                spotColor = accent
+                ambientColor = if (cozy) ThemeState.palette.background else accent,
+                spotColor = if (cozy) ThemeState.palette.background else accent
             )
             .clip(shape)
             .background(if (softSurface) ThemeState.palette.surfaceVariant else accent)
