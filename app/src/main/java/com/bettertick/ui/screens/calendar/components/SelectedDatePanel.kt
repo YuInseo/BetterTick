@@ -181,11 +181,10 @@ fun SelectedDatePanel(
     val descendants = remember(active, depths) {
         descendantCounts(IntArray(active.size) { depths[active[it].id] ?: 0 })
     }
-    val others = remember(active, descendants, draggedIndex) {
-        if (draggedIndex < 0) active else {
-            val endOfBranch = draggedIndex + descendants[draggedIndex] + 1
-            active.take(draggedIndex) + active.drop(endOfBranch)
-        }
+    val endOfBranch = if (draggedIndex < 0) -1 else draggedIndex + descendants[draggedIndex] + 1
+    val draggedBranch = if (draggedIndex < 0) emptyList() else active.subList(draggedIndex, endOfBranch)
+    val others = remember(active, draggedIndex, endOfBranch) {
+        if (draggedIndex < 0) active else active.take(draggedIndex) + active.drop(endOfBranch)
     }
     // Over the middle of a row = nest under it; near a row's edge = reorder.
     val nestTarget: Task? = localDrag?.currentOffset?.let { p ->
