@@ -11,7 +11,10 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,11 +60,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Tag
@@ -77,6 +80,7 @@ import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.priorityColor
+import com.bettertick.ui.theme.readableOn
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -200,7 +204,7 @@ fun TaskInputSheet(
         TextField(
             value = text,
             onValueChange = { text = it },
-            placeholder = { Text("무엇을 하고 싶으신가요?", color = TextSecondary) },
+            placeholder = { Text("할 일 제목", color = TextSecondary) },
             colors = sheetFieldColors(),
             visualTransformation = markdownTransformation,
             // Single-line title — Enter / 완료 reliably submits.
@@ -218,6 +222,7 @@ fun TaskInputSheet(
                 day = null,
                 payDate = effDate,
                 focusId = noteFocus,
+                emptyLabel = "메모 추가",
                 pagePath = listOf(text.ifBlank { "새 할 일" }),
                 showBlockActions = showBlockActions,
                 onAdd = { kind, _ ->
@@ -277,21 +282,7 @@ fun TaskInputSheet(
         Spacer(modifier = Modifier.height(8.dp))
 
         // ── Toolbar ─────────────────────────────────────────────────────
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            DateChip(
-                date = effDate,
-                time = effTime,
-                repeating = effRepeat != null,
-                onClick = { showDatePicker = true }
-            )
-
-            Spacer(modifier = Modifier.width(4.dp))
-
+        QuickAddToolbar(effDate, effTime, effRepeat != null, { showDatePicker = true }) {
             Box {
                 ToolbarIcon(
                     icon = if (effPriority > 0) Icons.Filled.Flag else Icons.Outlined.Flag,
@@ -329,36 +320,18 @@ fun TaskInputSheet(
                 tint = if (allTagIds.isNotEmpty() || parsedNewTagNames.isNotEmpty()) MaterialTheme.colorScheme.primary else TextSecondary,
                 onClick = { showTagPicker = true }
             )
-            // List — shows the target list name once it differs from the
-            // screen's own list, the way TickTick labels the move button.
+            // Picked and recognized list names already appear in the chips above.
             val listName = when {
-                effListId.isEmpty() -> null
+                effListId == contextListId -> null
+                effListId.isEmpty() -> "기본함"
                 else -> lists.firstOrNull { it.id == effListId }?.name
             }
-            if (listName != null && effListId != contextListId) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .clickable { showListPicker = true }
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Outlined.MoveToInbox, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text(
-                        listName, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.width(56.dp)
-                    )
-                }
-            } else {
-                ToolbarIcon(
-                    icon = Icons.Outlined.MoveToInbox,
-                    description = "목록",
-                    tint = TextSecondary,
-                    onClick = { showListPicker = true }
-                )
-            }
+            ToolbarIcon(
+                icon = Icons.Outlined.MoveToInbox,
+                description = if (listName == null) "목록" else "목록, $listName",
+                tint = if (listName == null) TextSecondary else MaterialTheme.colorScheme.primary.readableOn(DarkSurface),
+                onClick = { showListPicker = true }
+            )
             Box {
                 ToolbarIcon(
                     icon = Icons.Outlined.MoreHoriz,
@@ -488,9 +461,32 @@ private fun sheetFieldColors() = TextFieldDefaults.colors(
     cursorColor = MaterialTheme.colorScheme.primary
 )
 
+/** Wrap the entire action row when a long date or time would squeeze out Send. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun QuickAddToolbar(
+    date: LocalDate?, time: LocalTime?, repeating: Boolean, onDate: () -> Unit,
+    actions: @Composable RowScope.() -> Unit
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(Modifier.align(Alignment.CenterVertically)) {
+            DateChip(date, time, repeating, onDate)
+        }
+        Row(
+            modifier = Modifier.weight(1f).align(Alignment.CenterVertically),
+            verticalAlignment = Alignment.CenterVertically,
+            content = actions
+        )
+    }
+}
+
 @Composable
 private fun ToolbarIcon(icon: ImageVector, description: String, tint: Color, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(40.dp)) {
+    IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
         Icon(icon, contentDescription = description, tint = tint, modifier = Modifier.size(22.dp))
     }
 }
@@ -500,11 +496,13 @@ private fun ToolbarIcon(icon: ImageVector, description: String, tint: Color, onC
 private fun DateChip(date: LocalDate?, time: LocalTime?, repeating: Boolean, onClick: () -> Unit) {
     val today = LocalDate.now()
     val accent = MaterialTheme.colorScheme.primary
-    val color = when {
+    val tint = when {
         date == null -> TextSecondary
         date.isBefore(today) -> OverdueRed
         else -> accent
     }
+    val fill = if (date == null) Color.Transparent else tint.copy(alpha = .15f)
+    val color = tint.readableOn(fill.compositeOver(DarkSurface))
     val dayLabel = when (date) {
         null -> "날짜"
         today -> "오늘"
@@ -516,8 +514,8 @@ private fun DateChip(date: LocalDate?, time: LocalTime?, repeating: Boolean, onC
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (date == null) Color.Transparent else color.copy(alpha = 0.15f))
+            .clip(RoundedCornerShape(12.dp))
+            .background(fill)
             .clickable { onClick() }
             .padding(horizontal = 8.dp, vertical = 5.dp)
     ) {
@@ -529,7 +527,7 @@ private fun DateChip(date: LocalDate?, time: LocalTime?, repeating: Boolean, onC
         )
         if (date != null) {
             Spacer(modifier = Modifier.width(4.dp))
-            Text(label, color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(label, Modifier.weight(1f, fill = false), color = color, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             if (repeating) {
                 Spacer(modifier = Modifier.width(3.dp))
                 Icon(Icons.Outlined.Repeat, null, tint = color, modifier = Modifier.size(14.dp))

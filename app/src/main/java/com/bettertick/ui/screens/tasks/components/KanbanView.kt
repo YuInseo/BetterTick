@@ -70,7 +70,12 @@ fun KanbanView(
 
     val activeTasks = tasks.filter { !it.isCompleted && !it.isAbandoned }
     val columnNames = list.kanbanColumns
-    val filtered = activeTasks.filter { it.kanbanColumn == selectedColumn }
+    // Older cards moved between lists can reference a column this board never had.
+    val current = selectedColumn.takeIf { it in columnNames }.orEmpty()
+    val filtered = activeTasks.filter { task ->
+        if (current.isEmpty()) task.kanbanColumn.isEmpty() || task.kanbanColumn !in columnNames
+        else task.kanbanColumn == current
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Column chip strip. "미분류" stays first so tasks without an assigned
@@ -85,14 +90,14 @@ fun KanbanView(
             item {
                 ColumnChip(
                     label = "미분류",
-                    selected = selectedColumn == "",
+                    selected = current.isEmpty(),
                     onClick = { onColumnSelected("") }
                 )
             }
             items(columnNames) { name ->
                 ColumnChip(
                     label = name,
-                    selected = selectedColumn == name,
+                    selected = current == name,
                     onClick = { onColumnSelected(name) }
                 )
             }
@@ -120,6 +125,7 @@ fun KanbanView(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 12.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 80.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(filtered, key = { it.id }) { task ->

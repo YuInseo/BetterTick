@@ -66,7 +66,8 @@ fun QuickAddDraft.toTask(tagIds: List<String>, contextListId: String = "", kanba
         priority = priority,
         tagIds = tagIds.distinct(),
         listId = listId ?: contextListId,
-        kanbanColumn = kanbanColumn,
+        // A column belongs to the board that opened the sheet, never a newly chosen list.
+        kanbanColumn = if (listId == null || listId == contextListId) kanbanColumn else "",
         // 설정 > 일반 > 새 할일을 맨 위에 추가
         sortOrder = if (com.bettertick.ui.theme.AppPrefs.newTaskOnTop) -System.currentTimeMillis()
             else System.currentTimeMillis()

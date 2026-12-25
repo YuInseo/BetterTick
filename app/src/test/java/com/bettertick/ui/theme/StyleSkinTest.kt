@@ -42,6 +42,16 @@ class StyleSkinTest {
         }
     }
 
+    @Test fun quickAddDatesKeepContrastAcrossSkins() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            for (tint in listOfNotNull(skin.accent(dark), p.focusAccent, TickBlue, OverdueRed, Color.White, Color.Black, Color(0xFFD5DBDB))) {
+                val fill = tint.copy(alpha = .15f).compositeOver(p.surface)
+                assertTrue("$skin $dark quick add date", contrast(tint.readableOn(fill), fill) >= 4.5)
+            }
+        }
+    }
+
     @Test fun photoGroupLabelsAndEditorControlsKeepContrast() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)
