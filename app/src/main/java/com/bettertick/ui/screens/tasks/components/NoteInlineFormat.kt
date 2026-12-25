@@ -102,12 +102,12 @@ internal fun toggleInlineMark(value: TextFieldValue, mark: InlineMark): TextFiel
 /** Hides markers and styles the runs; offsets are mapped so the caret never lands oddly. */
 internal data class InlineFormatTransformation(
     private val linkColor: Color, private val codeBackground: Color, private val highlight: Color,
-    private val paycheck: String? = null
+    private val values: NoteValues = NoteValues()
 ) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
         val parse = parseInline(raw)
-        val tokens = if (paycheck != null) paycheckTokens(raw).iterator() else emptyList<IntRange>().iterator()
+        val tokens = values.resolve(raw).iterator()
         var token = if (tokens.hasNext()) tokens.next() else null
         if (parse.spans.isEmpty() && token == null) return TransformedText(text, OffsetMapping.Identity)
         val toShown = IntArray(raw.length + 1)
@@ -115,13 +115,14 @@ internal data class InlineFormatTransformation(
         val shown = StringBuilder()
         var i = 0
         while (i < raw.length) {
-            val range = token
-            if (range != null && i == range.first && paycheck != null) {
+            val match = token
+            if (match != null && i == match.range.first) {
+                val (range, value) = match
                 // Treat the whole variable as one value. Taps land on the nearest edge.
                 val end = range.last + 1
-                for (j in range) toShown[j] = shown.length + if (j - i < end - j) 0 else paycheck.length
-                for (j in paycheck.indices) toRaw += if (j * 2 < paycheck.length) i else end
-                shown.append(paycheck)
+                for (j in range) toShown[j] = shown.length + if (j - i < end - j) 0 else value.length
+                for (j in value.indices) toRaw += if (j * 2 < value.length) i else end
+                shown.append(value)
                 i = end
                 token = if (tokens.hasNext()) tokens.next() else null
                 continue

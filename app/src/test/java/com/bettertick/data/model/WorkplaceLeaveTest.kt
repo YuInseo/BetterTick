@@ -18,6 +18,80 @@ class WorkplaceLeaveTest {
         return Task(title = "주간", dueDate = ts, createdAt = ts, updatedAt = ts, leaves = mapOf(date to "병가"))
     }
 
+    private fun withWorkplace(block: () -> Unit) {
+        val oldId = LeavePrefs.editingId
+        val workplace = LeavePrefs.addWorkplace("이월 테스트", day("2032-02-29"), day("2038-12-31"))
+        try {
+            LeavePrefs.selectEditing(workplace.id)
+            LeavePrefs.recount(emptyList())
+            block()
+        } finally {
+            LeavePrefs.deleteWorkplace(workplace.id)
+            LeavePrefs.selectEditing(oldId)
+            LeavePrefs.recount(emptyList())
+        }
+    }
+
+    @Test fun onlyPositiveUnusedDaysRollForwardStartingWithTheChosenPeriod() = withWorkplace {
+        val dec = day("2033-12-31")
+        val jan = day("2034-01-01")
+        val half = sickDay("2033-03-01").copy(id = "half", leaves = mapOf("2033-03-01" to "후병가"))
+        LeavePrefs.updateQuota("병가", 5)
+        LeavePrefs.updateQuota("연차", 15)
+        LeavePrefs.recount(listOf(half))
+        assertEquals(false, LeavePrefs.carryEnabled("병가", dec))
+        assertEquals(5.0, LeavePrefs.remaining("병가", jan))
+        LeavePrefs.updateCarry("병가", dec, true)
+        assertEquals(4.5, LeavePrefs.remaining("병가", dec))
+        assertEquals(9.5, LeavePrefs.remaining("전병가", jan))
+        assertEquals(14.5, LeavePrefs.remaining("병가", jan.plusYears(1)))
+        assertEquals(15.0, LeavePrefs.remaining("연차", jan))
+        assertEquals(10.0, LeavePrefs.previewRemaining(jan, half, half.copy(leaves = emptyMap()))["병가"])
+        LeavePrefs.updateCarry("병가", jan, false)
+        assertEquals(9.5, LeavePrefs.remaining("병가", jan))
+        assertEquals(5.0, LeavePrefs.remaining("병가", jan.plusYears(1)))
+        LeavePrefs.updateCarry("병가", jan, true)
+        assertEquals(14.5, LeavePrefs.remaining("병가", jan.plusYears(1)))
+        LeavePrefs.updateMonthTotal("병가", dec, 0)
+        assertEquals(-0.5, LeavePrefs.remaining("병가", dec))
+        assertEquals(5.0, LeavePrefs.remaining("병가", jan))
+    }
+
+    @Test fun monthlyCarryUsesManualTotalsExactlyAndDoesNotMixWorkplaces() = withWorkplace {
+        val dec = day("2033-12-31")
+        val jan = day("2034-01-01")
+        LeavePrefs.updateMonthTotal("특휴", dec, 3)
+        LeavePrefs.updateCarry("특휴", dec, true)
+        assertEquals(3.0, LeavePrefs.remaining("특휴", jan))
+        LeavePrefs.updateMonthTotal("특휴", jan, 1)
+        assertEquals(1.0, LeavePrefs.remaining("특휴", jan.plusDays(4)))
+        assertEquals(1.0, LeavePrefs.remaining("특휴", jan.plusMonths(1)))
+        LeavePrefs.updateMonthTotal("특휴", jan, null)
+        assertEquals(3.0, LeavePrefs.remaining("특휴", jan.plusMonths(1)))
+        val next = LeavePrefs.addWorkplace("다음 회사", jan, null)
+        try {
+            assertEquals(false, LeavePrefs.carryEnabled("특휴", jan))
+            assertNull(LeavePrefs.remaining("특휴", jan))
+            LeavePrefs.updateCarry("특휴", jan, true)
+            assertNull(LeavePrefs.remaining("특휴", jan.plusMonths(1)))
+        } finally { LeavePrefs.deleteWorkplace(next.id) }
+    }
+
+    @Test fun serviceYearCarryRespectsLeapDayAnniversariesAndNoReset() = withWorkplace {
+        val start = day("2032-02-29")
+        LeavePrefs.updatePeriod("연차", LeavePeriod.SERVICE_YEAR)
+        LeavePrefs.updateQuota("연차", 15)
+        LeavePrefs.updateServiceQuota("연차", 2, 16)
+        LeavePrefs.updateCarry("연차", start, true)
+        assertEquals(15.0, LeavePrefs.remaining("연차", day("2033-02-27")))
+        assertEquals(31.0, LeavePrefs.remaining("연차", day("2033-02-28")))
+        assertEquals(61.0, LeavePrefs.remaining("연차", day("2036-02-28")))
+        assertEquals(76.0, LeavePrefs.remaining("연차", day("2036-02-29")))
+        LeavePrefs.updatePeriod("연차", LeavePeriod.NONE)
+        assertNull(LeavePrefs.carryEnabled("연차", start))
+        assertEquals(15.0, LeavePrefs.remaining("연차", day("2036-02-29")))
+    }
+
     @Test fun eachDayCountsTowardTheWorkplaceItFallsIn() {
         // Earlier workplaces (e.g. the migrated '내 회사', still 재직 중) end
         // before 2030 for this test, so 2030 is only A and B.

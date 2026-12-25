@@ -159,9 +159,9 @@ private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit) {
                                 Text(h.label, fontSize = 12.sp, color = TextTertiary)
                             }
                             Text(
-                                "${formatLeaveDays(h.used)}일 사용" + (h.allowance?.let { " / ${it}일" } ?: ""),
+                                "${formatLeaveDays(h.used)}일 사용" + (h.total?.let { " / ${formatLeaveDays(it)}일" } ?: ""),
                                 fontSize = 14.sp,
-                                color = if (h.allowance != null && h.used > h.allowance) DangerRed else TextSecondary
+                                color = if (h.total?.let { h.used > it } == true) DangerRed else TextSecondary
                             )
                         }
                         if (open) {

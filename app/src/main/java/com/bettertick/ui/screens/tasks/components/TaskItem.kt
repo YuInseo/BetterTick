@@ -310,7 +310,7 @@ fun TaskItem(
     }
     if (showDetails && task.notes.isNotBlank()) {
         MarkdownText(
-            text = task.notes.trim().showPaycheck(shownDate),
+            text = task.notes.trim().showNoteVariables(shownDate),
             color = secondary,
             fontSize = 13.sp,
             maxLines = 8,
@@ -323,6 +323,7 @@ fun TaskItem(
         task.memosOn(overrideDate).take(4).forEach { memo ->
             MarkdownText(
                 text = "· " + memo.previewText(shownDate),
+                lineBreak = androidx.compose.ui.text.style.LineBreak.Heading,
                 color = if (memo.day.isBlank()) secondary else accent,
                 fontSize = 13.sp,
                 maxLines = 3,

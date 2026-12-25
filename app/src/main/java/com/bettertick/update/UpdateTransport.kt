@@ -55,12 +55,13 @@ internal class UpdateTransport(
     }
 
     /** Only append bytes for the same representation. A full 200 response replaces the partial file. */
-    fun download(url: String, part: File, expectedSize: Long) {
+    fun download(url: String, part: File, expectedSize: Long, checkAllowed: () -> Unit = {}) {
         val validator = validatorFor(part)
         val etag = validator.takeIf { it.isFile }?.readText()?.takeIf { it.isStrongETag() }
         val offset = if (etag != null && (expectedSize <= 0 || part.length() < expectedSize)) part.length() else 0L
         try {
             request(url, 60_000, {
+                checkAllowed()
                 setRequestProperty("Accept-Encoding", "identity")
                 if (offset > 0) {
                     setRequestProperty("Range", "bytes=$offset-")
@@ -86,7 +87,20 @@ internal class UpdateTransport(
                         if (part.exists() && !part.delete()) throw IOException("임시 파일을 비울 수 없어요.")
                         if (tag != null && tag.isStrongETag()) validator.writeText(tag)
                     }
-                    FileOutputStream(part, append).use { output -> input.copyTo(output, 64 * 1024) }
+                    FileOutputStream(part, append).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var untilCheck = 0
+                        while (true) {
+                            if (untilCheck <= 0) {
+                                checkAllowed()
+                                untilCheck = 256 * 1024
+                            }
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                            untilCheck -= count
+                        }
+                    }
                 }
                 if (part.length() != total) throw EOFException("업데이트 파일 전송이 중단됐어요.")
                 validator.delete()

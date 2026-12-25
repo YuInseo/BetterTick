@@ -313,6 +313,12 @@ fun GeneralSettingsScreen(
     var leaveType by remember { mutableStateOf<String?>(null) }
     var showWorkplaces by remember { mutableStateOf(false) }
     var showSalary by remember { mutableStateOf(false) }
+    var showVariables by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (showVariables) {
+        androidx.activity.compose.BackHandler { showVariables = false }
+        com.bettertick.ui.screens.tasks.components.NoteVariableSettings { showVariables = false }
+        return
+    }
     leaveType?.let { type ->
         androidx.activity.compose.BackHandler { leaveType = null }
         LeaveTypeSettingsScreen(type = type, onBack = { leaveType = null })
@@ -357,6 +363,9 @@ fun GeneralSettingsScreen(
                 checked = AppPrefs.newTaskOnTop,
                 onCheckedChange = AppPrefs::updateNewTaskOnTop
             )
+            OptionNavRow("메모 변수", subtitle = "월급이나 날짜에 이름을 붙여 할 일 메모에서 불러와요.") {
+                showVariables = true
+            }
             OptionSwitchRow(
                 title = "하위 페이지 유지",
                 subtitle = "하위 페이지를 연 채로 닫으면, 다음에 그 할일을 열 때 그 하위 페이지가 다시 열립니다. 끄면 항상 상위 페이지부터 열립니다.",
@@ -638,6 +647,7 @@ private fun daysLabel(type: String, days: Int): String {
 @Composable
 private fun LeaveSummaryRow(type: String, today: java.time.LocalDate, onClick: () -> Unit) {
     val q = LeavePrefs.quota(type, today)
+    val carried = LeavePrefs.carriedIn(type, today)
     val used = LeavePrefs.used(type, today)
     val custom = when (LeavePrefs.periodOf(type)) {
         LeavePeriod.NONE -> false
@@ -662,7 +672,11 @@ private fun LeaveSummaryRow(type: String, today: java.time.LocalDate, onClick: (
                 fontSize = 12.sp, color = TextTertiary
             )
         }
-        Text(if (LeavePrefs.remaining(type, today) != null && q == 0) "0일" else daysLabel(type, q), fontSize = 14.sp, color = TextSecondary)
+        Text(when {
+            carried > 0 -> "총 ${formatLeaveDays(q + carried)}일"
+            LeavePrefs.remaining(type, today) != null && q == 0 -> "0일"
+            else -> daysLabel(type, q)
+        }, fontSize = 14.sp, color = TextSecondary)
         Icon(Icons.Default.KeyboardArrowDown, null, tint = TextTertiary, modifier = Modifier.size(20.dp))
     }
 }
@@ -811,18 +825,30 @@ fun LeaveTypeSettingsScreen(type: String, onBack: () -> Unit) {
                 )
             }
             OptionNavRow(ownLabel, value = daysLabel(type, base)) { editBase = true }
+            if (LeavePrefs.workplaceOn(today)?.id == LeavePrefs.editingId) {
+                LeavePrefs.carryEnabled(type, today)?.let { enabled ->
+                    OptionSwitchRow(
+                        title = "남은 휴가 이월",
+                        subtitle = "${LeavePrefs.periodName(type, today)}부터 남은 일수를 다음 기간에 더해요. 초과 사용분은 넘기지 않아요.",
+                        checked = enabled,
+                        onCheckedChange = { LeavePrefs.updateCarry(type, today, it) }
+                    )
+                }
+            }
         }
 
         val q = LeavePrefs.quota(type, today)
+        val carried = LeavePrefs.carriedIn(type, today)
         val used = LeavePrefs.used(type, today)
         Text(
             (if (auto) "빨간날 근무 ${LeavePrefs.earnedIn(today)}일" +
                 (if (q - LeavePrefs.earnedIn(today) > 0) " + 추가 ${q - LeavePrefs.earnedIn(today)}일" else "") + " · " else "") +
+                (if (carried > 0) "이월 ${formatLeaveDays(carried)}일 · " else "") +
                 "${LeavePrefs.periodName(type)} ${formatLeaveDays(used)}일 사용" +
                 (when {
                     period == LeavePeriod.SERVICE_YEAR && LeavePrefs.workStartDate == null -> " · 근무 시작일을 설정하세요."
                     period == LeavePeriod.SERVICE_YEAR && LeavePrefs.serviceYear(today) == 0 -> " · 시작일 이후부터 계산됩니다."
-                    LeavePrefs.remaining(type, today) != null -> " · ${q}일 중 ${LeavePrefs.remainingLabel(type, today)}"
+                    LeavePrefs.remaining(type, today) != null -> " · ${formatLeaveDays(q + carried)}일 중 ${LeavePrefs.remainingLabel(type, today)}"
                     else -> " · 일수를 정하면 남은 일수가 표시됩니다."
                 }),
             fontSize = 13.sp, color = TextSecondary,

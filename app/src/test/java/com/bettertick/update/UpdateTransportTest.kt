@@ -40,6 +40,33 @@ class UpdateTransportTest {
     private val tag = mapOf("ETag" to "\"asset-1\"")
     private fun interrupted() = Response(200, "abc", 6, tag, timeout = true)
 
+    @Test fun automaticPolicyNeverBlocksManualUpdates() {
+        for (trigger in listOf(AppUpdater.Trigger.BACKGROUND, AppUpdater.Trigger.APP_OPEN)) {
+            assertTrue(AutoUpdates().allows(trigger) { false })
+            assertFalse(AutoUpdates(enabled = false).allows(trigger) { true })
+            assertFalse(AutoUpdates(wifiOnly = true).allows(trigger) { false })
+            assertTrue(AutoUpdates(wifiOnly = true).allows(trigger) { true })
+        }
+        assertTrue(AutoUpdates(false, true).allows(AppUpdater.Trigger.USER) { error("manual check") })
+    }
+
+    @Test fun pausingOnNetworkChangeKeepsAVerifiedResumePoint() {
+        val part = dir.newFile()
+        val chunk = "a".repeat(256 * 1024)
+        val incoming = Response(200, chunk + "end", headers = tag)
+        assertThrows(IllegalStateException::class.java) {
+            UpdateTransport { incoming }.download(url, part, chunk.length + 3L) {
+                check(part.length() < chunk.length)
+            }
+        }
+        assertTrue(incoming.closed)
+        assertEquals(chunk.length.toLong(), part.length())
+        val rest = Response(206, "end", headers = tag + ("Content-Range" to "bytes 262144-262146/262147"))
+        UpdateTransport { rest }.download(url, part, chunk.length + 3L)
+        assertEquals("bytes=262144-", rest.getRequestProperty("Range"))
+        assertEquals(chunk + "end", part.readText())
+    }
+
     @Test fun retryAfterTimeoutResumesTheSameAssetAcrossRedirects() {
         val part = dir.newFile()
         val first = interrupted()

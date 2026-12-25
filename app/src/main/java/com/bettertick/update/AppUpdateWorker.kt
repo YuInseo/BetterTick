@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.work.Constraints
+import androidx.work.NetworkType
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ForegroundInfo
@@ -26,7 +28,11 @@ class AppUpdateWorker(
             // Promote to foreground so the OS doesn't kill the download.
             runCatching { setForeground(createDownloadForegroundInfo(release.versionName)) }
         }
-        return if (outcome is AppUpdater.Outcome.Failed) Result.retry() else Result.success()
+        return when (outcome) {
+            is AppUpdater.Outcome.Failed, AppUpdater.Outcome.Publishing -> Result.retry()
+            AppUpdater.Outcome.Paused -> if (AutoUpdates.read(context).enabled) Result.retry() else Result.success()
+            else -> Result.success()
+        }
     }
 
     private fun createDownloadForegroundInfo(version: String): ForegroundInfo {
@@ -64,10 +70,19 @@ class AppUpdateWorker(
         }
 
         fun enqueue(context: Context) {
-            val request = PeriodicWorkRequestBuilder<AppUpdateWorker>(6, TimeUnit.HOURS).build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            val manager = WorkManager.getInstance(context)
+            val options = AutoUpdates.read(context)
+            if (!options.enabled) {
+                manager.cancelUniqueWork(PERIODIC_WORK_NAME)
+                return
+            }
+            val request = PeriodicWorkRequestBuilder<AppUpdateWorker>(6, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 15, TimeUnit.MINUTES)
+                .build()
+            manager.enqueueUniquePeriodicWork(
                 PERIODIC_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request
             )
         }

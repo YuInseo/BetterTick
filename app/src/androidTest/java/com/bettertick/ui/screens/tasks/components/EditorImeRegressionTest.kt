@@ -147,6 +147,26 @@ class EditorImeRegressionTest {
         compose.waitForIdle()
     }
 
+    @Test fun automaticUpdateOptionsRememberWifiChoiceWhenDisabled() {
+        val options = mutableStateOf(com.bettertick.update.AutoUpdates())
+        compose.setContent {
+            BetterTickTheme {
+                androidx.compose.foundation.layout.Column {
+                    com.bettertick.ui.screens.more.AutomaticUpdateOptions(options.value) { options.value = it }
+                }
+            }
+        }
+        val auto = compose.onNodeWithText("자동 업데이트")
+        val wifi = compose.onNodeWithText("Wi-Fi에서만 자동 다운로드")
+        wifi.performClick()
+        auto.performClick()
+        wifi.assertDoesNotExist()
+        compose.runOnIdle { assertFalse(options.value.enabled) }
+        auto.performClick()
+        wifi.assertIsDisplayed()
+        compose.runOnIdle { assertTrue(options.value.enabled && options.value.wifiOnly) }
+    }
+
     @Test fun settingsOverviewKeepsAllDestinationsAndSignOutConfirmation() {
         val oldSkin = ThemeState.styleSkin
         val oldDark = ThemeState.darkTheme
@@ -758,6 +778,103 @@ class EditorImeRegressionTest {
         compose.onNodeWithContentDescription("더 보기").performClick()
         compose.onNodeWithText("블록 관리 종료").performClick()
         awaitActionCount(0)
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun customVariablesInsertAtCursorAndUpdateTheSameNote() {
+        val notes = androidx.compose.runtime.mutableStateListOf(TaskMemo(id = "custom", kind = "text", text = ""))
+        val day = mutableStateOf(LocalDate.of(2026, 12, 31))
+        val store = NoteVariables.current
+        compose.setContent {
+            BetterTickTheme {
+                TaskNoteEditor(notes, day.value.toString(), null, false, payDate = day.value,
+                    onAdd = { _, _ -> }, onAttach = {}, onFocusBlock = {})
+            }
+        }
+        val field = compose.onNodeWithTag("note-block-custom")
+        fun shown(ending: String) {
+            field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read ->
+                val layout = mutableListOf<TextLayoutResult>()
+                assertTrue(read(layout))
+                assertTrue(layout.single().layoutInput.text.text.endsWith(ending))
+            }
+        }
+        try {
+            field.performClick().performTextInput("방문 \$방문일")
+            compose.onNodeWithText("만들기").performClick()
+            compose.onNodeWithText("일정 날짜").performClick()
+            compose.onNodeWithText("일정 요일").performScrollTo().performClick()
+            compose.onNodeWithText("저장").performClick()
+            shown("방문 목요일")
+            compose.runOnIdle {
+                assertEquals("방문 \$방문일", notes.single().text)
+                day.value = day.value.plusDays(1)
+            }
+            shown("방문 금요일")
+            compose.runOnIdle { store.save(store.entries.single(), NoteVariable("약속", NoteSource.TEXT, "카페")) }
+            shown("방문 카페")
+            field.performClick().performTextInputSelection(androidx.compose.ui.text.TextRange(1))
+            field.performTextInput("$")
+            compose.onNodeWithText("\$약속 · 카페").performClick()
+            shown("카페방문 카페")
+        } finally {
+            compose.runOnIdle { store.entries.filter { it.name in listOf("방문일", "약속") }.forEach(store::delete) }
+        }
+    }
+
+    @Test fun calendarLeaveSwitchChangesOnlyItsOwnBalanceAndSurvivesReload() {
+        val prefs = com.bettertick.ui.screens.tasks.LeavePrefs
+        val today = LocalDate.now()
+        val context = compose.activity.applicationContext
+        prefs.init(context)
+        val old = prefs.editingId
+        val wp = prefs.addWorkplace("이월 테스트", today.withDayOfMonth(1), null)
+        try {
+            prefs.selectEditing(wp.id)
+            prefs.updateQuota("특휴", 3)
+            compose.setContent {
+                BetterTickTheme {
+                    com.bettertick.ui.screens.calendar.components.LeaveBalanceMenu(emptyList(), {})
+                }
+            }
+            compose.onNodeWithContentDescription("스케줄 보기").performClick()
+            compose.onNodeWithText("남은 휴가").performTouchInput {
+                swipe(center, Offset(center.x, center.y - height * 24f), durationMillis = 300)
+            }
+            val toggle = compose.onNodeWithTag("carry-특휴")
+            toggle.performScrollTo().assertIsOff().performClick().assertIsOn()
+            compose.runOnIdle {
+                prefs.init(context)
+                assertEquals(true, prefs.carryEnabled("특휴", today))
+                assertEquals(false, prefs.carryEnabled("병가", today))
+                assertEquals(6.0, prefs.remaining("특휴", today.plusMonths(1)))
+            }
+            compose.onNodeWithContentDescription("다음 달").performScrollTo().performClick()
+            compose.onNodeWithText("이월 3일 포함").performScrollTo().assertIsDisplayed()
+            toggle.performScrollTo().assertIsOn().performClick().assertIsOff()
+            compose.runOnIdle {
+                assertEquals(6.0, prefs.remaining("특휴", today.plusMonths(1)))
+                assertEquals(3.0, prefs.remaining("특휴", today.plusMonths(2)))
+            }
+        } finally {
+            compose.runOnIdle { prefs.deleteWorkplace(wp.id); prefs.selectEditing(old) }
+        }
+    }
+
+    @Test fun variableSettingsPreventDuplicatesAndPersistPerAccount() {
+        val prefs = compose.activity.getSharedPreferences("variables-test-" + java.util.UUID.randomUUID(), 0)
+        val store = NoteVariableStore(prefs, "a")
+        try {
+            val v = NoteVariable("날짜", NoteSource.DATE)
+            store.save(null, v)
+            store.save(v, NoteVariable("약속일", NoteSource.WEEKDAY))
+            assertTrue(NoteVariableStore(prefs, "b").entries.isEmpty())
+            val restored = NoteVariableStore(prefs, "a")
+            assertNotNull(variableNameError("날짜", restored.entries))
+            assertEquals("금요일", noteValues(LocalDate.of(2026, 12, 25), restored.entries).render("\$날짜"))
+            restored.delete(restored.entries.single())
+            assertTrue(NoteVariableStore(prefs, "a").entries.isEmpty())
+        } finally { prefs.edit().clear().apply() }
     }
 
     @Test fun dollarShortcutShowsThePaycheckButSavesTheVariable() {
@@ -1508,7 +1625,12 @@ class EditorImeRegressionTest {
         val density = compose.activity.resources.displayMetrics.density
         val first = compose.onNodeWithTag("note-block-first").fetchSemanticsNode().boundsInRoot
         val second = compose.onNodeWithTag("note-block-second").fetchSemanticsNode().boundsInRoot
-        assertTrue("single-line block gap must stay compact: ${second.top - first.top}", second.top - first.top <= 32f * density)
+        // At large font scales a single line can itself be taller than 32dp.
+        val line = android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 23f,
+            compose.activity.resources.displayMetrics)
+        assertTrue("space between blocks must stay compact", second.top - first.bottom <= 4f * density)
+        assertTrue("single-line block gap must stay compact: ${second.top - first.top}",
+            second.top - first.top <= maxOf(32f * density, line + 8f * density))
         // Accessibility can briefly report the activity behind the dialog as focused.
         // Only measure the window that actually contains this editor on both sides of the transition.
         compose.waitUntil(10_000) { appBounds().height() > 0 }
@@ -1556,6 +1678,11 @@ class EditorImeRegressionTest {
         val footerBottom = footer.bottom + windowBounds.top
         assertTrue("toolbar must stay above keyboard: $footerBottom vs ${ime.top}", footerBottom <= ime.top + 2f * density)
         assertTrue("no calendar-sized gap above keyboard: ${ime.top - footerBottom}", ime.top - footerBottom <= 24f * density)
+        // The drawer's date row scrolls with the document. With 200% text, focusing
+        // the third block can move it entirely outside the reduced keyboard viewport.
+        if (!page && compose.activity.resources.configuration.fontScale > 1.3f) {
+            compose.onNodeWithContentDescription("우선순위").performScrollTo().assertIsDisplayed()
+        }
         val flag = compose.onNodeWithContentDescription("우선순위").fetchSemanticsNode().boundsInRoot
         val more = compose.onNodeWithContentDescription("더 보기").fetchSemanticsNode().boundsInRoot
         if (page) {

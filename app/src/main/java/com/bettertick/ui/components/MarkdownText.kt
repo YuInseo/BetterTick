@@ -26,7 +26,8 @@ fun MarkdownText(
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     textDecoration: TextDecoration? = null,
-    fontWeight: FontWeight? = null
+    fontWeight: FontWeight? = null,
+    lineBreak: androidx.compose.ui.text.style.LineBreak = MaterialTheme.typography.bodyLarge.lineBreak
 ) {
     Text(
         text = parseMarkdown(text, color),
@@ -36,6 +37,7 @@ fun MarkdownText(
         maxLines = maxLines,
         overflow = overflow,
         style = MaterialTheme.typography.bodyLarge.copy(
+            lineBreak = lineBreak,
             textDecoration = textDecoration,
             color = color
         )

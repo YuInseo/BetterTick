@@ -57,7 +57,9 @@ data class Workplace(
      * period (지휴 자동 계산 included). Stored as "monthTotals" for
      * compatibility with the first, month-only version.
      */
-    val monthTotals: Map<String, Map<String, Int>> = emptyMap()
+    val monthTotals: Map<String, Map<String, Int>> = emptyMap(),
+    /** Changes take effect for the outgoing balance of the selected period, never retroactively. */
+    val carryChanges: Map<String, Map<LocalDate, Boolean>> = emptyMap()
 ) {
     fun covers(day: LocalDate): Boolean =
         (start == null || !day.isBefore(start)) && (end == null || !day.isAfter(end))
@@ -77,8 +79,11 @@ data class LeaveHistoryPeriod(
     val used: Double,
     /** Days the leave was taken, oldest first. */
     val days: List<LocalDate>,
-    val firstDay: LocalDate
-)
+    val firstDay: LocalDate,
+    val carried: Double = 0.0
+) {
+    val total: Double? get() = allowance?.plus(carried)
+}
 
 /**
  * 휴가 일수 (설정 > 일반 > 휴가 일수). For each kind (지휴 / 연차 / 병가) the
@@ -330,6 +335,11 @@ object LeavePrefs {
                 put("quotas", org.json.JSONObject().apply { w.quotas.forEach { (t, d) -> put(t, d) } })
                 put("years", encodeYears(w.yearQuotas))
                 put("serviceYears", encodeYears(w.serviceQuotas))
+                put("carryChanges", org.json.JSONObject().apply {
+                    w.carryChanges.forEach { (type, changes) ->
+                        put(type, org.json.JSONObject().apply { changes.forEach { (d, on) -> put(d.toString(), on) } })
+                    }
+                })
                 put("monthTotals", org.json.JSONObject().apply {
                     w.monthTotals.forEach { (type, months) ->
                         put(type, org.json.JSONObject().apply { months.forEach { (m, d) -> put(m, d) } })
@@ -358,6 +368,14 @@ object LeavePrefs {
                 quotas = quotasObj?.keys()?.asSequence()?.associateWith { quotasObj.optInt(it) }.orEmpty(),
                 yearQuotas = decodeYears(o.optJSONObject("years")),
                 serviceQuotas = decodeYears(o.optJSONObject("serviceYears")),
+                carryChanges = o.optJSONObject("carryChanges")?.let { rules ->
+                    rules.keys().asSequence().associateWith { type ->
+                        val dates = rules.optJSONObject(type)
+                        dates?.keys()?.asSequence()?.mapNotNull { key ->
+                            runCatching { LocalDate.parse(key) to dates.getBoolean(key) }.getOrNull()
+                        }?.toMap().orEmpty()
+                    }
+                }.orEmpty(),
                 monthTotals = o.optJSONObject("monthTotals")?.let { mt ->
                     mt.keys().asSequence().associateWith { type ->
                         val inner = mt.optJSONObject(type)
@@ -432,6 +450,8 @@ object LeavePrefs {
     private fun Workplace.periodOf(type: String): LeavePeriod = periods[type] ?: defaultPeriod(type)
 
     fun periodOf(type: String): LeavePeriod = editing.periodOf(type)
+
+    fun periodOn(type: String, day: LocalDate): LeavePeriod? = workplaceOn(day)?.periodOf(type)
 
     fun updatePeriod(type: String, period: LeavePeriod) {
         updateEditing { it.copy(periods = it.periods + (type to period)) }
@@ -533,6 +553,60 @@ object LeavePrefs {
         return if (isAuto(type)) earnedIn(day) + own else own
     }
 
+    // 이월은 별도의 지급 기록을 만들지 않는다. 지난 기간의 사용량이나 지급 규칙을
+    // 고쳐도 하나의 장부에서 잔액을 다시 계산한다.
+    private fun Workplace.periodStart(type: String, day: LocalDate): LocalDate? {
+        if (!covers(day)) return null
+        val first = when (periodOf(type)) {
+            LeavePeriod.MONTH -> day.withDayOfMonth(1)
+            LeavePeriod.YEAR -> day.withDayOfYear(1)
+            LeavePeriod.SERVICE_YEAR -> serviceYearRange(start ?: return null, serviceYearOn(day)).start
+            LeavePeriod.NONE -> return null
+        }
+        return maxOf(first, start ?: first)
+    }
+
+    private fun Workplace.carries(type: String, first: LocalDate): Boolean =
+        carryChanges[type]?.entries?.filter { it.key <= first }?.maxByOrNull { it.key }?.value == true
+
+    /** Null for no reset, a gap between jobs or a missing anniversary. */
+    fun carryEnabled(type: String, day: LocalDate): Boolean? {
+        val wp = workplaceOn(day) ?: return null
+        return wp.carries(type, wp.periodStart(type, day) ?: return null)
+    }
+
+    fun updateCarry(type: String, day: LocalDate, enabled: Boolean) {
+        val wp = workplaceOn(day) ?: return
+        val first = wp.periodStart(type, day) ?: return
+        val changes = wp.carryChanges[type].orEmpty() + (first to enabled)
+        // Remove redundant transitions, including switching off immediately after switching on.
+        var previous = false
+        val compact = changes.toSortedMap().filterValues { on ->
+            (on != previous).also { previous = on }
+        }
+        val rules = if (compact.isEmpty()) wp.carryChanges - type else wp.carryChanges + (type to compact)
+        workplaces = workplaces.map { if (it.id == wp.id) wp.copy(carryChanges = rules) else it }
+        saveWorkplaces(workplaces)
+    }
+
+    /** Incoming unused days. Manual totals already include any carry, and half days stay exact. */
+    fun carriedIn(leave: String, day: LocalDate, ledger: Map<String, Double> = usage): Double {
+        val type = leaveAllowanceType(leave)
+        val wp = workplaceOn(day) ?: return 0.0
+        if (wp.carryChanges[type].isNullOrEmpty() || wp.monthTotal(type, day) != null) return 0.0
+        var first = wp.periodStart(type, day) ?: return 0.0
+        val periods = mutableListOf<Double>()
+        while (first > LocalDate.MIN) {
+            val previous = first.minusDays(1)
+            if (!wp.covers(previous) || workplaceOn(previous)?.id != wp.id) break
+            first = wp.periodStart(type, previous) ?: break
+            if (!wp.carries(type, first)) break
+            periods += quota(type, previous) - used(type, previous, ledger)
+            if (wp.monthTotal(type, previous) != null) break
+        }
+        return periods.foldRight(0.0) { net, incoming -> (incoming + net).coerceAtLeast(0.0) }
+    }
+
     private fun periodKey(type: String, day: LocalDate): String? {
         val wp = workplaceOn(day) ?: return null
         val period = when (wp.periodOf(type)) {
@@ -577,7 +651,8 @@ object LeavePrefs {
                     allowance = remaining(type, first)?.let { quota(type, first) },
                     used = entries.sumOf { it.third },
                     days = days,
-                    firstDay = first
+                    firstDay = first,
+                    carried = carriedIn(type, first)
                 )
             }
             .sortedWith(compareByDescending<LeaveHistoryPeriod> { it.firstDay }.thenBy { LEAVE_TYPES.indexOf(it.type) })
@@ -658,9 +733,9 @@ object LeavePrefs {
             .groupBy { (day, type, _) -> "$type|${periodKey(type, day)}" }
             .mapValues { (_, list) -> list.sumOf { it.third } }
 
-    fun used(type: String, day: LocalDate): Double {
+    fun used(type: String, day: LocalDate, ledger: Map<String, Double> = usage): Double {
         val bucket = leaveAllowanceType(type)
-        return periodKey(bucket, day)?.let { usage["$bucket|$it"] } ?: 0.0
+        return periodKey(bucket, day)?.let { ledger["$bucket|$it"] } ?: 0.0
     }
 
     /** Use the same weighted ledger for the editor draft as for saved leave. */
@@ -672,26 +747,24 @@ object LeavePrefs {
         val preview = if (unchanged) null else countUsage(lastTasks.filterNot { it.id == saved.id } + draft)
         return SELECTABLE_LEAVE_TYPES.associateWith { type ->
             val bucket = leaveAllowanceType(type)
-            val extra = if (preview == null) 0.0 else {
-                val key = periodKey(bucket, day)?.let { "$bucket|$it" }
-                (key?.let { preview[it] } ?: 0.0) - used(bucket, day)
-            }
-            remaining(bucket, day, extra)
+            remaining(bucket, day, ledger = preview ?: usage)
         }
     }
 
     /** Days left in the period containing [day]; null when no allowance is set. */
-    fun remaining(leave: String, day: LocalDate, extraUsed: Double = 0.0): Double? {
+    fun remaining(
+        leave: String, day: LocalDate, extraUsed: Double = 0.0, ledger: Map<String, Double> = usage
+    ): Double? {
         val type = leaveAllowanceType(leave)
         val wp = workplaceOn(day) ?: return null
-        val q = quota(type, day)
+        val q = quota(type, day) + carriedIn(type, day, ledger)
         // A typed-in month total always counts as an allowance, even 0.
-        if (wp.monthTotal(type, day) != null) return q - used(type, day) - extraUsed
+        if (wp.monthTotal(type, day) != null) return q - used(type, day, ledger) - extraUsed
         val serviceBased = wp.periodOf(type) == LeavePeriod.SERVICE_YEAR
         if (serviceBased && wp.serviceYearOn(day) == 0) return null
         if (q <= 0 && !isAuto(type) &&
             !(serviceBased && wp.serviceQuotas[type]?.get(wp.serviceYearOn(day)) != null)) return null
-        return q - used(type, day) - extraUsed
+        return q - used(type, day, ledger) - extraUsed
     }
 
     /** "3일 남음" / "1일 초과" for the chip; null when no allowance is set. */

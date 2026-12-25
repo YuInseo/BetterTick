@@ -75,6 +75,8 @@ import com.bettertick.ui.theme.labelFill
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.skinHeader
 import com.bettertick.update.AppUpdater
+import com.bettertick.update.AutoUpdates
+import com.bettertick.ui.screens.calendar.OptionSwitchRow
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,6 +100,7 @@ fun MoreScreen(
     var updateStatus by remember { mutableStateOf<String?>(null) }
     var updateFailure by remember { mutableStateOf<String?>(null) }
     updateFailure?.let { message -> UpdateFailureDialog(message) { updateFailure = null } }
+    var automatic by remember { mutableStateOf(AutoUpdates.read(context)) }
     val currentVersion = remember { AppUpdater.currentVersionName(context) }
     val skin = ThemeState.styleSkin
     if (confirmSignOut) {
@@ -158,7 +161,12 @@ fun MoreScreen(
                 SettingsItem(Icons.Outlined.Widgets, "위젯", onNavigateToWidgets)
             }
             SettingsSectionLabel("앱 관리")
-            // Update check
+            SettingsCard {
+                AutomaticUpdateOptions(automatic) { options ->
+                    options.save(context)
+                    automatic = options
+                }
+            }
             SettingsCard {
                 SettingsItem(
                     Icons.Outlined.SystemUpdate, "업데이트 확인", showDivider = false,
@@ -178,6 +186,7 @@ fun MoreScreen(
                                         updateFailure = o.message
                                         null
                                     }
+                                    AppUpdater.Outcome.Paused -> null
                                     AppUpdater.Outcome.Publishing -> AppUpdater.PUBLISHING_MESSAGE
                                     AppUpdater.Outcome.Busy -> "이미 업데이트를 받는 중이에요. 잠시만 기다려 주세요."
                                     is AppUpdater.Outcome.Ready -> "v${o.versionName} 준비됨 — 앱을 나가면 설치돼요"
@@ -205,6 +214,24 @@ fun MoreScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun AutomaticUpdateOptions(options: AutoUpdates, onUpdate: (AutoUpdates) -> Unit) {
+    OptionSwitchRow(
+        title = "자동 업데이트",
+        subtitle = if (options.enabled) "앱을 열 때와 6시간마다 새 버전이 있으면 받아요. 기기에 따라 설치 확인이 필요해요."
+            else "아래의 업데이트 확인을 눌러 직접 받을 수 있어요.",
+        checked = options.enabled,
+        onCheckedChange = { onUpdate(options.copy(enabled = it)) }
+    )
+    if (options.enabled) {
+        OptionSwitchRow(
+            title = "Wi-Fi에서만 자동 다운로드",
+            checked = options.wifiOnly,
+            onCheckedChange = { onUpdate(options.copy(wifiOnly = it)) }
+        )
     }
 }
 

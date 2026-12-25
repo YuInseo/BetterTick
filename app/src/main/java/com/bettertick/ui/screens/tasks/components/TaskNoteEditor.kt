@@ -275,15 +275,13 @@ private fun NoteBlockRow(
     val (fontSize, lineHeight, weight) = blockTextStyle(block.kind)
     val heading = NoteBlockKind.headingLevel(block.kind) > 0
     val primary = MaterialTheme.colorScheme.primary
-    val supportsPaycheck = !static && !isCode && block.kind != NoteBlockKind.EMBED
-    val suggestPaycheck = supportsPaycheck && focused && block.text.endsWith('$') &&
-        fieldValue.selection.collapsed && fieldValue.selection.end == fieldValue.text.length &&
-        !block.text.endsWith("\\$") && !block.text.endsWith("$$")
-    val paycheck = if (supportsPaycheck && (suggestPaycheck || paycheckTokens(block.text).any())) {
-        militaryPaycheck(block.paycheckDate(payDate))
-    } else null
-    val inlineFormat = remember(primary, paycheck) {
-        InlineFormatTransformation(primary, Color(0x33888888), Color(0x55CA9849), paycheck)
+    val hasVariables = !static && !isCode && block.kind != NoteBlockKind.EMBED && '$' in block.text
+    val day = if (hasVariables) block.variableDate(payDate) ?: LocalDate.now() else null
+    val values = if (day != null) noteValues(day, text = block.text) else NoteValues()
+    val query = if (day != null && focused && fieldValue.selection.collapsed)
+        variableQuery(block.text, fieldValue.selection.end - 1, values) else null
+    val inlineFormat = remember(primary, values) {
+        InlineFormatTransformation(primary, Color(0x33888888), Color(0x55CA9849), values)
     }
     Row(Modifier.fillMaxWidth().padding(start = (block.indent.coerceIn(0, MAX_NOTE_INDENT) * 22).dp,
         top = if (heading) 6.dp else 0.dp, bottom = if (heading) 2.dp else 0.dp)
@@ -470,13 +468,16 @@ private fun NoteBlockRow(
                         }
                     }
                     }
-                    if (suggestPaycheck) {
-                        TextButton(onClick = {
-                            val text = block.text.dropLast(1) + MILITARY_PAYCHECK
-                            fieldValue = withSentinel(TextFieldValue(text, TextRange(text.length)))
+                    if (query != null && day != null) {
+                        VariableSuggestions(query.value.drop(1), day) { name ->
+                            val following = block.text.getOrNull(query.range.last + 1)
+                            val token = if (following != null && (following.isLetterOrDigit() || following in "_-"))
+                                "\${" + name + "}" else "$" + name
+                            val text = block.text.replaceRange(query.range, token)
+                            fieldValue = withSentinel(TextFieldValue(text, TextRange(query.range.first + token.length)))
                             onChange(block.copy(text = text))
                             focusRequester.requestFocus()
-                        }) { Text("군 월급 · $paycheck") }
+                        }
                     }
                     // Link card under an embed block.
                     if (block.kind == NoteBlockKind.EMBED && isWebUrl(block.text)) {

@@ -13,6 +13,8 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Polls the Daydrift repo's `latest-debug` Release, compares its
@@ -123,6 +125,7 @@ object AppUpdater {
         data class Failed(val message: String) : Outcome()
         object Publishing : Outcome()
         object Busy : Outcome()
+        object Paused : Outcome()
         /** Downloaded; installs when the app goes to the background. */
         data class Ready(val versionName: String) : Outcome()
         /** Handed to the system installer (silent, or its confirm screen). */
@@ -139,6 +142,9 @@ object AppUpdater {
     }
 
     private val mutex = kotlinx.coroutines.sync.Mutex()
+    private class Paused : Exception()
+
+    fun discardPending() { pending = null }
 
     /** A verified APK waiting for the app to leave the screen (silent update). */
     @Volatile private var pending: Pair<File, String>? = null
@@ -158,27 +164,38 @@ object AppUpdater {
         onDownloading: suspend (Release) -> Unit = {}
     ): Outcome {
         val app = context.applicationContext
+        fun checkAllowed() {
+            if (trigger != Trigger.USER && !AutoUpdates.allowed(app, trigger)) throw Paused()
+        }
         if (!mutex.tryLock()) return Outcome.Busy
         try {
+            checkAllowed()
             val release = fetchLatest()
                 ?: return if (lastFetchPublishing) Outcome.Publishing
                 else Outcome.Failed("버전을 확인하지 못했어요.\n${lastFetchError.orEmpty()}")
             val current = currentVersionCode(app)
             if (!isNewer(release.versionCode, current)) return Outcome.UpToDate(current, release.versionCode)
 
+            checkAllowed()
             onDownloading(release)
-            val apk = downloadVerified(app, release)
+            val apk = downloadVerified(app, release, ::checkAllowed)
                 ?: return Outcome.Failed("파일을 받지 못했어요.\n${lastDownloadError.orEmpty()}")
 
-            // Updating ourselves without a prompt (Android 12+, once this app
-            // installed the current version) would close the app mid-use, so
-            // unless the user asked for it, it waits until the app is left.
+            checkAllowed()
+            // A self-update can close the app. Only the manual button may interrupt editing.
+            pending = null
             if (trigger != Trigger.USER && canInstallSilently(app) && isForeground) {
                 pending = apk to release.versionName
-                return Outcome.Ready(release.versionName)
+                if (isForeground) return Outcome.Ready(release.versionName)
+                pending = null
             }
-            withContext(Dispatchers.IO) { install(app, apk, release.versionName) }
+            withContext(Dispatchers.IO) {
+                checkAllowed()
+                install(app, apk, release.versionName)
+            }
             return Outcome.Installing(release.versionName)
+        } catch (_: Paused) {
+            return Outcome.Paused
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -190,29 +207,26 @@ object AppUpdater {
     }
 
     /** The app left the screen — install a silent update that was waiting. */
-    fun onAppBackground(context: Context) {
-        val (apk, name) = pending ?: return
-        pending = null
-        if (!apk.exists()) return
-        val app = context.applicationContext
-        // Copying the APK into the session is disk work — off the main thread.
-        Thread {
-            runCatching { install(app, apk, name) }
-                .onFailure { Log.w(TAG, "deferred install failed", it) }
-        }.start()
+    suspend fun onAppBackground(context: Context) {
+        if (pending == null) return
+        // Use the same lock as manual and scheduled downloads. Do not install a stale file.
+        mutex.withLock {
+            val (apk, name) = pending ?: return
+            if (isForeground) return
+            pending = null
+            if (apk.isFile && AutoUpdates.read(context).enabled) {
+                runCatching { install(context, apk, name) }
+                    .onFailure { Log.w(TAG, "deferred install failed", it) }
+            }
+        }
     }
 
-    /**
-     * Android 12+ lets an app update itself with no confirm screen when it
-     * was the installer of the version now on the phone (true after the
-     * first update through [install]).
-     */
+    // A self-update can qualify even if the first APK came from the browser. Android
+    // still decides whether to ask for confirmation in UpdateInstallReceiver.
     fun canInstallSilently(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 31) return false
-        return runCatching {
-            context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName ==
-                context.packageName
-        }.getOrDefault(false)
+        return context.packageManager.canRequestPackageInstalls() &&
+            (Build.VERSION.SDK_INT < 37 || context.applicationInfo.targetSdkVersion >= 35)
     }
 
     /**
@@ -221,7 +235,7 @@ object AppUpdater {
      * already downloaded for that version is reused. A network interruption keeps
      * only this release's partial file and its strong validator for the next attempt.
      */
-    private suspend fun downloadVerified(context: Context, release: Release): File? =
+    private suspend fun downloadVerified(context: Context, release: Release, checkAllowed: () -> Unit): File? =
         withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val file = File(dir, "Daydrift-${release.versionCode}.apk")
@@ -233,7 +247,10 @@ object AppUpdater {
             file.delete()
             repeat(3) { attempt ->
                 try {
-                    transport.download(release.apkUrl, part, release.sizeBytes)
+                    transport.download(release.apkUrl, part, release.sizeBytes) {
+                        coroutineContext.ensureActive()
+                        checkAllowed()
+                    }
                     val problem = verify(context, part, release)
                     if (problem == null && part.renameTo(file)) {
                         lastDownloadError = null
