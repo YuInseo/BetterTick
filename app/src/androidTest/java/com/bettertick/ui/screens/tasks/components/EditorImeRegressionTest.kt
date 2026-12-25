@@ -898,6 +898,127 @@ class EditorImeRegressionTest {
         } finally { prefs.edit().clear().apply() }
     }
 
+    private fun SemanticsNodeInteraction.valuePoint(text: String, last: Boolean = false): Offset {
+        var point = Offset.Zero
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            assertTrue(read(layouts))
+            val layout = layouts.single()
+            val shown = layout.layoutInput.text.text
+            val start = if (last) shown.lastIndexOf(text) else shown.indexOf(text)
+            assertTrue(shown, start >= 0)
+            point = layout.getBoundingBox(start + 1).center
+        }
+        return point
+    }
+
+    private fun SemanticsNodeInteraction.tapValue(text: String, last: Boolean = false) {
+        val point = valuePoint(text, last)
+        performTouchInput { click(point) }
+    }
+
+    @Test fun paycheckTapEditsSharedNoteWhileDragAndLongPressPassThrough() {
+        val day = LocalDate.of(2026, 12, 25)
+        val token = "\$millitary-paycheck"
+        val amount = militaryPaycheck(day)
+        val task = mutableStateOf(Task(id = "salary", title = "월급날", notes = token, repeatRule = "monthly"))
+        var longPressed = false
+        compose.setContent {
+            BetterTickTheme {
+                TaskItem(task.value, {}, {}, overrideDate = day, showDetails = true,
+                    onLongClick = { longPressed = true }, onVariableUpdate = { task.value = it })
+            }
+        }
+        val label = compose.onNodeWithText(amount, useUnmergedTree = true)
+        val point = label.valuePoint(amount)
+        label.performTouchInput { swipe(point, point - Offset(0f, 150f)) }
+        compose.onNodeWithTag("variable-replacement").assertDoesNotExist()
+        label.performTouchInput { longClick(point) }
+        compose.runOnIdle { assertTrue(longPressed) }
+        compose.onNodeWithTag("variable-replacement").assertDoesNotExist()
+        label.tapValue(amount)
+        compose.onNodeWithText("공통 메모", substring = true).assertExists()
+        compose.onNodeWithText("모든 메모에서 이 변수 편집").assertDoesNotExist()
+        compose.onNodeWithTag("variable-replacement").performTextReplacement("1,000원")
+        compose.onNodeWithText("저장").performClick()
+        compose.runOnIdle { assertEquals("1,000원", task.value.notes) }
+    }
+
+    @Test fun tappingRepeatedValueInEditorChangesOnlyTappedToken() {
+        val day = LocalDate.of(2026, 12, 25)
+        val store = NoteVariables.current
+        val notes = androidx.compose.runtime.mutableStateListOf(
+            TaskMemo(id = "value", kind = "text", text = "**\$가격** / \$가격", day = day.toString()))
+        store.save(null, NoteVariable("가격", NoteSource.TEXT, "15,000원"))
+        try {
+            compose.setContent {
+                BetterTickTheme {
+                    TaskNoteEditor(notes, day.toString(), null, false, payDate = day,
+                        onAdd = { _, _ -> }, onAttach = {}, onFocusBlock = {})
+                }
+            }
+            val field = compose.onNodeWithTag("note-block-value")
+            field.tapValue("15,000원", last = true)
+            compose.onNodeWithTag("variable-replacement").performTextReplacement("17,000원")
+            compose.onNodeWithText("저장").performClick()
+            compose.runOnIdle { assertEquals("**\$가격** / 17,000원", notes.single().text) }
+            field.tapValue("15,000원")
+            compose.onNodeWithText("모든 메모에서 이 변수 편집").performScrollTo().performClick()
+            compose.onNodeWithTag("variable-value").performScrollTo().performTextReplacement("12,000원")
+            compose.onNodeWithText("저장").performClick()
+            compose.runOnIdle { assertEquals("**\$가격** / 17,000원", notes.single().text) }
+            field.tapValue("12,000원")
+            compose.onNodeWithText("취소").performClick()
+            compose.runOnIdle { assertEquals("**\$가격** / 17,000원", notes.single().text) }
+        } finally {
+            compose.runOnIdle { store.entries.filter { it.name == "가격" }.forEach(store::delete) }
+        }
+    }
+
+    @Test fun calendarCardValueTapPreservesOtherDatesAndCardClick() {
+        observeKeyboardWindows()
+        val day = LocalDate.of(2026, 12, 25)
+        val store = NoteVariables.current
+        val other = TaskMemo(id = "later", kind = "text", text = "\$예산", day = day.plusDays(1).toString())
+        val original = Task(id = "card", title = "식비", memos = listOf(
+            TaskMemo(id = "meal", kind = "text", text = "점심 \$예산", day = day.toString()), other))
+        val task = mutableStateOf(original)
+        var opened = false
+        store.save(null, NoteVariable("예산", NoteSource.TEXT, "15,000원"))
+        try {
+            compose.setContent {
+                BetterTickTheme {
+                    SelectedDatePanel(listOf(task.value), day, {}, { opened = true }, Modifier.fillMaxSize(),
+                        onUpdateTask = { task.value = it }, onShowWeek = {}, today = day)
+                }
+            }
+            compose.onNodeWithText("· 점심 15,000원", useUnmergedTree = true).tapValue("15,000원")
+            compose.onNodeWithText("표시된 값 수정").assertIsDisplayed()
+            compose.onNodeWithTag("variable-replacement").assertIsFocused()
+            // Check physical button placement after the keyboard has finished resizing the dialog.
+            compose.waitUntil(10_000) {
+                val keyboard = imeBounds() ?: return@waitUntil false
+                val save = compose.onNodeWithText("저장").fetchSemanticsNode().boundsInRoot
+                val window = appBounds()
+                window.height() > 0 && save.height > 0 && window.top + save.bottom <= keyboard.top
+            }
+            capture("tap_edit")
+            compose.onNodeWithTag("variable-replacement").performTextReplacement("13,000원")
+            compose.onNodeWithText("저장").performClick()
+            compose.onNodeWithText("· 점심 13,000원", useUnmergedTree = true).assertIsDisplayed()
+            compose.runOnIdle {
+                assertFalse(opened)
+                assertSame(original, task.value.editorOriginal)
+                assertEquals(other, task.value.memos.last())
+            }
+            capture("tap_result")
+            compose.onNodeWithText("식비", useUnmergedTree = true).performTouchInput { click() }
+            compose.runOnIdle { assertTrue(opened) }
+        } finally {
+            compose.runOnIdle { store.entries.filter { it.name == "예산" }.forEach(store::delete) }
+        }
+    }
+
     @Test fun dollarShortcutShowsThePaycheckButSavesTheVariable() {
         val day = LocalDate.of(2026, 12, 25)
         val notes = androidx.compose.runtime.mutableStateListOf(TaskMemo(id = "pay", kind = "text", text = ""))

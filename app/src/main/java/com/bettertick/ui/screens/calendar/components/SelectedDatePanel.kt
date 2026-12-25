@@ -466,6 +466,7 @@ fun SelectedDatePanel(
                             },
                             resolvedTags = taskTags,
                             onToggleLeave = { day, type -> onUpdateTask(task.withLeaveToggled(day, type)) },
+                            onVariableUpdate = onUpdateTask,
                             onStatusAction = { action -> onStatusAction(task, action) }
                         )
                         if (!nestedRow && activeFamilies.size > 1) {
@@ -578,6 +579,7 @@ fun SelectedDatePanel(
                         overrideDate = selectedDate,
                         listName = detailListName(task),
                         resolvedTags = taskTags,
+                        onVariableUpdate = onUpdateTask,
                         onStatusAction = { action -> onStatusAction(task, action) }
                     )
                     }
@@ -788,6 +790,7 @@ private fun DraggableTaskRow(
     onDragRelease: (Task) -> Unit,
     resolvedTags: List<Tag> = emptyList(),
     onToggleLeave: ((LocalDate, String) -> Unit)? = null,
+    onVariableUpdate: ((Task) -> Unit)? = null,
     onStatusAction: ((com.bettertick.data.model.TaskStatusAction) -> Unit)? = null
 ) {
     // Track the item's position in the root Composition so drag offsets
@@ -851,6 +854,7 @@ private fun DraggableTaskRow(
             listName = listName,
             resolvedTags = resolvedTags,
             rowBackground = DarkCard,
+            onVariableUpdate = onVariableUpdate,
             onToggleLeave = onToggleLeave,
             showLeaveChips = false,
             onStatusAction = onStatusAction

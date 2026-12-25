@@ -525,6 +525,7 @@ fun CalendarScreen(
                     onDateSelected = onDatePick,
                     occurrenceFilter = occurrenceFilter,
                     onTaskClick = openTask,
+                    onUpdateTask = { viewModel.updateTask(it) },
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 )
             }

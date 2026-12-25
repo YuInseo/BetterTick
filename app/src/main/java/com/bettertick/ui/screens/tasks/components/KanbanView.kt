@@ -135,6 +135,7 @@ fun KanbanView(
                     TaskItem(
                         task = task,
                         onToggleComplete = { onToggleComplete(task) },
+                        onVariableUpdate = onUpdateTask,
                         onClick = { detailFor = task },
                         resolvedTags = taskTags
                     )

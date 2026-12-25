@@ -5,7 +5,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.bettertick.data.model.NoteBlockKind
+import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskMemo
+import com.bettertick.data.model.commonNoteText
+import com.bettertick.data.model.memosOn
 import com.bettertick.ui.screens.tasks.MilitaryPay
 import com.bettertick.ui.screens.tasks.MilitaryRank
 import com.bettertick.ui.screens.tasks.won
@@ -15,6 +18,46 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NoteInlineFormatTest {
+    private val fixedTime = com.google.firebase.Timestamp(java.util.Date(0))
+
+    @Test fun annotatedValuesRetainOriginalOffsetsAcrossFormatting() {
+        val raw = "\u200B**\$식비** / \$식비"
+        val shown = InlineFormatTransformation(Color.Blue, Color.Gray, Color.Yellow,
+            NoteValues(custom = mapOf("식비" to "15,000원"))).filter(AnnotatedString(raw)).text
+        val markers = shown.getStringAnnotations(NOTE_VARIABLE_TAG, 0, shown.length)
+        assertEquals(listOf(raw.indexOf('$'), raw.lastIndexOf('$')), markers.map { it.item.toInt() })
+        assertEquals(listOf("15,000원", "15,000원"), markers.map { shown.text.substring(it.start, it.end) })
+    }
+
+    @Test fun replacingCommonValuePreservesChecklistAttachmentsAndDateBlocks() {
+        val blocks = listOf(
+            TaskMemo(id = "first", kind = NoteBlockKind.HEADING, text = "월급"),
+            TaskMemo(id = "pic", kind = NoteBlockKind.IMAGE, attachment = "image|example|photo"),
+            TaskMemo(id = "day", kind = NoteBlockKind.TEXT, day = "2026-12-25", text = MILITARY_PAYCHECK),
+            TaskMemo(id = "todo", kind = NoteBlockKind.TODO, indent = 2, checked = true,
+                text = " **$MILITARY_PAYCHECK** $MILITARY_PAYCHECK "))
+        val task = Task(memos = blocks, notes = blocks.commonNoteText(), createdAt = fixedTime, updatedAt = fixedTime)
+        val match = NoteValues("금액").resolve(task.notes.trim()).last()
+        val next = requireNotNull(task.replaceDisplayedVariable(null, match.range, "직접 입력"))
+        val expected = blocks.dropLast(1) + blocks.last().copy(text = " **$MILITARY_PAYCHECK** 직접 입력 ")
+        assertEquals(expected, next.memos)
+        assertEquals(expected.commonNoteText(), next.notes)
+        assertSame(task, next.editorOriginal)
+        assertNull(task.copy(notes = "다른 내용 \$식비").replaceDisplayedVariable(null, 6..8, "변경"))
+    }
+
+    @Test fun legacyDailyAndPlainValuesAreReplacedIndependently() {
+        val day = LocalDate.of(2026, 12, 25)
+        val task = Task(notes = "  \$식비  ", dayNotes = mapOf(day.toString() to "  \$식비  "),
+            createdAt = fixedTime, updatedAt = fixedTime)
+        val daily = requireNotNull(task.replaceDisplayedVariable(task.memosOn(day).single(), 0..2, "점심"))
+        assertEquals(task.notes, daily.notes)
+        assertEquals("  점심  ", daily.memosOn(day).single().text)
+        val common = requireNotNull(task.replaceDisplayedVariable(null, 0..2, "저녁"))
+        assertEquals("  저녁  ", common.notes)
+        assertEquals("  \$식비  ", common.memosOn(day).single().text)
+    }
+
     @Test fun linkedNamesUseTheOccurrenceAndDoNotExpandStoredValuesRecursively() {
         val day = LocalDate.parse("2026-12-31")
         val entries = listOf(NoteVariable("날짜"), NoteVariable("요일", NoteSource.WEEKDAY),

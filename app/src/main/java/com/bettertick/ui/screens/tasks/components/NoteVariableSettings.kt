@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.bettertick.ui.screens.calendar.OptionCard
 import com.bettertick.ui.screens.calendar.OptionPage
 import com.bettertick.ui.theme.*
@@ -114,7 +115,7 @@ internal fun VariableSuggestions(query: String, day: LocalDate, onInsert: (Strin
 }
 
 @Composable
-private fun VariableDialog(
+internal fun VariableDialog(
     store: NoteVariableStore, original: NoteVariable?, initial: String, date: LocalDate,
     onDismiss: () -> Unit, onSaved: (NoteVariable) -> Unit
 ) {
@@ -140,6 +141,8 @@ private fun VariableDialog(
     }
     AlertDialog(
         onDismissRequest = { if (choosing) choosing = false else onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+        modifier = Modifier.systemBarsPadding().imePadding().padding(horizontal = 20.dp),
         containerColor = p.surface,
         title = { Text(when { choosing -> "연결할 값"; original == null -> "변수 만들기"; else -> "변수 편집" }) },
         text = {
