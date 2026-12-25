@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.ThemeState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,8 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -591,7 +588,11 @@ fun CalendarScreen(
                             .fillMaxWidth()
                             .onGloballyPositioned { outerBoxRootPos = it.positionInRoot() }
                     ) {
-                        Column(modifier = Modifier.fillMaxSize()) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().expandMonthOnDrag {
+                                if (activeDrag == null) viewModel.clearSelection()
+                            }
+                        ) {
                             DragAwareWeekStrip(
                                 week = selectedWeek,
                                 today = today,
@@ -601,87 +602,8 @@ fun CalendarScreen(
                                 hoveredDate = hoveredDate,
                                 onDateSelected = onDatePick,
                                 onDateBounds = { d, r -> dateBounds[d] = r },
-                                onExpandMonth = { viewModel.clearSelection() },
                                 onSwipeWeek = { dir -> viewModel.setSelectedDate(currentDate.plusWeeks(dir.toLong())) }
                             )
-                            // Pull-to-month uses only a lightweight reveal. The list's viewport
-                            // and task rows keep their size while the finger moves.
-                            val pullScope = androidx.compose.runtime.rememberCoroutineScope()
-                            var pull by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-                            var settlePull by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-                            val pullThreshold = with(density) { 72.dp.toPx() }
-                            val maxPull = with(density) { 112.dp.toPx() }
-                            val previewOffset = with(density) { 32.dp.toPx() }
-                            val flingToMonth = with(density) { 900.dp.toPx() }
-                            val releasePull: (Float) -> Unit = { velocity ->
-                                val from = pull
-                                if (from > 0f) {
-                                    settlePull?.cancel()
-                                    if (shouldOpenMonthFromPull(from, velocity, pullThreshold, flingToMonth)) {
-                                        pull = 0f
-                                        viewModel.clearSelection()
-                                    } else {
-                                        settlePull = pullScope.launch {
-                                            androidx.compose.animation.core.animate(from, 0f,
-                                                animationSpec = tween(120)) { v, _ -> pull = v }
-                                        }
-                                    }
-                                }
-                            }
-                            val latestRelease by androidx.compose.runtime.rememberUpdatedState(releasePull)
-                            val pullConnection = remember {
-                                object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-                                    override fun onPreScroll(available: androidx.compose.ui.geometry.Offset,
-                                                             source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                                        // While pulled, scrolling back up first undoes the pull.
-                                        if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag && available.y < 0f && pull > 0f) {
-                                            settlePull?.cancel()
-                                            val used = maxOf(available.y, -pull)
-                                            pull += used
-                                            return androidx.compose.ui.geometry.Offset(0f, used)
-                                        }
-                                        return androidx.compose.ui.geometry.Offset.Zero
-                                    }
-                                    override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
-                                                              source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                                        // The list is at its top and the finger keeps going down.
-                                        if (source == androidx.compose.ui.input.nestedscroll.NestedScrollSource.Drag && available.y > 0f) {
-                                            settlePull?.cancel()
-                                            pull = (pull + available.y).coerceAtMost(maxPull)
-                                            return androidx.compose.ui.geometry.Offset(0f, available.y)
-                                        }
-                                        return androidx.compose.ui.geometry.Offset.Zero
-                                    }
-                                    override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
-                                        if (pull > 0f) { latestRelease(available.y); return available }
-                                        return androidx.compose.ui.unit.Velocity.Zero
-                                    }
-                                }
-                            }
-                            val pulling by remember { androidx.compose.runtime.derivedStateOf { pull > 0f } }
-                            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                                Box(
-                                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                                        translationY = (pull / pullThreshold).coerceIn(0f, 1f) * previewOffset
-                                    }
-                                    .nestedScroll(pullConnection)
-                                    // A day whose list doesn't scroll (empty, short) still pulls.
-                                    .pointerInput(Unit) {
-                                        val tracker = androidx.compose.ui.input.pointer.util.VelocityTracker()
-                                        detectVerticalDragGestures(
-                                            onDragStart = { settlePull?.cancel(); tracker.resetTracking() },
-                                            onDragEnd = { latestRelease(tracker.calculateVelocity().y) },
-                                            onDragCancel = { latestRelease(0f) },
-                                            onVerticalDrag = { change, delta ->
-                                                tracker.addPosition(change.uptimeMillis, change.position)
-                                                if (delta > 0f || pull > 0f) {
-                                                    pull = (pull + delta).coerceIn(0f, maxPull)
-                                                    change.consume()
-                                                }
-                                            }
-                                        )
-                                    }
-                            ) {
                             SelectedDatePanel(
                                 tasks = lookup.tasksOn(currentDate),
                                 selectedDate = currentDate,
@@ -739,26 +661,10 @@ fun CalendarScreen(
                                     activeDrag = null
                                 },
                                 modifier = Modifier
-                                    .fillMaxSize()
+                                    .weight(1f)
+                                    .fillMaxWidth()
                                     .padding(vertical = 6.dp)
                             )
-                                }
-                                if (pulling) {
-                                    val ready by remember {
-                                        androidx.compose.runtime.derivedStateOf { pull >= pullThreshold }
-                                    }
-                                    Text(
-                                        text = if (ready) "놓으면 월 달력이 열려요" else "당겨서 월 달력 보기",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.align(Alignment.TopCenter)
-                                            .graphicsLayer { alpha = (pull / previewOffset).coerceIn(0f, 1f) }
-                                            .padding(top = 3.dp)
-                                            .background(DarkSurface, RoundedCornerShape(12.dp))
-                                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
                         }
 
                         pendingRecurringMove?.let { (task, source, target) ->
@@ -951,7 +857,6 @@ private fun DragAwareWeekStrip(
     hoveredDate: java.time.LocalDate?,
     onDateSelected: (java.time.LocalDate) -> Unit,
     onDateBounds: (java.time.LocalDate, Rect) -> Unit,
-    onExpandMonth: () -> Unit,
     /** Horizontal swipe: -1 = previous week, +1 = next week. */
     onSwipeWeek: (Int) -> Unit = {}
 ) {
@@ -975,17 +880,6 @@ private fun DragAwareWeekStrip(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(Unit) {
-                var total = 0f
-                detectVerticalDragGestures(
-                    onDragEnd = { total = 0f },
-                    onDragCancel = { total = 0f },
-                    onVerticalDrag = { _, dragAmount ->
-                        total += dragAmount
-                        if (total > 60f) { total = 0f; onExpandMonth() }
-                    }
-                )
-            }
             // 좌우로 밀어서 지난주 / 다음주.
             .pointerInput(Unit) {
                 val threshold = 56.dp.toPx()
