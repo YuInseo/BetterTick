@@ -155,6 +155,10 @@ class TasksViewModel @Inject constructor(
         }
     }
 
+    fun moveOccurrence(task: Task, source: LocalDate, target: LocalDate) {
+        viewModelScope.launch { taskRepository.moveOccurrence(task.id, source, target) }
+    }
+
     fun skipOccurrence(task: Task, day: LocalDate) {
         viewModelScope.launch { taskRepository.skipOccurrence(task.id, day) }
     }

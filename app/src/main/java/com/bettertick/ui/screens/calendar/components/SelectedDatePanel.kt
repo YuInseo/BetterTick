@@ -92,11 +92,9 @@ import com.bettertick.data.model.canNestUnder
 import com.bettertick.data.model.groupedUnderParents
 import com.bettertick.data.model.subtaskDepths
 import com.bettertick.data.model.isSubtask
-import com.bettertick.ui.screens.tasks.components.QuickDateSettingsDialog
 import com.bettertick.ui.screens.tasks.components.RecurringDeleteDialog
 import com.bettertick.ui.screens.tasks.components.RescheduleQuickPickSheet
 import com.bettertick.ui.screens.tasks.components.SwipeableTaskItem
-import com.bettertick.ui.screens.tasks.components.TaskDatePickerSheet
 import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
 import com.bettertick.ui.theme.AbandonedBlue
 import com.bettertick.ui.theme.DarkCard
@@ -149,6 +147,7 @@ fun SelectedDatePanel(
     onUnabandon: (Task) -> Unit = {},
     onDelete: (Task) -> Unit = {},
     onSkipOccurrence: (Task, LocalDate) -> Unit = { _, _ -> },
+    onMoveOccurrence: (Task, LocalDate, LocalDate) -> Unit = { _, _, _ -> },
     onDragTaskUpdate: (ActiveDrag?) -> Unit = {},
     onDragTaskRelease: (Task) -> Unit = {},
     /** Drag released inside the list — new top-to-bottom ids for the day. */
@@ -189,11 +188,9 @@ fun SelectedDatePanel(
     val done = remember(families) { families.filter { f -> f.all { finished(it) } }.flatten() }
     val doneDepths = remember(done) { done.subtaskDepths() }
 
-    var rescheduleFor by remember { mutableStateOf<Task?>(null) }
-    var datePickerFor by remember { mutableStateOf<Task?>(null) }
+    var rescheduleFor by remember(selectedDate) { mutableStateOf<Task?>(null) }
     var detailFor by remember { mutableStateOf<Task?>(null) }
     var actionsFor by remember { mutableStateOf<Task?>(null) }
-    var showQuickDateSettings by remember { mutableStateOf(false) }
     // Pending delete on a recurring task — routed through the scope dialog
     // so the user picks between skipping this occurrence vs deleting the
     // whole series.
@@ -638,43 +635,11 @@ fun SelectedDatePanel(
 
     rescheduleFor?.let { task ->
         RescheduleQuickPickSheet(
+            task = task, occurrence = selectedDate,
             onDismiss = { rescheduleFor = null },
-            onToday = {
-                onUpdateTask(task.copy(dueDate = rescheduleTo(task, LocalDate.now())))
-                rescheduleFor = null
-            },
-            onTomorrow = {
-                onUpdateTask(task.copy(dueDate = rescheduleTo(task, LocalDate.now().plusDays(1))))
-                rescheduleFor = null
-            },
-            onNextMonday = {
-                onUpdateTask(task.copy(dueDate = rescheduleTo(task, nextMondayFrom(LocalDate.now()))))
-                rescheduleFor = null
-            },
-            onPickDate = {
-                rescheduleFor = null
-                datePickerFor = task
-            },
-            onSkipRecurrence = { rescheduleFor = null },
-            onDelete = { rescheduleFor = null },
-            onCustomize = {
-                rescheduleFor = null
-                showQuickDateSettings = true
-            }
-        )
-    }
-
-    if (showQuickDateSettings) {
-        QuickDateSettingsDialog(onDismiss = { showQuickDateSettings = false })
-    }
-
-    datePickerFor?.let { task ->
-        val initial = remember(task.id) { LocalDate.now() }
-        TaskDatePickerSheet(
-            initialDate = initial,
-            onDismiss = { datePickerFor = null },
-            onDelete = { datePickerFor = null },
-            onConfirm = { _, _, _, _, _ -> datePickerFor = null }
+            onUpdateTask = onUpdateTask,
+            onSkipOccurrence = onSkipOccurrence,
+            onMoveOccurrence = onMoveOccurrence
         )
     }
 
@@ -928,34 +893,6 @@ private fun ActionTile(
             color = TextSecondary
         )
     }
-}
-
-/**
- * Upcoming Monday after [from]. If today is Monday, jumps a full 7 days so
- * "다음 월요일" always points to the next-week's Monday instead of today.
- */
-private fun nextMondayFrom(from: java.time.LocalDate): java.time.LocalDate {
-    val daysAhead = ((java.time.DayOfWeek.MONDAY.value - from.dayOfWeek.value + 7) % 7)
-        .let { if (it == 0) 7 else it }
-    return from.plusDays(daysAhead.toLong())
-}
-
-/**
- * Build a new `dueDate` Timestamp pinned to [date] while preserving the
- * task's existing time-of-day (falls back to 00:00 when the task was all-
- * day). This matches what TaskDatePickerSheet's confirm path produces.
- */
-private fun rescheduleTo(
-    task: com.bettertick.data.model.Task,
-    date: java.time.LocalDate
-): com.google.firebase.Timestamp {
-    val existingLocal = task.dueDate?.toDate()?.toInstant()
-        ?.atZone(java.time.ZoneId.systemDefault())
-    val localTime = existingLocal?.toLocalTime() ?: java.time.LocalTime.MIDNIGHT
-    val instant = date.atTime(localTime)
-        .atZone(java.time.ZoneId.systemDefault())
-        .toInstant()
-    return com.google.firebase.Timestamp(java.util.Date.from(instant))
 }
 
 @Composable
