@@ -70,6 +70,23 @@ internal fun calendarJpeg(resolver: ContentResolver, uri: Uri): ByteArray {
     }
 }
 
+// Another device may have edited or retired the group since the last sync. Read once
+// on a conflict, but never replay the write or switch the draft to the new version.
+internal suspend fun <T : Any> CalendarDrive.editGroupOrRefresh(
+    original: PhotoGroup?, onRefresh: (List<CalendarPhoto>, List<PhotoGroup>) -> Unit,
+    write: CalendarDrive.() -> T
+): T? {
+    return try {
+        withContext(Dispatchers.IO) { write() }
+    } catch (error: DriveError) {
+        if (original == null || (error.status != 404 && error.status != 409)) throw error
+        val photos = withContext(Dispatchers.IO) { list() }
+        if (groups.any { it.id == original.id && it.version == original.version }) throw error
+        onRefresh(photos, groups)
+        null
+    }
+}
+
 @HiltViewModel
 internal class CalendarPhotoViewModel @Inject constructor(
     private val app: Application,
@@ -300,11 +317,20 @@ internal class CalendarPhotoViewModel @Inject constructor(
         }
     }
 
+    private fun showGroupRefresh(list: List<CalendarPhoto>, latest: List<PhotoGroup>) {
+        check(sameUser())
+        email?.let { storageFor(it)?.reconcile(list.size) }
+        photos = list
+        groups = latest
+    }
+
     fun saveGroup(date: LocalDate, original: PhotoGroup?, details: GroupDetails, onSaved: (PhotoGroup) -> Unit) {
         runAction("그룹 저장 중") {
             val api = driveForWrite()
-            if (original != null && original !in groups) throw DriveError(409)
-            val savedGroup = withContext(Dispatchers.IO) { api.saveGroup(date, original, details) }
+            if (original != null && original !in groups) return@runAction
+            val savedGroup = api.editGroupOrRefresh(original, ::showGroupRefresh) {
+                saveGroup(date, original, details)
+            } ?: return@runAction
             check(sameUser())
             groups = if (original == null) listOf(savedGroup) + groups
                 else groups.map { if (it.id == savedGroup.id) savedGroup else it }
@@ -315,8 +341,9 @@ internal class CalendarPhotoViewModel @Inject constructor(
     fun dissolve(group: PhotoGroup, onSaved: () -> Unit) {
         runAction("그룹 해제 중") {
             val api = driveForWrite()
-            if (group !in groups) throw DriveError(409)
-            withContext(Dispatchers.IO) { api.dissolve(group) }
+            if (group !in groups) return@runAction
+            api.editGroupOrRefresh(group, ::showGroupRefresh) { dissolve(group) } ?: return@runAction
+            check(sameUser())
             groups = groups - group
             onSaved()
         }
