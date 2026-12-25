@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -240,23 +241,35 @@ fun TaskItem(
             val hasNotes = task.notes.isNotBlank() || task.memos.isNotEmpty() || task.dayNotes.isNotEmpty()
             val showListName = !compactRow && listName.isNotBlank()
             val repeat = !compactRow && !task.repeatRule.isNullOrBlank()
-            if (!dateLabel.isNullOrBlank() || showListName || hasNotes || repeat) {
+            if (dateLabel != null || showListName || hasNotes || repeat) {
                 FlowRow(
                     modifier = Modifier.padding(top = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (!dateLabel.isNullOrBlank()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(if (hasTime) Icons.Outlined.Schedule else Icons.Outlined.Event,
-                                contentDescription = null, tint = dateColor, modifier = Modifier.size(13.dp))
+                    if (dateLabel != null) {
+                        val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.labelMedium.lineHeight.toDp() }
+                        Row {
+                            Box(Modifier.height(lineHeight), contentAlignment = Alignment.Center) {
+                                Icon(if (hasTime) Icons.Outlined.Schedule else Icons.Outlined.Event,
+                                    contentDescription = null, tint = dateColor, modifier = Modifier.size(13.dp))
+                            }
                             Spacer(Modifier.width(3.dp))
-                            Text(dateLabel, style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium, color = dateColor)
+                            val style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium)
+                            if (dateLabel.end == null) {
+                                Text(dateLabel.start, style = style, color = dateColor)
+                            } else {
+                                // Wrap a range between clocks, never between 오후 and its time.
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text("${dateLabel.start} -", style = style, color = dateColor)
+                                    Text(dateLabel.end, style = style, color = dateColor)
+                                }
+                            }
                         }
                     }
                     if (showListName || hasNotes || repeat) {
-                        Row(Modifier.heightIn(min = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                        Row(Modifier.align(Alignment.Bottom).heightIn(min = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (showListName) {
                                 Text(listName, style = MaterialTheme.typography.labelMedium, color = secondary,
@@ -390,13 +403,15 @@ fun TickTagChip(name: String, color: Color) {
     }
 }
 
+private data class TaskDateLabel(val start: String, val end: String? = null)
+
 private fun buildDateLabel(
     date: LocalDate,
     startTime: LocalTime?,
     durationMinutes: Int,
     hasTime: Boolean,
     inDayPanel: Boolean
-): String {
+): TaskDateLabel? {
     val today = LocalDate.now()
     val dayLabel = when (date) {
         today -> "오늘"
@@ -405,15 +420,17 @@ private fun buildDateLabel(
         else -> if (date.year == today.year) "${date.monthValue}월 ${date.dayOfMonth}일"
             else "${date.year}년 ${date.monthValue}월 ${date.dayOfMonth}일"
     }
-    if (!hasTime || startTime == null) return if (inDayPanel) "" else dayLabel
+    if (!hasTime || startTime == null) return if (inDayPanel) null else TaskDateLabel(dayLabel)
     val p = com.bettertick.ui.theme.AppPrefs
     val start = p.formatTime(startTime)
-    val time = if (durationMinutes > 0) {
-        val end = startTime.plusMinutes(durationMinutes.toLong())
-        val sameHalf = (startTime.hour < 12) == (end.hour < 12)
-        "$start - ${if (sameHalf && !p.is24h) formatClock(end) else p.formatTime(end)}"
-    } else start
-    return if (inDayPanel || date == today) time else "$dayLabel · $time"
+    val end = if (durationMinutes > 0) {
+        val finish = startTime.plusMinutes(durationMinutes.toLong())
+        val sameHalf = (startTime.hour < 12) == (finish.hour < 12)
+        if (sameHalf && !p.is24h) formatClock(finish) else p.formatTime(finish)
+    } else null
+    if (inDayPanel) return TaskDateLabel(start, end)
+    val time = if (end == null) start else "$start - $end"
+    return TaskDateLabel(if (date == today) time else "$dayLabel · $time")
 }
 
 

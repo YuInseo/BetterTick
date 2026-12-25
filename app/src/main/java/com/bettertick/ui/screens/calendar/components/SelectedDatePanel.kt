@@ -10,7 +10,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -62,9 +66,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,6 +100,7 @@ import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.OverdueRed
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
+import com.bettertick.ui.theme.labelFill
 import com.bettertick.ui.theme.plannerSecondary
 import com.bettertick.ui.theme.readableOn
 import java.time.LocalDate
@@ -285,12 +296,19 @@ fun SelectedDatePanel(
                 .weight(1f, fill = false)
         ) {
             if (active.isEmpty() && done.isEmpty()) {
-                EmptyState(modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(DarkCard)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 24.dp))
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // Reserve space below the card so its last line can scroll clear of both actions.
+                    val compact = maxHeight < 220.dp + with(LocalDensity.current) { 44.sp.toDp() }
+                    EmptyState(
+                        compact = compact,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(bottom = 76.dp)
+                            .background(DarkCard, shape)
+                            .padding(horizontal = 12.dp, vertical = if (compact) 12.dp else 24.dp)
+                    )
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier
@@ -907,31 +925,34 @@ private fun rescheduleTo(
 }
 
 @Composable
-private fun EmptyState(modifier: Modifier = Modifier) {
+private fun EmptyState(compact: Boolean, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        val sticker = ThemeState.styleSkin.stickerRes
-        if (sticker != null) {
-            Image(painterResource(sticker), contentDescription = null, modifier = Modifier.width(112.dp))
-        } else {
-            Icon(Icons.Outlined.CalendarViewMonth, null, Modifier.size(42.dp),
-                tint = ThemeState.accentColor.readableOn(DarkCard, 3f))
+        if (!compact) {
+            val sticker = ThemeState.styleSkin.stickerRes
+            if (sticker != null) {
+                Image(painterResource(sticker), contentDescription = null, modifier = Modifier.width(112.dp))
+            } else {
+                Icon(Icons.Outlined.CalendarViewMonth, null, Modifier.size(42.dp),
+                    tint = ThemeState.accentColor.readableOn(DarkCard, 3f))
+            }
+            Spacer(modifier = Modifier.height(12.dp))
         }
-        Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = "이날은 일정이 없어요",
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(lineBreak = LineBreak.Heading),
+            textAlign = TextAlign.Center,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground
+            color = TextPrimary
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "+ 버튼으로 일정을 추가해 보세요",
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            text = if (compact) "+ 버튼으로 추가하세요" else "+ 버튼으로 일정을 추가해 보세요",
+            style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
+            textAlign = TextAlign.Center,
             color = ThemeState.palette.plannerSecondary
         )
     }
@@ -939,53 +960,68 @@ private fun EmptyState(modifier: Modifier = Modifier) {
 
 private val detailDateFormat = DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SelectedDateHeading(date: LocalDate, onShowMonth: (() -> Unit)?) {
+    val palette = ThemeState.palette
+    val accent = ThemeState.accentColor
+    val weekdayInk = palette.textSecondary.readableOn(palette.background)
+    val label = remember(date) { date.format(detailDateFormat) }
     Row(
         modifier = Modifier.fillMaxWidth().padding(
-            start = 16.dp, end = 12.dp,
+            start = 14.dp, end = 12.dp,
             top = if (onShowMonth == null) 9.dp else 0.dp,
-            bottom = if (onShowMonth == null) 8.dp else 0.dp
+            bottom = if (onShowMonth == null) 8.dp else 4.dp
         ),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = remember(date) { date.format(detailDateFormat) },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
+            // Let the weekday move as one word while exposing one complete date to TalkBack.
+            FlowRow(
+                modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics {
+                    heading()
+                    text = AnnotatedString(label)
+                },
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(label.substringBeforeLast(' '), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Text(label.substringAfterLast(' '), style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium, color = weekdayInk)
+            }
             if (date == LocalDate.now()) {
+                val focus = palette.focusAccent ?: accent
+                val fill = palette.labelFill(focus)
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "오늘",
-                    color = TextPrimary,
+                    color = focus.readableOn(fill),
                     style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     modifier = Modifier
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = .12f), RoundedCornerShape(6.dp))
+                        .background(fill, RoundedCornerShape(7.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 )
             }
         }
         if (onShowMonth == null) {
-            Box(Modifier.padding(start = 8.dp).weight(.5f).height(1.dp).background(DividerColor))
+            Box(Modifier.weight(.5f).height(1.dp).background(DividerColor))
         } else {
-            TextButton(onClick = onShowMonth, contentPadding = PaddingValues(horizontal = 8.dp),
-                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                    contentColor = ThemeState.accentColor.readableOn(ThemeState.palette.background)
-                )) {
-                Icon(Icons.Outlined.CalendarViewMonth, contentDescription = null,
-                    modifier = Modifier.size(16.dp))
+            val fill = palette.labelFill(accent)
+            TextButton(
+                onClick = onShowMonth,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.textButtonColors(containerColor = fill, contentColor = accent.readableOn(fill))
+            ) {
+                Icon(Icons.Outlined.CalendarViewMonth, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("월 보기", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                Text("월 보기", maxLines = 1, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold)
             }
         }
     }
