@@ -16,6 +16,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun variableActionsAndHeadersReadOnAllPastelSkins() {
+        for (skin in StyleSkin.entries.filter { it.isCozy }) for (dark in listOf(false, true)) {
+            val palette = skin.palette(dark)
+            val accent = requireNotNull(skin.accent(dark))
+            assertTrue(contrast(palette.textPrimary, palette.surfaceVariant) >= 4.5)
+            assertTrue(contrast(accent, skin.onAccent(dark)) >= 4.5)
+            assertTrue(contrast(accent, palette.card) >= 4.5)
+            assertTrue(contrast(accent.readableOn(palette.labelFill(accent)), palette.labelFill(accent)) >= 4.5)
+        }
+    }
+
     @Test fun swipeIconsUseTheActiveSkinAndStayLegibleOnTheirCircles() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)

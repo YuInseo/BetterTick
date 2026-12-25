@@ -17,6 +17,7 @@ import com.bettertick.ui.navigation.BetterTickNavHost
 import com.bettertick.LockScreenBar
 import com.bettertick.ui.theme.BetterTickTheme
 import com.bettertick.update.AppUpdater
+import com.bettertick.update.AutoUpdates
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
      * burning the rate limit when the user flips in and out of the app.
      */
     private fun maybeCheckForUpdate() {
+        if (!AutoUpdates.allowed(this, AppUpdater.Trigger.APP_OPEN)) return
         val now = System.currentTimeMillis()
         if (now - lastUpdateCheckAt < UPDATE_CHECK_MIN_INTERVAL_MS) return
         lastUpdateCheckAt = now

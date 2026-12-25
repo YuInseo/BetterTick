@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -75,6 +76,7 @@ class BetterTickApplication : Application() {
         com.bettertick.ui.screens.habits.HabitPrefs.init(this)
         com.bettertick.ui.screens.tasks.LeavePrefs.init(this)
         com.bettertick.ui.screens.tasks.SalaryPrefs.init(this)
+        com.bettertick.ui.screens.tasks.components.NoteVariables.bind(this, authRepository.currentUser?.uid)
         com.bettertick.ui.screens.tasks.MoneyPrefs.init(this)
         com.bettertick.ui.screens.custom.CustomTabsPrefs.init(this)
         // 정해진 시각 매크로 alarms (also re-armed here after a reboot).
@@ -123,7 +125,7 @@ class BetterTickApplication : Application() {
                 started = (started - 1).coerceAtLeast(0)
                 if (started == 0 && !activity.isChangingConfigurations) {
                     com.bettertick.update.AppUpdater.isForeground = false
-                    com.bettertick.update.AppUpdater.onAppBackground(this@BetterTickApplication)
+                    appScope.launch { com.bettertick.update.AppUpdater.onAppBackground(this@BetterTickApplication) }
                 }
             }
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
@@ -140,6 +142,7 @@ class BetterTickApplication : Application() {
         // the app and triggers a write. This listener populates the local
         // Firestore cache so the cache-only listeners below emit real data.
         authRepository.observeAuthState()
+            .onEach { com.bettertick.ui.screens.tasks.components.NoteVariables.bind(this@BetterTickApplication, it?.uid) }
             .flatMapLatest { user ->
                 if (user == null) emptyFlow() else taskRepository.startBackgroundSync()
             }

@@ -15,6 +15,47 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NoteInlineFormatTest {
+    @Test fun linkedNamesUseTheOccurrenceAndDoNotExpandStoredValuesRecursively() {
+        val day = LocalDate.parse("2026-12-31")
+        val entries = listOf(NoteVariable("날짜"), NoteVariable("요일", NoteSource.WEEKDAY),
+            NoteVariable("place", NoteSource.TEXT, "카페 \$요일"))
+        val values = noteValues(day, entries)
+        val raw = "\$날짜 / \$요일 / \$PLACE"
+        assertEquals("2026년 12월 31일 / 목요일 / 카페 \$요일", values.render(raw))
+        assertEquals("2027년 1월 1일 / 금요일 / 카페 \$요일", noteValues(day.plusDays(1), entries).render(raw))
+        assertEquals("목요일입니다", values.render("\${요일}입니다"))
+        assertEquals("\$요일표", values.render("\$요일표"))
+        val formatted = InlineFormatTransformation(Color.Black, Color.Gray, Color.Yellow, values)
+            .filter(AnnotatedString("**\$날짜** / \$요일 / \$PLACE"))
+        assertEquals(values.render(raw), formatted.text.text)
+        assertEquals(0, formatted.text.spanStyles.single().start)
+        assertEquals("2026년 12월 31일".length, formatted.text.spanStyles.single().end)
+        val map = (0..formatted.text.length).map(formatted.offsetMapping::transformedToOriginal)
+        assertEquals(map.sorted(), map)
+    }
+
+    @Test fun aliasesKeepExistingNotesAndReservedNamesCannotBeOverwritten() {
+        val store = NoteVariableStore()
+        val first = NoteVariable("급여", NoteSource.ARMY_PAY)
+        store.save(null, first)
+        store.save(first, NoteVariable("월급", NoteSource.TEXT, "새 값"))
+        assertEquals("새 값 새 값", noteValues(null, store.entries).render("\$급여 \$월급"))
+        for (name in listOf("급여", "월급", "Military-paycheck", "millitary-paycheck", "잘못 된", "12")) {
+            assertNotNull(name, variableNameError(name, store.entries))
+        }
+        store.delete(store.entries.single())
+        assertEquals("\$급여 \$월급", noteValues(null, store.entries).render("\$급여 \$월급"))
+    }
+
+    @Test fun suggestionsRespectTheCursorAndLiteralDollarSigns() {
+        val values = NoteValues("월급", mapOf("회의실" to "3층"))
+        assertEquals("\$회", variableQuery("장소 \$회 옆", 5, values)?.value)
+        assertNull(variableQuery("\$회의실", 4, values))
+        assertNull(variableQuery("\\$", 2, values))
+        assertNull(variableQuery("`$", 2, values))
+        assertNull(variableQuery("$$", 2, values))
+    }
+
     @Test fun paycheckIsLiveAcrossPromotionAndKeepsTheStoredNote() {
         val pay = MilitaryPay(true, LocalDate.parse("2026-11-01"), listOf(
             MilitaryRank("이병", 2, 710000), MilitaryRank("일병", 2, 912345)
@@ -22,7 +63,7 @@ class NoteInlineFormatTest {
         val raw = AnnotatedString("이번 달 **\$millitary-paycheck** / $MILITARY_PAYCHECK")
         val date = LocalDate.parse("2026-12-25")
         fun display(day: LocalDate) = InlineFormatTransformation(Color.Black, Color.Gray, Color.Yellow,
-            won(pay.payIn(YearMonth.from(day))!!)).filter(raw)
+            NoteValues(won(pay.payIn(YearMonth.from(day))!!))).filter(raw)
         val result = display(date)
         assertEquals("이번 달 ${won(710000)} / ${won(710000)}", result.text.text)
         assertEquals("이번 달 ${won(912345)} / ${won(912345)}", display(date.plusMonths(1)).text.text)
@@ -34,16 +75,16 @@ class NoteInlineFormatTest {
         assertEquals(toRaw.sorted(), toRaw)
         assertEquals(raw.length, toRaw.last())
         assertEquals(result.text.length, toShown.last())
-        assertEquals(date, TaskMemo(day = date.toString(), text = raw.text).paycheckDate(date.plusMonths(1)))
+        assertEquals(date, TaskMemo(day = date.toString(), text = raw.text).variableDate(date.plusMonths(1)))
     }
 
     @Test fun codeLinksEscapesAndPartialNamesStayLiteral() {
         val t = MILITARY_PAYCHECK
         val literal = "`$t` [주소](https://example.org/$t) https://example.org/$t \\$t ${t}Extra ${t}_other ${t}-other \$military-paychec"
-        assertEquals(literal, literal.showPaycheck(null))
+        assertEquals(literal, NoteValues("월급").render(literal))
         assertEquals(t, TaskMemo(kind = NoteBlockKind.CODE, text = t).previewText(null))
-        assertTrue(paycheckTokens("```\n$t\n```").none())
-        assertEquals(2, paycheckTokens("__${t}__ ${t}입니다").count())
+        assertTrue(NoteValues("월급").resolve("```\n$t\n```").none())
+        assertEquals(2, NoteValues("월급").resolve("__${t}__ ${t}입니다").count())
     }
 
     private fun shown(text: String): String {

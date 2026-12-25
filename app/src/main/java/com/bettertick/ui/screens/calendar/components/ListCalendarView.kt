@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.forDay
-import com.bettertick.ui.screens.tasks.components.showPaycheck
+import com.bettertick.ui.screens.tasks.components.showNoteVariables
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
@@ -212,7 +212,7 @@ private fun ListTaskRow(task: Task, date: LocalDate, onClick: () -> Unit = {}) {
             }
             if (com.bettertick.ui.screens.calendar.CalendarPrefs.showDetails && task.notes.isNotBlank()) {
                 Text(
-                    text = task.notes.showPaycheck(date).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
+                    text = task.notes.showNoteVariables(date).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
                     fontSize = 12.sp,
                     color = TextTertiary,
                     maxLines = 1

@@ -3,6 +3,11 @@ package com.bettertick.ui.screens.calendar.components
 import com.bettertick.data.model.formatLeaveDays
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,11 +66,11 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
     LaunchedEffect(tasks, today) { LeavePrefs.recount(tasks) }
     val types = listOf("병가", "연차", "지휴", "특휴")
     fun label(type: String) = if (type == "연차") "연가" else type
-    fun balance(type: String, day: LocalDate): String {
-        val left = LeavePrefs.remaining(type, day) ?: return "설정"
-        return if (left < 0) "${formatLeaveDays(-left)}일 초과" else "${formatLeaveDays(left)}일"
-    }
 
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.35f
+    val caption = MaterialTheme.typography.bodySmall.copy(
+        lineBreak = androidx.compose.ui.text.style.LineBreak.Heading, lineHeight = 17.sp
+    )
     val scheduleLabel = "스케줄 보기"
     Box(modifier) {
         TooltipBox(
@@ -138,13 +143,17 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                 }
                 types.forEach { type ->
                     val labelFill = palette.labelFill(leaveColor(type))
-                    val period = when (LeavePrefs.periodOf(type)) {
+                    val cycle = LeavePrefs.periodOn(type, day)
+                    val period = when (cycle) {
+                        null -> "근무지 없음"
                         LeavePeriod.MONTH -> "${month.monthValue}월"
                         LeavePeriod.YEAR -> "${month.year}년"
                         LeavePeriod.SERVICE_YEAR -> LeavePrefs.periodName(type, day)
                         LeavePeriod.NONE -> "전체 기간"
                     }
                     val left = LeavePrefs.remaining(type, day)
+                    val used = LeavePrefs.used(type, day)
+                    val carried = LeavePrefs.carriedIn(type, day)
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -156,6 +165,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                                 .fillMaxWidth()
                                 .clickable {
                                     expanded = false
+                                    LeavePrefs.workplaceOn(day)?.let { LeavePrefs.selectEditing(it.id) }
                                     onSettings(type)
                                 }
                                 .padding(horizontal = 18.dp, vertical = 14.dp),
@@ -168,14 +178,22 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                                         .padding(horizontal = 8.dp, vertical = 3.dp))
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    if (LeavePrefs.periodOf(type) == LeavePeriod.SERVICE_YEAR && LeavePrefs.workStartDate == null) "근무 시작일 미설정 · 눌러서 설정"
+                                    if (cycle == null) period
+                                    else if (cycle == LeavePeriod.SERVICE_YEAR && !LeavePrefs.allowsMonthTotal(type, day)) period
                                     else if (left == null) "지급 일수 미설정 · 눌러서 설정"
-                                    else "$period · 총 ${LeavePrefs.quota(type, day)}일 · 사용 ${formatLeaveDays(LeavePrefs.used(type, day))}일",
-                                    fontSize = 12.sp, color = secondary
+                                    else "$period · 총 ${formatLeaveDays(left + used)}일 · 사용 ${formatLeaveDays(used)}일",
+                                    style = caption, color = secondary
                                 )
+                                if (carried > 0) {
+                                    Text("이월 ${formatLeaveDays(carried)}일 포함", color = accent, fontSize = 12.sp)
+                                }
                             }
                             Text(
-                                balance(type, day),
+                                when {
+                                    left == null -> "설정"
+                                    left < 0 -> "${formatLeaveDays(-left)}일 초과"
+                                    else -> "${formatLeaveDays(left)}일"
+                                },
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = when {
@@ -188,15 +206,47 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                         if (LeavePrefs.allowsMonthTotal(type, day)) {
                             val manual = LeavePrefs.monthTotal(type, day)
                             Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(0.5.dp).background(DividerColor))
+                            LeavePrefs.carryEnabled(type, day)?.let { enabled ->
+                                val target = when (cycle) {
+                                    LeavePeriod.YEAR -> "다음 해"
+                                    LeavePeriod.SERVICE_YEAR -> "다음 근속 연도"
+                                    else -> "다음 달"
+                                }
+                                val title = if (largeText) "${target}로 이월" else "남은 휴가를 ${target}로 이월"
+                                Row(
+                                    Modifier.fillMaxWidth().testTag("carry-$type")
+                                        .semantics { contentDescription = "${label(type)} $title" }
+                                        .toggleable(enabled, role = Role.Switch) { LeavePrefs.updateCarry(type, day, it) }
+                                        .padding(horizontal = 18.dp).heightIn(min = 48.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(title, Modifier.weight(1f).padding(end = 8.dp), style = caption, fontSize = 13.sp,
+                                        color = if (enabled) accent else TextPrimary)
+                                    Switch(checked = enabled, onCheckedChange = null, colors = SwitchDefaults.colors(
+                                        checkedTrackColor = accent,
+                                        checkedThumbColor = GroupedCard,
+                                        uncheckedTrackColor = palette.surfaceVariant,
+                                        uncheckedThumbColor = secondary,
+                                        uncheckedBorderColor = secondary.copy(alpha = .55f)
+                                    ))
+                                }
+                            }
+                            if (largeText && manual != null) {
+                                Text("총 ${manual}일 직접 입력", Modifier.padding(horizontal = 18.dp),
+                                    style = caption, color = secondary)
+                            }
                             Row(
                                 Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    if (manual != null) "$period 총 ${manual}일 직접 입력함"
-                                    else "$period 총 일수 자동 계산 · 직접 정할 수 있어요",
-                                    fontSize = 12.sp, color = secondary,
-                                    modifier = Modifier.weight(1f)
+                                if (largeText && manual != null) Spacer(Modifier.weight(1f))
+                                else Text(
+                                    when {
+                                        manual != null -> "$period 총 ${manual}일 직접 입력함"
+                                        largeText -> "자동 계산"
+                                        else -> "$period 총 일수 자동 계산"
+                                    },
+                                    style = caption, color = secondary, modifier = Modifier.weight(1f)
                                 )
                                 if (manual != null) {
                                     TextButton(onClick = { LeavePrefs.updateMonthTotal(type, day, null) }) {
@@ -220,7 +270,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            "지휴 자동 계산 · ${LeavePrefs.periodOf("지휴").label}",
+                            "지휴 자동 계산 · ${LeavePrefs.periodOn("지휴", day)?.label ?: "근무지 없음"}",
                             fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary
                         )
                         Text(
@@ -251,7 +301,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                     }
                 }
                 Text(
-                    "항목을 누르면 지급 일수와 계산 기준을 설정할 수 있어요.",
+                    "이월을 켜면 선택한 기간부터 남은 일수가 다음 기간에 더해져요. 초과 사용한 일수는 넘어가지 않아요.",
                     fontSize = 12.sp, color = secondary,
                     modifier = Modifier.padding(start = 4.dp, top = 2.dp)
                 )
@@ -268,7 +318,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
             title = { Text("$periodName 총 ${label(type)}", color = TextPrimary) },
             text = {
                 Column {
-                    Text("이 기간은 자동 계산 대신 입력한 일수를 씁니다.", fontSize = 13.sp, color = secondary)
+                    Text("입력한 일수를 이월분까지 포함한 이 기간의 총 일수로 사용해요.", fontSize = 13.sp, color = secondary)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = text,
