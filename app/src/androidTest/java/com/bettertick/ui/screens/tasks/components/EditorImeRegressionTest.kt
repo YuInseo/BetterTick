@@ -142,7 +142,9 @@ class EditorImeRegressionTest {
             compose.setContent {
                 BetterTickTheme { com.bettertick.ui.screens.more.AppearanceScreen(onBack = {}) }
             }
-            compose.onNodeWithTag("skin-peach").performClick()
+            val follow = compose.onNodeWithText("기기 다크 모드 연동")
+            follow.assertIsOff().performClick().assertIsOn().performClick().assertIsOff()
+            compose.onNodeWithTag("skin-peach").performScrollTo().performClick()
             compose.onNodeWithTag("skin-peach").assertIsSelected()
             compose.runOnIdle {
                 assertEquals(skin, ThemeState.styleSkin)
@@ -152,9 +154,21 @@ class EditorImeRegressionTest {
                 assertEquals(skin, ThemeState.styleSkin)
             }
             capture("cozy_appearance_peach")
-            compose.onNodeWithTag("skin-classic").performClick()
+            compose.runOnIdle { ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, savedAccent, true) }
+            compose.onNodeWithTag("skin-lavender").performScrollTo().performClick().assertIsSelected()
+            compose.onNodeWithTag("skin-peach").assertIsNotSelected()
+            compose.runOnIdle {
+                assertEquals(StyleSkin.LAVENDER.palette(true), ThemeState.palette)
+                assertEquals(savedAccent, ThemeState.colorThemeAccent)
+            }
+            capture("cozy_appearance_lavender_dark")
+            compose.onNodeWithText(ThemeState.DARK_THEME_NAME).performScrollTo().assertIsDisplayed().assertIsSelected()
+            compose.onNodeWithText("샌프란시스코").performScrollTo().assertIsDisplayed()
+            capture("cozy_appearance_colors")
+            compose.onNodeWithTag("skin-classic").performScrollTo().performClick()
             compose.runOnIdle {
                 assertEquals(savedAccent, ThemeState.accentColor)
+                assertTrue(ThemeState.darkTheme)
                 assertEquals(com.bettertick.ui.theme.StyleSkin.CLASSIC, ThemeState.styleSkin)
             }
         } finally {
