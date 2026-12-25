@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,7 +40,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import com.bettertick.data.model.isShiftTask
 import androidx.compose.material.icons.outlined.CalendarViewMonth
-import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoStrip
@@ -50,13 +50,11 @@ import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1028,7 +1026,7 @@ private fun SelectedDateHeading(
             start = 14.dp, end = 12.dp,
             top = if (changeView == null) 9.dp else 0.dp,
             bottom = if (changeView == null) 8.dp else 4.dp
-        ),
+        ).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (showExpand) 0.dp else 6.dp)
     ) {
@@ -1060,8 +1058,9 @@ private fun SelectedDateHeading(
                     heading()
                     text = AnnotatedString(label)
                     if (withWeekday && badge != null) stateDescription = badge
-                    if (onShowWeek == null && onShowMonth != null) {
-                        customActions = listOf(CustomAccessibilityAction("월 보기") { onShowMonth(); true })
+                    if (changeView != null) {
+                        val action = if (onShowWeek != null) "주 보기" else "월 보기"
+                        customActions = listOf(CustomAccessibilityAction(action) { changeView(); true })
                     }
                 },
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -1085,20 +1084,7 @@ private fun SelectedDateHeading(
                 )
             }
         }
-        if (onShowWeek != null) {
-            val fill = if (ThemeState.styleSkin.isCozy) palette.background else palette.labelFill(accent)
-            TextButton(
-                onClick = onShowWeek,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.textButtonColors(containerColor = fill, contentColor = accent.readableOn(fill))
-            ) {
-                Icon(Icons.Outlined.ViewWeek, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("주 보기", maxLines = 1, style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold)
-            }
-        } else if (!showExpand) {
+        if (changeView == null && !showExpand) {
             Box(Modifier.weight(.5f).height(1.dp).background(DividerColor))
         }
     }
