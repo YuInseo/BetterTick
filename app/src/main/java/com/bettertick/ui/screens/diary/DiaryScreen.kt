@@ -12,10 +12,21 @@ import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.SkinHeaderInk
 import com.bettertick.ui.theme.saturdayInk
 import com.bettertick.ui.theme.sundayInk
+import com.bettertick.ui.theme.controlOn
+import com.bettertick.ui.theme.readableOn
+import com.bettertick.ui.theme.labelFill
+import com.bettertick.ui.theme.OverdueRed
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import com.bettertick.ui.theme.Pretendard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -27,8 +38,8 @@ import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import com.bettertick.data.model.DiaryEntry
@@ -168,6 +179,16 @@ fun DiaryScreen(
         viewModel::deleteCurrentEntry, onQuickAdd)
 }
 
+// On short screens let the date and mood controls scroll before they displace the editor.
+// Keep the text field outside the scroll container so it can follow the cursor above the IME.
+@Composable
+private fun DiarySelectors(editorSpace: Dp, content: @Composable ColumnScope.() -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val limit = (maxHeight - editorSpace).coerceAtLeast(maxHeight * .35f)
+        Column(Modifier.heightIn(max = limit).verticalScroll(rememberScrollState()), content = content)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DiaryPage(
@@ -186,7 +207,13 @@ internal fun DiaryPage(
 ) {
     val skin = ThemeState.styleSkin
     val cozy = skin.isCozy
-    val compact = LocalConfiguration.current.screenWidthDp < 360 || LocalDensity.current.fontScale > 1.15f
+    val config = LocalConfiguration.current
+    val largeText = LocalDensity.current.fontScale > 1.15f
+    val compact = config.screenWidthDp < 360 || largeText
+    val tight = LocalDensity.current.fontScale >= 1.4f || config.screenHeightDp < 620
+    val palette = ThemeState.palette
+    val secondary = TextSecondary.readableOn(DarkBackground)
+    val paper = if (cozy) DarkSurface else DarkCard
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0 ||
         WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current) > 0
     val accent = MaterialTheme.colorScheme.primary
@@ -231,7 +258,7 @@ internal fun DiaryPage(
             confirmButton = { TextButton(onClick = {
                 hasUnsaved = false
                 deleteCurrentEntry(); confirmDelete = false
-            }) { Text("삭제", color = com.bettertick.ui.theme.OverdueRed) } },
+            }) { Text("삭제", color = OverdueRed.readableOn(MaterialTheme.colorScheme.surfaceContainerHigh)) } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } })
     }
 
@@ -242,7 +269,7 @@ internal fun DiaryPage(
     LaunchedEffect(selectedDate, displayMonth, typing) {
         if (typing) return@LaunchedEffect
         if (selectedDate.year == displayMonth.year && selectedDate.month == displayMonth.month) {
-            listState.animateScrollToItem((selectedDate.dayOfMonth - (if (cozy) 4 else 1)).coerceAtLeast(0))
+            listState.animateScrollToItem((selectedDate.dayOfMonth - 4).coerceAtLeast(0))
         }
     }
 
@@ -261,9 +288,6 @@ internal fun DiaryPage(
             .fillMaxSize()
             .background(DarkBackground)
             .diaryKeyboardViewport()
-            .then(if (cozy) Modifier.background(
-                Brush.verticalGradient(listOf(accent.copy(alpha = .035f), Color.Transparent, Color.Transparent))
-            ) else Modifier)
     ) {
         // Header
         Row(
@@ -271,40 +295,24 @@ internal fun DiaryPage(
                 .fillMaxWidth()
                 .testTag("diary-header")
                 .skinHeader()
-                .padding(horizontal = 16.dp, vertical = if (cozy) 8.dp else 12.dp),
+                .padding(horizontal = 16.dp, vertical = if (tight) 4.dp else if (cozy) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (cozy) {
-                Column(Modifier.weight(1f)) {
-                    Text(if (typing) selectedDate.format(fmt) else "일기",
-                        style = if (typing) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold, color = SkinHeaderInk)
-                    if (!typing) Text(if (compact) "나의 작은 기록" else "하루하루, 작은 마음의 기록", style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1, color = TextSecondary)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (typing) selectedDate.format(if (compact) shortDate else fmt) else "일기",
+                    style = if (typing) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold, color = SkinHeaderInk)
+                if (cozy && !typing && !hasUnsaved && saveError == null) {
+                    val sticker = Modifier.padding(start = 8.dp)
+                    DiaryBunny(skin, if (compact) sticker.size(68.dp, 38.dp) else sticker.size(94.dp, 52.dp))
                 }
-                if (!typing && !hasUnsaved && saveError == null) {
-                    DiaryBunny(skin, if (compact) Modifier.size(68.dp, 38.dp) else Modifier.size(94.dp, 52.dp))
-                }
-                if (!typing) IconButton(onClick = onQuickAdd) {
-                    Box(Modifier.size(34.dp).background(DarkSurface, CircleShape), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.Add, contentDescription = "할 일 추가", tint = accent)
-                    }
-                }
-            } else Text(
-                text = if (typing) selectedDate.format(fmt) else "일기",
-                style = if (typing) MaterialTheme.typography.titleSmall else MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f)
-            )
+            }
+            if (cozy && !typing) IconButton(onClick = onQuickAdd) {
+                Icon(Icons.Outlined.Add, contentDescription = "할 일 추가", tint = accent)
+            }
             if (currentEntry != null && !typing) {
                 IconButton(onClick = { confirmDelete = true }) {
-                    if (cozy) {
-                        Box(Modifier.size(34.dp).background(DarkSurface.copy(alpha = .78f), CircleShape),
-                            contentAlignment = Alignment.Center) {
-                            Icon(Icons.Outlined.Delete, "삭제", tint = TextSecondary, modifier = Modifier.size(20.dp))
-                        }
-                    } else Icon(Icons.Outlined.Delete, "삭제", tint = TextSecondary)
+                    Icon(Icons.Outlined.Delete, "삭제", tint = secondary, modifier = Modifier.size(22.dp))
                 }
             }
             if (hasUnsaved || saveError != null) {
@@ -312,18 +320,28 @@ internal fun DiaryPage(
                     saveEntry(textContent, selectedMood, selectedDate)
                     hasUnsaved = false
                 }) {
-                    Text("저장", color = if (cozy) SkinHeaderInk else accent)
+                    Text("저장", color = if (cozy) SkinHeaderInk else accent.readableOn(DarkBackground))
                 }
             }
         }
 
-        if (cozy && !typing) Spacer(Modifier.height(10.dp))
-        if (saveError != null) Text(saveError.orEmpty(), color = com.bettertick.ui.theme.OverdueRed,
+        if (cozy && !typing) Spacer(Modifier.height(if (tight) 4.dp else 10.dp))
+        if (saveError != null) Text(saveError.orEmpty(), color = OverdueRed.readableOn(DarkBackground),
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
 
         // Keep the writing area and save controls visible above the keyboard.
-        if (!typing) {
+        val inlineCount = tight && !hasUnsaved
+        val showStatusRow = if (tight && !typing) hasUnsaved else !cozy
+        val editorSpace = when {
+            inlineCount -> 80.dp
+            tight -> 116.dp
+            else -> 164.dp
+        } + if (showDraftBanner) 60.dp else 0.dp
+        if (!typing) DiarySelectors(editorSpace) {
             // Month navigation
+            val dateSurface = if (cozy) DarkSurface else DarkBackground
+            val dateInk = accent.readableOn(dateSurface)
+            val muted = TextSecondary.readableOn(dateSurface)
             val isNotToday = selectedDate != LocalDate.now()
             val showToday = isNotToday || displayMonth != LocalDate.now().withDayOfMonth(1)
             Column(if (cozy) Modifier.padding(horizontal = 16.dp)
@@ -337,7 +355,7 @@ internal fun DiaryPage(
                         onClick = { displayMonth = displayMonth.minusMonths(1) },
                         modifier = Modifier.size(36.dp)
                     ) {
-                        Icon(Icons.Outlined.ChevronLeft, "이전 달", tint = TextSecondary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.ChevronLeft, "이전 달", tint = muted, modifier = Modifier.size(20.dp))
                     }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -351,26 +369,30 @@ internal fun DiaryPage(
                             }
                             .padding(vertical = 4.dp)
                     ) {
-                        Text(
-                            text = displayMonth.format(DateTimeFormatter.ofPattern("yyyy년 M월")),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center
-                        )
-                        if (showToday) {
-                            Text(
-                                text = "오늘로 돌아가기",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                        val monthTitle = displayMonth.format(DateTimeFormatter.ofPattern("yyyy년 M월"))
+                        if (tight && showToday) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(monthTitle, style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+                                Spacer(Modifier.width(6.dp))
+                                val fill = palette.labelFill(accent)
+                                Text("오늘", style = MaterialTheme.typography.labelSmall,
+                                    color = accent.readableOn(fill),
+                                    modifier = Modifier.background(fill, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        .clearAndSetSemantics { contentDescription = "오늘로 돌아가기" })
+                            }
+                        } else {
+                            Text(monthTitle, style = if (tight) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold, color = palette.textPrimary, textAlign = TextAlign.Center)
+                            if (showToday) Text("오늘로 돌아가기", style = MaterialTheme.typography.labelSmall, color = dateInk)
                         }
                     }
                     IconButton(
                         onClick = { displayMonth = displayMonth.plusMonths(1) },
                         modifier = Modifier.size(36.dp)
                     ) {
-                        Icon(Icons.Outlined.ChevronRight, "다음 달", tint = TextSecondary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.ChevronRight, "다음 달", tint = muted, modifier = Modifier.size(20.dp))
                     }
                 }
 
@@ -378,15 +400,16 @@ internal fun DiaryPage(
                 val days = remember(displayMonth) {
                     (1..displayMonth.lengthOfMonth()).map { displayMonth.withDayOfMonth(it) }
                 }
-                val sunday = if (cozy) ThemeState.palette.sundayInk else Color(0xFFE57373)
-                val saturday = if (cozy) ThemeState.palette.saturdayInk else Color(0xFF64B5F6)
+                val sunday = palette.sundayInk.readableOn(dateSurface)
+                val saturday = palette.saturdayInk.readableOn(dateSurface)
+                val selectedFill = if (cozy) MaterialTheme.colorScheme.primaryContainer else accent
+                val selectedDayInk = palette.textPrimary.readableOn(selectedFill)
+                val dayShape = RoundedCornerShape(if (cozy) 16.dp else 10.dp)
                 LazyRow(
                     state = listState,
-                    contentPadding = PaddingValues(horizontal = if (cozy) 6.dp else 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(if (cozy) 0.dp else 2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = if (cozy) 2.dp else 4.dp)
+                        .padding(horizontal = if (cozy) 6.dp else 12.dp, vertical = if (cozy) 2.dp else 4.dp)
                 ) {
                     items(days) { day ->
                         val isSelected = day == selectedDate
@@ -401,21 +424,13 @@ internal fun DiaryPage(
                             1 -> "월"; 2 -> "화"; 3 -> "수"; 4 -> "목"
                             5 -> "금"; 6 -> "토"; else -> "일"
                         }
-                        val colors = MaterialTheme.colorScheme
-                        val selectedDayInk = if (cozy) colors.onPrimaryContainer else colors.onPrimary
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .then(if (cozy) Modifier.fillParentMaxWidth(1f / 7f).padding(horizontal = 2.dp) else Modifier)
-                                .clip(RoundedCornerShape(if (cozy) 16.dp else 10.dp))
-                                .background(when {
-                                    !isSelected -> Color.Transparent
-                                    cozy -> colors.primaryContainer
-                                    else -> accent
-                                })
-                                .then(if (cozy && isSelected) {
-                                    Modifier.border(1.dp, accent, RoundedCornerShape(16.dp))
-                                } else Modifier)
+                                .fillParentMaxWidth(1f / 7f).padding(horizontal = 2.dp)
+                                .clip(dayShape)
+                                .then(if (isSelected) Modifier.background(selectedFill)
+                                    .border(1.dp, accent.controlOn(dateSurface), dayShape) else Modifier)
                                 .testTag("diary-day-$key")
                                 .semantics {
                                     selected = isSelected
@@ -427,18 +442,17 @@ internal fun DiaryPage(
                                     selectDate(day)
                                     displayMonth = day.withDayOfMonth(1)
                                 }
-                                .padding(horizontal = if (cozy) 1.dp else 6.dp, vertical = 5.dp)
-                                .then(if (cozy) Modifier else Modifier.width(32.dp))
+                                .padding(vertical = if (tight) 2.dp else 5.dp)
                         ) {
                             Text(
                                 text = dow,
                                 fontSize = 10.sp,
                                 lineHeight = 14.sp,
                                 color = when {
-                                    isSelected -> selectedDayInk.copy(alpha = if (cozy) 1f else .85f)
+                                    isSelected -> selectedDayInk
                                     day.dayOfWeek.value == 7 -> sunday
                                     day.dayOfWeek.value == 6 -> saturday
-                                    else -> TextSecondary
+                                    else -> muted
                                 }
                             )
                             Spacer(Modifier.height(1.dp))
@@ -449,7 +463,7 @@ internal fun DiaryPage(
                                 fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
                                 color = when {
                                     isSelected -> selectedDayInk
-                                    isToday -> MaterialTheme.colorScheme.primary
+                                    isToday -> dateInk
                                     day.dayOfWeek.value == 7 -> sunday
                                     day.dayOfWeek.value == 6 -> saturday
                                     else -> MaterialTheme.colorScheme.onBackground
@@ -459,10 +473,11 @@ internal fun DiaryPage(
                             Box(Modifier.size(23.dp), contentAlignment = Alignment.Center) {
                                 when {
                                     mood != null && cozy -> MoodSticker(moodId, mood.fill, isSelected, Modifier.fillMaxSize())
-                                    mood != null -> Text(mood.emoji, fontSize = 15.sp, lineHeight = 20.sp,
+                                    mood != null -> Text(mood.emoji, fontSize = with(LocalDensity.current) { 16.dp.toSp() },
+                                        lineHeight = with(LocalDensity.current) { 20.dp.toSp() },
                                         maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
                                     entry != null -> Box(Modifier.size(4.dp).background(
-                                        if (isSelected) selectedDayInk else accent,
+                                        if (isSelected) selectedDayInk else accent.controlOn(dateSurface),
                                         CircleShape
                                     ))
                                 }
@@ -474,83 +489,90 @@ internal fun DiaryPage(
             }
             if (!cozy) HorizontalDivider(color = DividerColor)
 
-            // Date label
-            if (cozy) {
-                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
+            val sameYear = selectedDate.year == displayMonth.year
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = if (tight) 4.dp else 12.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (cozy && !tight) {
                     Text(skin.mark, color = accent, fontSize = 17.sp)
                     Spacer(Modifier.width(6.dp))
-                    // The year is already above the strip, unless the user is browsing another month.
-                    val sameYear = selectedDate.year == displayMonth.year
-                    Text(selectedDate.format(if (compact && sameYear) shortDate else fmt), style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (isNotToday) "이날의 기분" else "오늘의 기분", fontSize = 12.sp, color = TextSecondary)
                 }
-            } else {
-                Text(selectedDate.format(fmt), style = MaterialTheme.typography.bodySmall, color = TextSecondary,
-                    modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 4.dp))
-                Text("오늘의 기분", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary,
-                    modifier = Modifier.padding(start = 20.dp, top = 10.dp, bottom = 6.dp))
+                Text(
+                    selectedDate.format(if (compact && sameYear) shortDate else fmt),
+                    style = if (tight) MaterialTheme.typography.labelMedium else MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onBackground, modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(when {
+                    inlineCount -> "${textContent.length}자"
+                    isNotToday -> "이날의 기분"
+                    else -> "오늘의 기분"
+                },
+                    style = if (tight) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
+                    color = secondary)
             }
             // Mood selector
             if (cozy) {
-                CozyMoodPicker(selectedMood) { value ->
+                CozyMoodPicker(selectedMood, compact = tight) { value ->
                     selectedMood = value
                     hasUnsaved = true
                 }
             } else Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .selectableGroup()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
+                val moodFill = palette.labelFill(accent)
                 diaryMoods.forEachIndexed { value, mood ->
                     val isSel = selectedMood == value
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .semantics { contentDescription = mood.description }
                             .clip(CircleShape)
                             .background(
-                                if (isSel) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
+                                if (isSel) moodFill
                                 else Color.Transparent
                             )
                             .border(
                                 width = if (isSel) 1.5.dp else 0.dp,
-                                color = if (isSel) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                color = if (isSel) accent.controlOn(moodFill) else Color.Transparent,
                                 shape = CircleShape
                             )
-                            .clickable {
+                            .selectable(selected = isSel, role = Role.RadioButton) {
                                 selectedMood = value
                                 hasUnsaved = true
                             }
                     ) {
-                        Text(mood.emoji, fontSize = 20.sp)
+                        Text(mood.emoji, fontSize = if (largeText) 18.sp else 20.sp,
+                            maxLines = 1, modifier = Modifier.clearAndSetSemantics {})
                     }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            if (!tight) Spacer(Modifier.height(8.dp))
         }
 
         // Draft restore banner
         if (showDraftBanner) {
+            val banner = palette.labelFill(accent)
+            val action = accent.readableOn(banner)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
-                    .padding(bottom = 6.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
-                    .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(top = if (tight && !typing) 4.dp else 0.dp, bottom = 6.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(banner)
+                    .padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    "임시저장된 내용이 있습니다",
+                    if (compact) "임시 저장본" else "임시 저장한 일기가 있어요",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = palette.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(
@@ -560,17 +582,21 @@ internal fun DiaryPage(
                         deleteDraft()
                         hasUnsaved = true
                     }
-                ) { Text("복구", style = MaterialTheme.typography.labelSmall) }
+                ) { Text("복구", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = action) }
                 TextButton(onClick = { deleteDraft() }) {
-                    Text("삭제", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                    Text("삭제", style = MaterialTheme.typography.labelMedium, color = TextSecondary.readableOn(banner))
                 }
             }
         }
 
-        if (!cozy) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(if (hasUnsaved) "작성 중 · 자동 임시저장" else "나의 기록", fontSize = 11.sp, color = TextSecondary)
-            Text("${textContent.length}자", fontSize = 11.sp, color = TextTertiary)
+        if (showStatusRow) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(when {
+                hasUnsaved && compact -> "자동 임시저장"
+                hasUnsaved -> "작성 중 · 자동 임시저장"
+                else -> "나의 기록"
+            }, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = secondary)
+            Text("${textContent.length}자", style = MaterialTheme.typography.labelMedium, color = secondary)
         }
         // Writing area
         Column(
@@ -578,25 +604,24 @@ internal fun DiaryPage(
                 .weight(1f)
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(top = if (cozy) 5.dp else 0.dp, bottom = 16.dp)
-                .then(if (cozy) Modifier.shadow(3.dp, RoundedCornerShape(24.dp),
-                    ambientColor = accent.copy(.3f), spotColor = accent.copy(.3f)) else Modifier)
-                .clip(RoundedCornerShape(if (cozy) 24.dp else 18.dp))
-                .background(if (cozy) DarkSurface else DarkCard)
+                .padding(top = if (cozy && !tight) 5.dp else 0.dp, bottom = if (tight) 8.dp else 16.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(paper)
                 .then(if (cozy) Modifier.diaryPaper(accent, typing)
-                    .border(1.dp, DividerColor.copy(.75f), RoundedCornerShape(24.dp)) else Modifier)
+                    .border(1.dp, DividerColor.copy(.75f), RoundedCornerShape(18.dp)) else Modifier)
                 .padding(horizontal = 16.dp)
-                .padding(top = if (cozy && !typing) 0.dp else 16.dp, bottom = 16.dp)
+                .padding(top = if (tight) 10.dp else if (cozy && !typing) 0.dp else 16.dp,
+                    bottom = if (tight) 10.dp else 16.dp)
         ) {
-            if (cozy && !typing) {
+            if (cozy && !typing && !tight) {
                 Row(Modifier.fillMaxWidth()) {
                     Text(when {
                         hasUnsaved -> "작성 중 · 자동 임시저장"
-                        selectedDate == LocalDate.now() -> "오늘의 한 페이지"
-                        else -> "이날의 한 페이지"
+                        selectedDate == LocalDate.now() -> "오늘의 기록"
+                        else -> "나의 기록"
                     }, modifier = Modifier.weight(1f).padding(top = 14.dp, bottom = 10.dp),
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = accent)
-                    Text("${textContent.length}자", fontSize = 11.sp, color = TextTertiary,
+                    Text("${textContent.length}자", fontSize = 11.sp, color = TextTertiary.readableOn(paper),
                         modifier = Modifier.padding(top = 15.dp, end = 12.dp))
                     DiaryBookmark(Modifier.width(20.dp).height(32.dp))
                 }
@@ -629,15 +654,15 @@ internal fun DiaryPage(
                         color = MaterialTheme.colorScheme.onBackground,
                         lineHeight = 26.sp
                     ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    cursorBrush = SolidColor(accent.controlOn(paper)),
                     decorationBox = { inner ->
                         if (textContent.isEmpty()) {
                             Text(
-                                text = if (cozy) "오늘의 작은 순간을 남겨보세요.\n기억하고 싶은 마음, 어떤 이야기든 좋아요." else "오늘은 어떤 하루였나요?\n생각이나 느낌을 자유롭게 적어보세요...",
+                                text = if (selectedDate == LocalDate.now()) "오늘은 어땠나요?" else "어떤 하루였나요?",
                                 style = TextStyle(
                                     fontFamily = if (cozy) Pretendard else null,
                                     fontSize = 16.sp,
-                                    color = TextTertiary,
+                                    color = TextTertiary.readableOn(paper),
                                     lineHeight = 26.sp
                                 )
                             )

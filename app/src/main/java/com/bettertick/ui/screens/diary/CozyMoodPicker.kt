@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.DarkCard
+import com.bettertick.ui.theme.controlOn
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.TextSecondary
 
 internal data class DiaryMood(val label: String, val description: String, val emoji: String, val fill: Color)
@@ -45,8 +47,9 @@ internal val diaryMoods = listOf(
 
 /** Drawn locally with vectors: no emoji font differences, downloads or image data. */
 @Composable
-internal fun CozyMoodPicker(selectedMood: Int, onMood: (Int) -> Unit) {
+internal fun CozyMoodPicker(selectedMood: Int, compact: Boolean = false, onMood: (Int) -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
+    val outline = accent.controlOn(DarkCard)
     Row(Modifier.fillMaxWidth().selectableGroup()
         .padding(horizontal = 16.dp, vertical = 4.dp)
         .clip(RoundedCornerShape(23.dp)).background(DarkSurface).padding(4.dp),
@@ -57,14 +60,14 @@ internal fun CozyMoodPicker(selectedMood: Int, onMood: (Int) -> Unit) {
             val scale by animateFloatAsState(if (active) 1.12f else 1f, label = "mood sticker")
             Column(Modifier.weight(1f).testTag("skin-mood-$index").clip(shape)
                 .background(if (active) DarkCard else Color.Transparent)
-                .then(if (active) Modifier.border(1.dp, accent.copy(.5f), shape) else Modifier)
+                .then(if (active) Modifier.border(1.5.dp, outline, shape) else Modifier)
                 .selectable(selected = active, role = Role.RadioButton, onClick = { onMood(index) })
                 .semantics { contentDescription = mood.description }
-                .padding(top = 6.dp, bottom = 5.dp),
+                .padding(vertical = if (compact) 4.dp else 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                MoodSticker(index, mood.fill, active, Modifier.size(37.dp).scale(scale))
-                Text(mood.label, color = if (active) accent else TextSecondary,
+                MoodSticker(index, mood.fill, active, Modifier.size(if (compact) 32.dp else 37.dp).scale(scale))
+                Text(mood.label, color = if (active) accent.readableOn(DarkCard) else TextSecondary.readableOn(DarkSurface),
                     fontSize = 11.sp, lineHeight = 15.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1)
             }
