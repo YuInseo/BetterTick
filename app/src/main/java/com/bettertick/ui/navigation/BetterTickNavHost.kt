@@ -558,10 +558,11 @@ private fun MainContent(
                         }
                     )
                 }
-                composable("leave_settings/{type}") { entry ->
+                composable("leave_settings/{type}/{day}") { entry ->
                     val type = entry.arguments?.getString("type") ?: "지휴"
                     com.bettertick.ui.screens.more.LeaveTypeSettingsScreen(
                         type = type,
+                        selectedDay = entry.arguments?.getString("day")?.let { java.time.LocalDate.parse(it) },
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -800,7 +801,7 @@ private fun MainContent(
                     ) {
                         com.bettertick.ui.screens.calendar.components.LeaveBalanceMenu(
                             tasks = allTasks,
-                            onSettings = { type -> navController.navigate("leave_settings/$type") },
+                            onSettings = { (type, day) -> navController.navigate("leave_settings/$type/$day") },
                             modifier = Modifier.align(Alignment.BottomStart)
                         )
                     }

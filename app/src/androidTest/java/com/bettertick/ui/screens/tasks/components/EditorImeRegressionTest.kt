@@ -832,26 +832,41 @@ class EditorImeRegressionTest {
         try {
             prefs.selectEditing(wp.id)
             prefs.updateQuota("특휴", 3)
+            val target = mutableStateOf<Pair<String, LocalDate>?>(null)
             compose.setContent {
                 BetterTickTheme {
-                    com.bettertick.ui.screens.calendar.components.LeaveBalanceMenu(emptyList(), {})
+                    val opened = target.value
+                    if (opened == null) {
+                        com.bettertick.ui.screens.calendar.components.LeaveBalanceMenu(emptyList(), { target.value = it })
+                    } else {
+                        com.bettertick.ui.screens.more.LeaveTypeSettingsScreen(opened.first, opened.second) { target.value = null }
+                    }
                 }
             }
             compose.onNodeWithContentDescription("스케줄 보기").performClick()
             compose.onNodeWithText("남은 휴가").performTouchInput {
                 swipe(center, Offset(center.x, center.y - height * 24f), durationMillis = 300)
             }
-            val toggle = compose.onNodeWithTag("carry-특휴")
-            toggle.performScrollTo().assertIsOff().performClick().assertIsOn()
+            val toggle = compose.onNodeWithText("남은 휴가 이월")
+            toggle.assertDoesNotExist()
+            compose.onNodeWithTag("carry-특휴").assertDoesNotExist()
+            compose.onNodeWithText("특휴").performScrollTo().performClick()
+            toggle.performScrollTo().assertIsDisplayed().performClick()
             compose.runOnIdle {
                 prefs.init(context)
                 assertEquals(true, prefs.carryEnabled("특휴", today))
                 assertEquals(false, prefs.carryEnabled("병가", today))
                 assertEquals(6.0, prefs.remaining("특휴", today.plusMonths(1)))
+                target.value = null
+            }
+            compose.onNodeWithContentDescription("스케줄 보기").performClick()
+            compose.onNodeWithText("남은 휴가").performTouchInput {
+                swipe(center, Offset(center.x, center.y - height * 24f), durationMillis = 300)
             }
             compose.onNodeWithContentDescription("다음 달").performScrollTo().performClick()
             compose.onNodeWithText("이월 3일 포함").performScrollTo().assertIsDisplayed()
-            toggle.performScrollTo().assertIsOn().performClick().assertIsOff()
+            compose.onNodeWithText("특휴").performScrollTo().performClick()
+            toggle.performScrollTo().performClick()
             compose.runOnIdle {
                 assertEquals(6.0, prefs.remaining("특휴", today.plusMonths(1)))
                 assertEquals(3.0, prefs.remaining("특휴", today.plusMonths(2)))
@@ -1610,14 +1625,17 @@ class EditorImeRegressionTest {
         }
         assertLeave("16", "지휴")
         assertLeave("17", "연차")
-        compose.onNodeWithText("주간 지휴").assertExists()
-        compose.onNodeWithText("야간 연차").assertExists()
+        // Large fonts display only the leave type in a narrow day cell.
+        val compact = compose.activity.resources.configuration.fontScale >= 1.2f
+        val annualLabel = if (compact) "연차" else "야간 연차"
+        compose.onNodeWithText(if (compact) "지휴" else "주간 지휴").assertExists()
+        compose.onNodeWithText(annualLabel).assertExists()
         compose.runOnIdle {
             lookup.value = TaskDateLookup(mapOf(jihyuDay to listOf(jihyu)))
         }
         compose.onNodeWithText("17", useUnmergedTree = true)
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
-        compose.onNodeWithText("야간 연차").assertDoesNotExist()
+        compose.onNodeWithText(annualLabel).assertDoesNotExist()
     }
 
     private fun checkKeyboard(page: Boolean) {
