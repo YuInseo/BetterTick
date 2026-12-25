@@ -74,7 +74,7 @@ internal fun CalendarGallery(
                     if (progress == null && !connected) {
                         TextButton(onClick = onRefresh) { Text("Google Drive 연결", color = accent) }
                     } else if (progress == null) {
-                        Text("달력에서 +를 길게 눌러 사진을 추가하세요.", Modifier.padding(top = 8.dp),
+                        Text("달력에서 + 위의 사진 버튼을 눌러 추가하세요.", Modifier.padding(top = 8.dp),
                             color = secondary, style = MaterialTheme.typography.bodyMedium)
                     }
                 }

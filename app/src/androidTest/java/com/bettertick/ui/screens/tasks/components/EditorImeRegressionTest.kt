@@ -49,6 +49,7 @@ import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.MonthWithAgenda
 import com.bettertick.ui.screens.calendar.photos.DaydriftUsage
 import com.bettertick.ui.screens.calendar.photos.DriveStorage
+import com.bettertick.ui.screens.calendar.photos.DriveStorageCache
 import com.bettertick.ui.screens.more.DriveStorageContent
 import com.bettertick.ui.screens.calendar.photos.CalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoUploadGuide
@@ -1315,8 +1316,8 @@ class EditorImeRegressionTest {
                     Box(Modifier.widthIn(max = 320.dp).fillMaxSize()) {
                         SelectedDatePanel(emptyList(), day.value, {}, {}, Modifier.fillMaxSize(),
                             onShowMonth = {}, onShowDay = {}, today = date)
-                        com.bettertick.ui.navigation.CalendarAddButton(day.value, { added++ },
-                            { album.open(it, null) }, Modifier.align(androidx.compose.ui.Alignment.BottomEnd).testTag("add"))
+                        com.bettertick.ui.navigation.CalendarAddButtons(day.value, { added++ },
+                            { album.open(it, null) }, Modifier.align(androidx.compose.ui.Alignment.BottomEnd).navigationBarsPadding().padding(16.dp))
                     }
                     if (preview.value) PhotoViewer(listOf(photo), 0, album.image,
                         onClose = { preview.value = false }, onRemove = { removed = it; preview.value = false })
@@ -1339,11 +1340,17 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("휴지통으로 이동").performClick()
         compose.runOnIdle { assertEquals(photo, removed); day.value = date.plusDays(1) }
         thumb.assertDoesNotExist()
-        compose.onNodeWithContentDescription("사진 추가 및 관리").assertDoesNotExist()
-        val add = compose.onNodeWithTag("add")
+        val photos = compose.onNodeWithContentDescription("사진 추가 및 관리")
+            .assertIsDisplayed().assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        val add = compose.onNodeWithContentDescription("할 일 추가").assertIsDisplayed()
+        val imageBounds = photos.fetchSemanticsNode().boundsInRoot
+        val plusBounds = add.fetchSemanticsNode().boundsInRoot
+        assertTrue(imageBounds.bottom < plusBounds.top)
+        assertEquals(plusBounds.center.x, imageBounds.center.x, 1f)
+        assertNull(add.fetchSemanticsNode().config.getOrNull(SemanticsActions.OnLongClick))
         add.performTouchInput { click() }
         compose.runOnIdle { assertEquals(1, added); assertEquals(date, opened) }
-        add.performTouchInput { longClick() }
+        photos.performTouchInput { click() }
         compose.runOnIdle { assertEquals(1, added); assertEquals(day.value, opened) }
     }
 
@@ -1595,6 +1602,56 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun driveCacheSkipsRepeatRequestsAndRejectsInvalidatedResponses() {
+        val context = instrumentation.targetContext
+        val name = "usage-test-" + java.util.UUID.randomUUID()
+        val prefs = context.getSharedPreferences(name, 0)
+        var now = 1_800_000_000_000L
+        fun screen(album: String = "A", email: String = "daydrift@example.com") =
+            DriveStorageCache(prefs, album, email) { now }
+        val total = DriveStorage(25_000_000_000L, null, null)
+        val photos = DaydriftUsage(5_000_000_000L, 4, 234)
+        val complete = total.copy(daydrift = photos)
+        try {
+            val first = screen()
+            assertTrue(first.beginRefresh(false))
+            first.showTotal(total)
+            assertEquals(total, first.storage)
+            assertNull(screen().storage)
+            first.complete(total, photos)
+            val second = screen(email = " DAYDRIFT@example.com ")
+            assertEquals(complete, second.storage)
+            assertFalse(second.beginRefresh(false))
+            assertTrue(second.beginRefresh(true))
+            assertNull(screen(album = "B").storage)
+            assertNull(screen(email = "other@example.com").storage)
+            assertFalse(prefs.all.toString().contains("@"))
+            now += 599_999L
+            assertFalse(second.beginRefresh(false))
+            now++
+            assertTrue(second.beginRefresh(false))
+            second.showTotal(DriveStorage(10, 50, 5))
+            assertEquals(complete, second.storage)
+            assertEquals(complete, screen().storage)
+            first.invalidate()
+            second.complete(total, photos)
+            assertNull(second.storage)
+            assertTrue(second.beginRefresh(false))
+            second.complete(total, photos)
+            first.reconcile(4)
+            assertFalse(screen().beginRefresh(false))
+            first.reconcile(3)
+            assertNull(screen().storage)
+            first.beginRefresh(false)
+            first.complete(total, DaydriftUsage(0, 0, 0))
+            assertFalse(screen().beginRefresh(false))
+            now--
+            assertTrue(screen().beginRefresh(false))
+        } finally {
+            context.deleteSharedPreferences(name)
+        }
+    }
+
     @Test fun driveStorageShowsGoogleTotalAndDriveFilesSeparately() {
         val gb = 1024L * 1024 * 1024
         val storage = DriveStorage(9 * gb, 15 * gb, 4 * gb, DaydriftUsage(gb / 2, 20, gb / 8))
@@ -1628,14 +1685,20 @@ class EditorImeRegressionTest {
         val accent = ThemeState.colorThemeAccent
         val mb = 1024L * 1024
         val quota = DriveStorage(242360 * mb, 5L * 1024 * 1024 * mb, 14561 * mb)
-        val storage = mutableStateOf(quota.copy(daydrift = DaydriftUsage(128 * mb, 42, 0)))
-        val loading = mutableStateOf(false)
+        val context = instrumentation.targetContext
+        val name = "usage-screen-" + java.util.UUID.randomUUID()
+        fun cache() = DriveStorageCache(context.getSharedPreferences(name, 0), "A", "daydrift.calendar@example.com")
+        cache().complete(quota, DaydriftUsage(128 * mb, 42, 0))
+        val cache = cache()
+        val loading = mutableStateOf(cache.beginRefresh(false))
+        val error = mutableStateOf<String?>(null)
         var refreshed = false
         fun snapshot(label: String) {
             compose.onRoot().captureToImage()
             capture("storage_$label")
         }
-        fun show(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+        fun show(text: String, substring: Boolean = false) =
+            compose.onNodeWithText(text, substring = substring).performScrollTo().assertIsDisplayed()
         try {
             compose.runOnUiThread {
                 ThemeState.updateFollowSystemDark(false)
@@ -1650,7 +1713,10 @@ class EditorImeRegressionTest {
                             isGoogleUser = true, onBack = {}, onRename = { false }, onSignOutAll = {},
                             onDeleteAccount = { error("unexpected delete") },
                             driveStorage = {
-                                DriveStorageContent(storage.value, loading.value, null, null) { refreshed = true }
+                                DriveStorageContent(cache.storage, loading.value, error.value, null) {
+                                    refreshed = true
+                                    loading.value = cache.beginRefresh(true)
+                                }
                             }
                         )
                     }
@@ -1662,32 +1728,56 @@ class EditorImeRegressionTest {
             compose.onNodeWithText("Daydrift 사진 42장").assertIsDisplayed()
             compose.onNodeWithText("5%").assertIsDisplayed()
             snapshot("peach")
+            compose.onNodeWithContentDescription("저장용량 새로고침").performScrollTo().assertIsEnabled().performClick()
+            compose.runOnIdle {
+                assertTrue(loading.value)
+                cache.showTotal(DriveStorage(0, null, null))
+            }
+            compose.onNodeWithText("계산 중…").assertDoesNotExist()
+            show("128 MB")
+            show("14.22 GB")
+            snapshot("warm")
+            compose.runOnUiThread { loading.value = false; error.value = "offline" }
+            show("최근 확인한 용량이에요.", substring = true)
+            show("128 MB")
+            snapshot("offline")
             compose.runOnUiThread {
                 ThemeState.applyTheme("진주색", TickBlue, false)
                 ThemeState.applyStyleSkin(StyleSkin.SAGE)
-                storage.value = quota.copy(daydrift = DaydriftUsage(128 * mb, 37, 24 * mb))
+                error.value = null
+                cache.complete(quota, DaydriftUsage(128 * mb, 37, 24 * mb))
             }
             show("휴지통 24 MB 포함")
             snapshot("sage")
-            compose.runOnUiThread { storage.value = quota; loading.value = true }
+            compose.runOnUiThread {
+                refreshed = false
+                cache.invalidate()
+                loading.value = cache.beginRefresh(false)
+                cache.showTotal(quota)
+            }
             show("계산 중…")
             compose.onNodeWithText("0 B").assertDoesNotExist()
             compose.runOnUiThread { loading.value = false }
             show("다시 시도").performClick()
-            compose.runOnIdle { assertTrue(refreshed) }
+            compose.runOnIdle {
+                assertTrue(refreshed)
+                cache.showTotal(quota)
+                loading.value = false
+            }
             show("14.22 GB")
             show("다시 시도")
             snapshot("retry")
             compose.runOnUiThread {
                 ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
                 ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
-                storage.value = DriveStorage(9 * mb, null, null, DaydriftUsage(0, 0, 0))
+                cache.complete(DriveStorage(9 * mb, null, null), DaydriftUsage(0, 0, 0))
             }
             show("0 B")
             compose.onNodeWithText("Daydrift 사진 0장").assertIsDisplayed()
             compose.onNodeWithText("한도 정보 없음", substring = true).assertIsDisplayed()
             snapshot("empty")
         } finally {
+            context.deleteSharedPreferences(name)
             compose.runOnUiThread {
                 ThemeState.applyTheme(theme, accent, dark)
                 ThemeState.applyStyleSkin(skin)
