@@ -77,14 +77,16 @@ fun <T> OptionChoiceRow(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 16.sp, color = TextPrimary)
+                if (stacked) Text(label(value), fontSize = 14.sp, color = TextSecondary)
                 if (subtitle != null) {
                     Spacer(Modifier.height(2.dp))
-                    Text(subtitle, fontSize = 12.sp, color = TextTertiary)
+                    Text(subtitle, fontSize = 12.sp, color = TextTertiary, lineHeight = 17.sp)
                 }
             }
-            Text(label(value), fontSize = 14.sp, color = TextSecondary)
+            if (!stacked) Text(label(value), fontSize = 14.sp, color = TextSecondary)
             Icon(Icons.Default.KeyboardArrowDown, null, tint = TextTertiary, modifier = Modifier.size(20.dp))
         }
         Box(Modifier.align(Alignment.TopEnd)) {
@@ -666,7 +668,7 @@ private fun LeaveSummaryRow(type: String, today: java.time.LocalDate, onClick: (
             Spacer(Modifier.height(2.dp))
             Text(
                 (if (LeavePrefs.isAuto(type)) "빨간날 근무 자동 · " else "") +
-                    "${LeavePrefs.periodOf(type).label} · ${LeavePrefs.periodName(type)} ${formatLeaveDays(used)}일 사용" +
+                    "${LeavePrefs.periodOf(type).label} · ${LeavePrefs.periodName(type, today)} ${formatLeaveDays(used)}일 사용" +
                     (if (LeavePrefs.remaining(type, today) != null) " · ${LeavePrefs.remainingLabel(type, today)}" else "") +
                     (if (custom) " · 기간별 별도 설정" else ""),
                 fontSize = 12.sp, color = TextTertiary
@@ -683,9 +685,9 @@ private fun LeaveSummaryRow(type: String, today: java.time.LocalDate, onClick: (
 
 /** One leave kind: 주기, 기본 일수 and optional 연도별 일수. */
 @Composable
-fun LeaveTypeSettingsScreen(type: String, onBack: () -> Unit) {
-    // A day inside the workplace being edited (today for the current one).
-    val today = remember(LeavePrefs.editingId) { LeavePrefs.referenceDay() }
+fun LeaveTypeSettingsScreen(type: String, selectedDay: java.time.LocalDate? = null, onBack: () -> Unit) {
+    // The balance sheet can open a different period from the current one.
+    val today = selectedDay ?: LeavePrefs.referenceDay()
     var editBase by remember { mutableStateOf(false) }
     var editYear by remember { mutableStateOf<Int?>(null) }
     var editServiceYear by remember { mutableStateOf<Int?>(null) }
@@ -704,6 +706,18 @@ fun LeaveTypeSettingsScreen(type: String, onBack: () -> Unit) {
     }
 
     OptionPage(title = "$type · ${LeavePrefs.editing.name}", onBack = onBack) {
+        if (LeavePrefs.workplaceOn(today)?.id == LeavePrefs.editingId) {
+            LeavePrefs.carryEnabled(type, today)?.let { enabled ->
+                OptionCard {
+                    OptionSwitchRow(
+                        title = "남은 휴가 이월",
+                        subtitle = "${LeavePrefs.periodName(type, today)}부터 남은 일수만 다음 기간에 더해요.",
+                        checked = enabled,
+                        onCheckedChange = { LeavePrefs.updateCarry(type, today, it) }
+                    )
+                }
+            }
+        }
         if (type == "지휴") {
             OptionCard {
                 OptionSwitchRow(
@@ -733,7 +747,7 @@ fun LeaveTypeSettingsScreen(type: String, onBack: () -> Unit) {
                     }
                     val earnedNow = LeavePrefs.earnedDaysIn(today)
                     OptionNavRow(
-                        "${LeavePrefs.periodName(type)} 빨간날 근무",
+                        "${LeavePrefs.periodName(type, today)} 빨간날 근무",
                         value = "${earnedNow.size}번 · 지휴 ${LeavePrefs.earnedIn(today)}일"
                     ) { showEarned = !showEarned }
                     if (showEarned) {
@@ -759,7 +773,7 @@ fun LeaveTypeSettingsScreen(type: String, onBack: () -> Unit) {
                                     listOfNotNull(
                                         LeavePrefs.redDayName(d),
                                         com.bettertick.data.model.shiftKindName(kind) + " +${LeavePrefs.weightOf(kind)}일",
-                                        if (d.isAfter(today)) "예정" else null
+                                        if (d.isAfter(java.time.LocalDate.now())) "예정" else null
                                     ).joinToString(" · "),
                                     fontSize = 13.sp, color = androidx.compose.ui.graphics.Color(0xFFE5483F)
                                 )
@@ -819,22 +833,12 @@ fun LeaveTypeSettingsScreen(type: String, onBack: () -> Unit) {
             ) { pickWorkStart = true }
             if (period == LeavePeriod.SERVICE_YEAR && LeavePrefs.serviceYear(today) > 0) {
                 Text(
-                    "${LeavePrefs.periodName(type)} · ${LeavePrefs.serviceRangeLabel(LeavePrefs.serviceYear(today))}",
+                    "${LeavePrefs.periodName(type, today)} · ${LeavePrefs.serviceRangeLabel(LeavePrefs.serviceYear(today))}",
                     fontSize = 12.sp, color = TextSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
                 )
             }
             OptionNavRow(ownLabel, value = daysLabel(type, base)) { editBase = true }
-            if (LeavePrefs.workplaceOn(today)?.id == LeavePrefs.editingId) {
-                LeavePrefs.carryEnabled(type, today)?.let { enabled ->
-                    OptionSwitchRow(
-                        title = "남은 휴가 이월",
-                        subtitle = "${LeavePrefs.periodName(type, today)}부터 남은 일수를 다음 기간에 더해요. 초과 사용분은 넘기지 않아요.",
-                        checked = enabled,
-                        onCheckedChange = { LeavePrefs.updateCarry(type, today, it) }
-                    )
-                }
-            }
         }
 
         val q = LeavePrefs.quota(type, today)
@@ -844,7 +848,7 @@ fun LeaveTypeSettingsScreen(type: String, onBack: () -> Unit) {
             (if (auto) "빨간날 근무 ${LeavePrefs.earnedIn(today)}일" +
                 (if (q - LeavePrefs.earnedIn(today) > 0) " + 추가 ${q - LeavePrefs.earnedIn(today)}일" else "") + " · " else "") +
                 (if (carried > 0) "이월 ${formatLeaveDays(carried)}일 · " else "") +
-                "${LeavePrefs.periodName(type)} ${formatLeaveDays(used)}일 사용" +
+                "${LeavePrefs.periodName(type, today)} ${formatLeaveDays(used)}일 사용" +
                 (when {
                     period == LeavePeriod.SERVICE_YEAR && LeavePrefs.workStartDate == null -> " · 근무 시작일을 설정하세요."
                     period == LeavePeriod.SERVICE_YEAR && LeavePrefs.serviceYear(today) == 0 -> " · 시작일 이후부터 계산됩니다."
@@ -859,12 +863,18 @@ fun LeaveTypeSettingsScreen(type: String, onBack: () -> Unit) {
             Text("근속 연차별 일수", fontSize = 13.sp, color = TextSecondary,
                 modifier = Modifier.padding(start = 20.dp, top = 6.dp))
             OptionCard {
-                val currentYear = LeavePrefs.serviceYear(today)
-                val years = (1..maxOf(5, currentYear + 3)).toSet() + LeavePrefs.serviceQuotas[type].orEmpty().keys
+                val selectedYear = LeavePrefs.serviceYear(today)
+                val now = java.time.LocalDate.now()
+                val currentYear = if (LeavePrefs.workplaceOn(now)?.id == LeavePrefs.editingId) LeavePrefs.serviceYear(now) else 0
+                val years = (1..maxOf(5, selectedYear + 3, currentYear)).toSet() + LeavePrefs.serviceQuotas[type].orEmpty().keys
                 years.sorted().forEach { year ->
                     val value = LeavePrefs.serviceQuota(type, year)
                     OptionNavRow(
-                        "${year}년차" + if (year == currentYear) " (현재)" else "",
+                        "${year}년차" + when (year) {
+                            currentYear -> " (현재)"
+                            selectedYear -> " (선택)"
+                            else -> ""
+                        },
                         subtitle = LeavePrefs.serviceRangeLabel(year) ?: "근무 시작일을 설정하면 기간이 표시됩니다.",
                         value = value?.let { "${it}일" } ?: if (base > 0) "기본값 · ${base}일" else "미설정"
                     ) { editServiceYear = year }
@@ -885,7 +895,7 @@ fun LeaveTypeSettingsScreen(type: String, onBack: () -> Unit) {
                 years.sorted().forEach { y ->
                     val v = LeavePrefs.yearQuota(type, y)
                     OptionNavRow(
-                        "${y}년" + if (y == today.year) " (올해)" else "",
+                        "${y}년" + if (y == java.time.LocalDate.now().year) " (올해)" else "",
                         value = v?.let { daysLabel(type, it) } ?: "기본값 · ${daysLabel(type, base)}"
                     ) { editYear = y }
                 }

@@ -3,11 +3,6 @@ package com.bettertick.ui.screens.calendar.components
 import com.bettertick.data.model.formatLeaveDays
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,7 +44,7 @@ import kotlinx.coroutines.delay
 /** Shares the shift chips' allowances and usage; never stores a second balance. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: Modifier = Modifier) {
+fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (Pair<String, LocalDate>) -> Unit, modifier: Modifier = Modifier) {
     val palette = ThemeState.palette
     val secondary = palette.plannerSecondary
     val accent = ThemeState.accentColor.readableOn(GroupedCard)
@@ -166,7 +161,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                                 .clickable {
                                     expanded = false
                                     LeavePrefs.workplaceOn(day)?.let { LeavePrefs.selectEditing(it.id) }
-                                    onSettings(type)
+                                    onSettings(type to day)
                                 }
                                 .padding(horizontal = 18.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -181,6 +176,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                                     if (cycle == null) period
                                     else if (cycle == LeavePeriod.SERVICE_YEAR && !LeavePrefs.allowsMonthTotal(type, day)) period
                                     else if (left == null) "지급 일수 미설정 · 눌러서 설정"
+                                    else if (largeText) "$period\n총 ${formatLeaveDays(left + used)}일\n사용 ${formatLeaveDays(used)}일"
                                     else "$period · 총 ${formatLeaveDays(left + used)}일 · 사용 ${formatLeaveDays(used)}일",
                                     style = caption, color = secondary
                                 )
@@ -206,31 +202,6 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                         if (LeavePrefs.allowsMonthTotal(type, day)) {
                             val manual = LeavePrefs.monthTotal(type, day)
                             Box(Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(0.5.dp).background(DividerColor))
-                            LeavePrefs.carryEnabled(type, day)?.let { enabled ->
-                                val target = when (cycle) {
-                                    LeavePeriod.YEAR -> "다음 해"
-                                    LeavePeriod.SERVICE_YEAR -> "다음 근속 연도"
-                                    else -> "다음 달"
-                                }
-                                val title = if (largeText) "${target}로 이월" else "남은 휴가를 ${target}로 이월"
-                                Row(
-                                    Modifier.fillMaxWidth().testTag("carry-$type")
-                                        .semantics { contentDescription = "${label(type)} $title" }
-                                        .toggleable(enabled, role = Role.Switch) { LeavePrefs.updateCarry(type, day, it) }
-                                        .padding(horizontal = 18.dp).heightIn(min = 48.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(title, Modifier.weight(1f).padding(end = 8.dp), style = caption, fontSize = 13.sp,
-                                        color = if (enabled) accent else TextPrimary)
-                                    Switch(checked = enabled, onCheckedChange = null, colors = SwitchDefaults.colors(
-                                        checkedTrackColor = accent,
-                                        checkedThumbColor = GroupedCard,
-                                        uncheckedTrackColor = palette.surfaceVariant,
-                                        uncheckedThumbColor = secondary,
-                                        uncheckedBorderColor = secondary.copy(alpha = .55f)
-                                    ))
-                                }
-                            }
                             if (largeText && manual != null) {
                                 Text("총 ${manual}일 직접 입력", Modifier.padding(horizontal = 18.dp),
                                     style = caption, color = secondary)
@@ -301,7 +272,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                     }
                 }
                 Text(
-                    "이월을 켜면 선택한 기간부터 남은 일수가 다음 기간에 더해져요. 초과 사용한 일수는 넘어가지 않아요.",
+                    "휴가 항목을 눌러 지급 일수와 이월 여부를 설정할 수 있어요.",
                     fontSize = 12.sp, color = secondary,
                     modifier = Modifier.padding(start = 4.dp, top = 2.dp)
                 )

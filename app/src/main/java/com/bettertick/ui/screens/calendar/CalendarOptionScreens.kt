@@ -156,6 +156,7 @@ fun OptionCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 fun OptionNavRow(title: String, value: String? = null, subtitle: String? = null, onClick: () -> Unit) {
+    val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -165,11 +166,14 @@ fun OptionNavRow(title: String, value: String? = null, subtitle: String? = null,
     ) {
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, fontSize = 16.sp, color = TextPrimary)
+            if (stacked && value != null) {
+                Text(value, fontSize = 14.sp, color = TextSecondary)
+            }
             if (subtitle != null) {
-                Text(subtitle, fontSize = 12.sp, color = TextTertiary)
+                Text(subtitle, fontSize = 12.sp, color = TextTertiary, lineHeight = 17.sp)
             }
         }
-        if (value != null) {
+        if (!stacked && value != null) {
             Text(value, fontSize = 14.sp, color = TextSecondary)
             Spacer(Modifier.width(4.dp))
         }
