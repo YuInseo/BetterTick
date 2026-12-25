@@ -151,6 +151,9 @@ dependencies {
     implementation(libs.credentials)
     implementation(libs.credentials.play.services)
     implementation(libs.google.id)
+    // Google Identity authorization and per-file Drive access for calendar photos.
+    implementation(libs.play.services.auth)
+    implementation(libs.okhttp)
 
     // Hilt
     implementation(libs.hilt.android)

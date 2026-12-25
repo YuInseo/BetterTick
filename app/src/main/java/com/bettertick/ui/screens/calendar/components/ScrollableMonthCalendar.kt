@@ -15,10 +15,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Photo
+import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -420,45 +425,58 @@ private fun DayCell(
         Spacer(modifier = Modifier.height(4.dp))
         // Keep the same badge box in both states so the day cell
         // never shifts when the "4월" chip appears — only the text swaps.
-        Box(
-            modifier = Modifier
-                .size(width = badgeWidth, height = 30.dp)
-                .then(
-                    when {
-                        isSelected && leaveInk != null -> Modifier
-                            .background(selectedDateBadgeTint(leaveInk), badgeShape)
-                            .border(1.5.dp, dateAccent, badgeShape)
-                        isSelected -> Modifier.background(dateAccent, badgeShape)
-                        isToday -> Modifier
-                            .border(if (cozy) 1.dp else 1.5.dp,
-                                if (cozy) dateAccent.copy(alpha = .78f) else dateAccent, badgeShape)
-                        else -> Modifier
-                    }
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = if (showMonthChip) "${date.monthValue}월" else date.dayOfMonth.toString(),
-                fontSize = if (showMonthChip) with(LocalDensity.current) {
-                    minOf(11.sp.toDp(), (badgeWidth - 5.dp) / 2.2f).toSp()
-                } else 14.sp,
-                lineHeight = 17.sp,
-                modifier = if (leaveTypes.isEmpty()) Modifier else Modifier.semantics {
-                    stateDescription = leaveTypes.joinToString(", ")
-                },
-                fontWeight = if (isToday || isSelected || showMonthChip || leaveInk != null) FontWeight.Bold else FontWeight.Medium,
-                color = when {
-                    leaveInk != null -> leaveInk
-                    isSelected -> MaterialTheme.colorScheme.onPrimary.readableOn(dateAccent)
-                    isToday -> dateAccent.readableOn(palette.background)
-                    isCalendarRedDay(date) -> palette.sundayInk
-                    date.dayOfWeek == DayOfWeek.SATURDAY -> palette.saturdayInk
-                    else -> MaterialTheme.colorScheme.onBackground
-                },
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false
-            )
+        Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
+            val count = LocalCalendarAlbum.current?.byDay?.get(date)?.size ?: 0
+            val compact = count > 0 && LocalDensity.current.fontScale > 1.4f
+            Box(
+                modifier = Modifier
+                    .offset(x = if (compact) (-2).dp else 0.dp)
+                    .size(width = badgeWidth, height = 30.dp)
+                    .then(
+                        when {
+                            isSelected && leaveInk != null -> Modifier
+                                .background(selectedDateBadgeTint(leaveInk), badgeShape)
+                                .border(1.5.dp, dateAccent, badgeShape)
+                            isSelected -> Modifier.background(dateAccent, badgeShape)
+                            isToday -> Modifier
+                                .border(if (cozy) 1.dp else 1.5.dp,
+                                    if (cozy) dateAccent.copy(alpha = .78f) else dateAccent, badgeShape)
+                            else -> Modifier
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (showMonthChip) "${date.monthValue}월" else date.dayOfMonth.toString(),
+                    fontSize = if (showMonthChip) with(LocalDensity.current) {
+                        minOf(11.sp.toDp(), (badgeWidth - 5.dp) / 2.2f).toSp()
+                    } else 14.sp,
+                    lineHeight = 17.sp,
+                    modifier = if (leaveTypes.isEmpty()) Modifier else Modifier.semantics {
+                        stateDescription = leaveTypes.joinToString(", ")
+                    },
+                    fontWeight = if (isToday || isSelected || showMonthChip || leaveInk != null) FontWeight.Bold else FontWeight.Medium,
+                    color = when {
+                        leaveInk != null -> leaveInk
+                        isSelected -> MaterialTheme.colorScheme.onPrimary.readableOn(dateAccent)
+                        isToday -> dateAccent.readableOn(palette.background)
+                        isCalendarRedDay(date) -> palette.sundayInk
+                        date.dayOfWeek == DayOfWeek.SATURDAY -> palette.saturdayInk
+                        else -> MaterialTheme.colorScheme.onBackground
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            if (count > 0) {
+                Icon(Icons.Outlined.Photo, "사진 ${count}장",
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .offset(y = if (compact) (-4).dp else 0.dp)
+                        .size(if (compact) 9.dp else 11.dp)
+                        .background(palette.background, RoundedCornerShape(3.dp)),
+                    tint = primary.readableOn(palette.background))
+            }
         }
 
         if (tasks.isNotEmpty()) {

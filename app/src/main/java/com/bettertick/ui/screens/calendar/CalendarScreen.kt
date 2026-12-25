@@ -97,6 +97,8 @@ import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
 import com.bettertick.ui.screens.calendar.components.ActiveDrag
 import com.bettertick.ui.screens.calendar.components.ListCalendarView
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
+import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
+import com.bettertick.ui.screens.calendar.photos.rememberCalendarAlbum
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.components.WeekRow
 import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
@@ -274,7 +276,10 @@ fun CalendarScreen(
             else viewModel.allTasks.value.firstOrNull { it.id == parentId } ?: t
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalTaskColor provides taskColor) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        LocalTaskColor provides taskColor,
+        LocalCalendarAlbum provides rememberCalendarAlbum()
+    ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
