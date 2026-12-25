@@ -20,6 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
@@ -44,6 +46,7 @@ import com.bettertick.ui.screens.calendar.skinFilledChip
 import com.bettertick.ui.screens.calendar.detectCalendarPinch
 import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
+import com.bettertick.ui.screens.calendar.CalendarHeaderActions
 import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
 import com.bettertick.ui.screens.calendar.components.LeaveBalanceMenu
 import com.bettertick.ui.screens.calendar.components.weekStripHeight
@@ -211,6 +214,7 @@ class HomeLayoutTest {
         }
     }
 
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
     @Test fun calendarKeepsSkinAcrossSelectedWeekAndDarkMonth() {
         val oldSkin = ThemeState.styleSkin
         val oldDark = ThemeState.darkTheme
@@ -224,6 +228,8 @@ class HomeLayoutTest {
         val showDarkSelectedWeek = androidx.compose.runtime.mutableStateOf(false)
         val showMonth = androidx.compose.runtime.mutableStateOf(false)
         val fullDay = androidx.compose.runtime.mutableStateOf(false)
+        val lastAction = androidx.compose.runtime.mutableStateOf("")
+        val grid = java.util.concurrent.atomic.AtomicReference(androidx.compose.ui.geometry.Rect.Zero)
         val shifts = listOf("비", "주간", "야간", "주간", "야간", "휴", "일근")
         val plans = listOf("산책", "독서", "요가", "장보기", "수영", "도서관", "청소")
         val lookup = TaskDateLookup(weeks.flatten().associateWith { date ->
@@ -246,12 +252,23 @@ class HomeLayoutTest {
                     activity.setContent {
                         BetterTickTheme {
                             Column(Modifier.fillMaxSize().background(DarkBackground).systemBarsPadding()) {
-                                Box(Modifier.fillMaxWidth().skinHeader().padding(16.dp)) {
-                                    PlannerTitle("12월", year = 2026)
-                                }
+                                androidx.compose.material3.TopAppBar(
+                                    modifier = Modifier.skinHeader(),
+                                    windowInsets = WindowInsets(0, 0, 0, 0),
+                                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                                        containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                                    title = { PlannerTitle("12월", year = 2026) },
+                                    actions = {
+                                        CalendarHeaderActions(day, onToday = { lastAction.value = "오늘로 이동" },
+                                            onViews = { lastAction.value = "보기 방식" },
+                                            onMore = { lastAction.value = "더보기" })
+                                    }
+                                )
                                 CalendarWeekdays()
                                 if (showMonth.value || (ThemeState.isDark && !showDarkSelectedWeek.value)) {
-                                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                                    Box(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned {
+                                        grid.set(it.boundsInWindow())
+                                    }) {
                                         Column(Modifier.padding(horizontal = 8.dp)) {
                                             weeks.forEachIndexed { i, days ->
                                                 WeekRow(days, i, weeks, day, selected.value, lookup,
@@ -275,7 +292,7 @@ class HomeLayoutTest {
                                     SelectedDatePanel(lookup.tasksOn(activeDay), activeDay, {}, {}, Modifier.weight(1f),
                                         onShowDay = { fullDay.value = true },
                                         onShowWeek = if (fullDay.value) ({ fullDay.value = false }) else null,
-                                        onShowMonth = { showMonth.value = true })
+                                        onShowMonth = { showMonth.value = true }, today = day)
                                 }
                                 Row(Modifier.fillMaxWidth().background(DarkSurface)) {
                                     tabs.forEach { (tab, label) ->
@@ -301,11 +318,13 @@ class HomeLayoutTest {
                         try {
                             if (frame.getPixel(3, frame.height / 2) != expected) return@awaitCondition false
                             if (focus == null) return@awaitCondition true
-                            // Sample the grid away from the header, add button and navigation.
-                            // Only the current column may have the stronger task tint.
+                            // Large fonts push the focused week lower. Scan the grid's actual
+                            // viewport without the header and bottom navigation.
+                            val viewport = grid.get()
+                            val rows = viewport.top.toInt() until minOf(viewport.bottom.toInt(), frame.height)
                             val columns = (0..6).filter { i ->
                                 val center = (2 * i + 1) * frame.width / 14
-                                (frame.height / 6 until frame.height * 3 / 4 step 3).any { y ->
+                                (rows step 3).any { y ->
                                     (center - 12..center + 12 step 4).any { x -> frame.getPixel(x, y) == focus }
                                 }
                             }
@@ -315,6 +334,11 @@ class HomeLayoutTest {
                         }
                     }
                     capture(label)
+                }
+                for (action in listOf("오늘로 이동", "보기 방식", "더보기")) {
+                    val button = bounds(action) { it.contentDescription?.toString() == action }
+                    tap(button)
+                    awaitCondition("Calendar header did not open $action") { lastAction.value == action }
                 }
                 checkFrame(false, "calendar_peach")
                 scenario.onActivity { showMonth.value = true }
