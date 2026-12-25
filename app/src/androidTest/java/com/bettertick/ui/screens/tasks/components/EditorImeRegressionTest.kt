@@ -843,14 +843,24 @@ class EditorImeRegressionTest {
                     }
                 }
             }
-            compose.onNodeWithContentDescription("스케줄 보기").performClick()
-            compose.onNodeWithText("남은 휴가").performTouchInput {
-                swipe(center, Offset(center.x, center.y - height * 24f), durationMillis = 300)
+            fun openBalance(nextMonth: Boolean = false) {
+                compose.onNodeWithContentDescription("스케줄 보기").performClick()
+                compose.onNodeWithText("남은 휴가").assertIsDisplayed()
+                if (nextMonth) compose.onNodeWithContentDescription("다음 달").performClick()
+                compose.waitForIdle()
+                // A scroll inside a half-open sheet cannot reveal its clipped bottom.
+                // Use the handle's action instead of a swipe scaled to the title font.
+                val expand = SemanticsMatcher.keyIsDefined(SemanticsActions.Expand)
+                if (compose.onAllNodes(expand).fetchSemanticsNodes().isNotEmpty()) {
+                    compose.onNode(expand).performSemanticsAction(SemanticsActions.Expand)
+                    compose.waitForIdle()
+                }
             }
+            openBalance()
             val toggle = compose.onNodeWithText("남은 휴가 이월")
             toggle.assertDoesNotExist()
             compose.onNodeWithTag("carry-특휴").assertDoesNotExist()
-            compose.onNodeWithText("특휴").performScrollTo().performClick()
+            compose.onNodeWithText("특휴").performScrollTo().assertIsDisplayed().performClick()
             toggle.performScrollTo().assertIsDisplayed().performClick()
             compose.runOnIdle {
                 prefs.init(context)
@@ -859,13 +869,9 @@ class EditorImeRegressionTest {
                 assertEquals(6.0, prefs.remaining("특휴", today.plusMonths(1)))
                 target.value = null
             }
-            compose.onNodeWithContentDescription("스케줄 보기").performClick()
-            compose.onNodeWithText("남은 휴가").performTouchInput {
-                swipe(center, Offset(center.x, center.y - height * 24f), durationMillis = 300)
-            }
-            compose.onNodeWithContentDescription("다음 달").performScrollTo().performClick()
+            openBalance(nextMonth = true)
             compose.onNodeWithText("이월 3일 포함").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("특휴").performScrollTo().performClick()
+            compose.onNodeWithText("특휴").performScrollTo().assertIsDisplayed().performClick()
             toggle.performScrollTo().performClick()
             compose.runOnIdle {
                 assertEquals(6.0, prefs.remaining("특휴", today.plusMonths(1)))
