@@ -76,6 +76,7 @@ fun SwipeableTaskItem(
     onWontDo: (() -> Unit)? = null,
     onToggleLeave: ((LocalDate, String) -> Unit)? = null,
     showLeaveChips: Boolean = true,
+    swipeEnabled: Boolean = true,
     onStatusAction: ((com.bettertick.data.model.TaskStatusAction) -> Unit)? = null
 ) {
     fun handler(a: SwipeAction): (() -> Unit)? = when (a) {
@@ -96,7 +97,7 @@ fun SwipeableTaskItem(
     val startWidthPx = with(density) { (actionWidth * startActions.size).toPx() }
     val endWidthPx = with(density) { (actionWidth * endActions.size).toPx() }
 
-    val offset = remember { Animatable(0f) }
+    val offset = remember(swipeEnabled) { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
     val cozyCard = ThemeState.styleSkin.isCozy && rowBackground == DarkBackground
@@ -133,7 +134,8 @@ fun SwipeableTaskItem(
                 .offset { IntOffset(offset.value.roundToInt(), 0) }
                 .fillMaxWidth()
                 .background(if (cozyCard) DarkCard else rowBackground)
-                .pointerInput(startWidthPx, endWidthPx) {
+                .pointerInput(startWidthPx, endWidthPx, swipeEnabled) {
+                    if (!swipeEnabled) return@pointerInput
                     detectHorizontalDragGestures(
                         onDragEnd = {
                             scope.launch {

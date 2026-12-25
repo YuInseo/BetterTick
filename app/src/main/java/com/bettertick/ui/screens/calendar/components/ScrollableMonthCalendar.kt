@@ -28,6 +28,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -105,6 +107,8 @@ internal fun ScrollableMonthCalendar(
     val select: (LocalDate) -> Unit = remember { { d -> latestSelect.value(d) } }
     val latestVisibleMonth = rememberUpdatedState(onVisibleMonthChanged)
     val monthScores = remember(weeks) { VisibleMonthScores(weeks) }
+    var visibleMonth by remember(grid) { mutableStateOf(initialMonth) }
+    var landing by remember(grid) { mutableStateOf<YearMonth?>(null) }
 
     // When a date is selected, animate the calendar so the week containing
     // that date sits at the top of the viewport — the bottom card then has
@@ -132,36 +136,50 @@ internal fun ScrollableMonthCalendar(
                 val visible = minOf(item.offset + item.size, viewportEnd) - maxOf(item.offset, viewportStart)
                 monthScores.add(item.index, visible)
             }
-            monthScores.dominantMonth()
+            // On a tall display the following month can have more cells than February.
+            // Keep the swiped-to month in the title until the list moves vertically.
+            landing?.takeIf {
+                listState.firstVisibleItemIndex == grid.startIndex(it, null) &&
+                    listState.firstVisibleItemScrollOffset == 0
+            } ?: monthScores.dominantMonth()
         }
             .filterNotNull()
             .distinctUntilChanged()
-            .collect { latestVisibleMonth.value(it) }
+            .collect { month ->
+                if (month != landing) landing = null
+                visibleMonth = month
+                latestVisibleMonth.value(month)
+            }
     }
 
-    LazyColumn(
-        state = listState,
-        userScrollEnabled = !preview,
-        flingBehavior = rememberCalendarFlingBehavior(),
-        // Room under the last week so it can scroll clear of the floating buttons.
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 80.dp),
-        modifier = modifier.padding(horizontal = 8.dp)
-    ) {
-        // Stable key = first day of the week. Keeps item identity across
-        // scroll and prevents full recomposition of every row when the list
-        // shifts.
-        items(
-            count = weeks.size,
-            key = { idx -> weeks[idx].first().toEpochDay() }
-        ) { weekIdx ->
-            CalendarWeekRow(
-                week = calendarWeeks[weekIdx],
-                today = today,
-                selectedDate = selectedDate,
-                lookup = lookup,
-                onDateSelected = select,
-                monthChips = scrolling
-            )
+    MonthPages(
+        months, visibleMonth, grid, listState, preview,
+        onLanding = { landing = it }, modifier = modifier
+    ) { pageState, isPreview, pageLayer ->
+        LazyColumn(
+            state = pageState,
+            userScrollEnabled = !isPreview,
+            flingBehavior = rememberCalendarFlingBehavior(),
+            // Room under the last week so it can scroll clear of the floating buttons.
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 80.dp),
+            modifier = pageLayer.padding(horizontal = 8.dp)
+        ) {
+            // Stable key = first day of the week. Keeps item identity across
+            // scroll and prevents full recomposition of every row when the list
+            // shifts.
+            items(
+                count = weeks.size,
+                key = { idx -> weeks[idx].first().toEpochDay() }
+            ) { weekIdx ->
+                CalendarWeekRow(
+                    week = calendarWeeks[weekIdx],
+                    today = today,
+                    selectedDate = selectedDate,
+                    lookup = lookup,
+                    onDateSelected = select,
+                    monthChips = scrolling
+                )
+            }
         }
     }
 }
