@@ -1011,7 +1011,7 @@ private fun SelectedDateHeading(date: LocalDate, onShowMonth: (() -> Unit)?) {
         if (onShowMonth == null) {
             Box(Modifier.weight(.5f).height(1.dp).background(DividerColor))
         } else {
-            val fill = palette.labelFill(accent)
+            val fill = if (ThemeState.styleSkin.isCozy) palette.background else palette.labelFill(accent)
             TextButton(
                 onClick = onShowMonth,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),

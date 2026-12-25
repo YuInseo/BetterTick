@@ -14,12 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -40,12 +37,10 @@ fun TabOverview(
     progress: Float? = null
 ) {
     val palette = ThemeState.palette
-    val accent = MaterialTheme.colorScheme.primary
     Row(
         modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(16.dp))
             .background(palette.card)
-            .then(if (progress != null) Modifier.progressLandscape(accent, palette.isDark) else Modifier)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -56,31 +51,6 @@ fun TabOverview(
                 lineHeight = 18.sp, color = palette.plannerSecondary)
         }
         if (progress != null) CompletionRing(progress.coerceIn(0f, 1f))
-    }
-}
-
-/** Low hills along the bottom edge, clear of both text lines even when they wrap. */
-private fun Modifier.progressLandscape(accent: Color, dark: Boolean) = drawWithCache {
-    val w = size.width
-    val h = size.height
-    val rise = 14.dp.toPx()
-    val back = Path().apply {
-        moveTo(w * .2f, h)
-        cubicTo(w * .48f, h - rise * 1.9f, w * .72f, h + rise, w, h - rise * 2.4f)
-        lineTo(w, h)
-        close()
-    }
-    val front = Path().apply {
-        moveTo(w * .48f, h)
-        cubicTo(w * .73f, h - rise * .4f, w * .81f, h - rise * 2.2f, w, h - rise * 1.4f)
-        lineTo(w, h)
-        close()
-    }
-    val distant = accent.copy(alpha = if (dark) .09f else .06f)
-    val near = accent.copy(alpha = if (dark) .13f else .09f)
-    onDrawBehind {
-        drawPath(back, distant)
-        drawPath(front, near)
     }
 }
 
@@ -97,7 +67,7 @@ private fun CompletionRing(fraction: Float) {
             .size(diameter)
             .background(palette.card, androidx.compose.foundation.shape.CircleShape)
             .drawBehind {
-                val stroke = Stroke(5.dp.toPx(), cap = StrokeCap.Round)
+                val stroke = Stroke(4.dp.toPx(), cap = StrokeCap.Round)
                 val radius = (size.minDimension - stroke.width) / 2
                 drawCircle(track, radius, style = stroke)
                 if (animated.value > 0f) {

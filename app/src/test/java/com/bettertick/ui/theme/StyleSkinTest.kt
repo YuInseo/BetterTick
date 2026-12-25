@@ -14,6 +14,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun diaryDatesMoodOutlinesAndDraftActionsKeepContrast() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            val strip = if (skin.isCozy) p.surface else p.background
+            val paper = if (skin.isCozy) p.surface else p.card
+            assertTrue(contrast(p.textTertiary.readableOn(paper), paper) >= 4.5)
+            for (saved in listOf(Color.White, Color.Black, Color(0xFFD5DBDB), TickBlue)) {
+                val accent = skin.accent(dark) ?: saved
+                val selected = if (skin.isCozy) accent.copy(alpha = if (dark) .22f else .15f)
+                    .compositeOver(p.surface) else accent
+                val banner = p.labelFill(accent)
+                assertTrue(contrast(p.textPrimary.readableOn(selected), selected) >= 4.5)
+                assertTrue(contrast(accent.readableOn(strip), strip) >= 4.5)
+                assertTrue(contrast(accent.controlOn(strip), strip) >= 3)
+                assertTrue(contrast(accent.controlOn(paper), paper) >= 3)
+                assertTrue(contrast(accent.controlOn(banner), banner) >= 3)
+                assertTrue(contrast(p.textPrimary, banner) >= 4.5)
+                assertTrue(contrast(accent.readableOn(banner), banner) >= 4.5)
+                assertTrue(contrast(p.textSecondary.readableOn(banner), banner) >= 4.5)
+            }
+        }
+    }
+
     @Test fun selectedDayHeadingAndMonthButtonStayReadable() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)
@@ -134,10 +157,10 @@ class StyleSkinTest {
             val page = if (!skin.isCozy && !dark) Color(0xFFF3F4F6) else p.background
             assertTrue(contrast(p.textSecondary.readableOn(page), page) >= 4.5)
             skin.accent(dark)?.let { accent ->
-                for (stop in skin.headerColors(dark)) {
-                    val motif = accent.copy(alpha = if (dark) .13f else .11f).compositeOver(stop)
-                    assertTrue("$skin header", contrast(p.textPrimary, motif) >= 4.5)
-                    assertTrue("$skin action", contrast(accent, motif) >= 3.0)
+                for (surface in listOf(p.background, p.surface, p.surfaceVariant)) {
+                    assertTrue("$skin header", contrast(p.textPrimary, surface) >= 4.5)
+                    assertTrue("$skin action", contrast(accent, surface) >= 4.5)
+                    assertTrue("$skin secondary", contrast(p.textSecondary, surface) >= 4.5)
                 }
             }
             for (accent in listOfNotNull(skin.accent(dark), Color.White, Color.Black, Color(0xFFD5DBDB), TickBlue)) {
@@ -201,7 +224,6 @@ class StyleSkinTest {
                 assertTrue(contrast(accent.copy(alpha = .78f).compositeOver(p.background), p.background) >= 3.0)
                 val tab = accent.copy(alpha = if (dark) .16f else .12f).compositeOver(p.surface)
                 assertTrue(contrast(p.focusAccent ?: accent, tab) >= 4.5)
-                skin.headerColors(dark).forEach { assertTrue(contrast(p.textPrimary, it) >= 4.5) }
             }
             assertNotEquals(skin.palette(false), skin.palette(true))
         }

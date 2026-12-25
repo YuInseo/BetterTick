@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -576,6 +577,41 @@ class EditorImeRegressionTest {
                 ThemeState.updateFollowSystemDark(follow)
                 ThemeState.applyStyleSkin(skin)
             }
+        }
+    }
+
+    @Test fun diaryLargeTextKeepsTheEditorReachableWithADraft() {
+        val oldSkin = ThemeState.styleSkin
+        val day = LocalDate.of(2025, 12, 21)
+        val draft = mutableStateOf<String?>("눈이 내린 아침")
+        var savedEntry: Triple<String, Int, LocalDate>? = null
+        try {
+            compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.PEACH) }
+            compose.setContent {
+                val large = Density(LocalDensity.current.density, fontScale = 2f)
+                androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides large) {
+                    BetterTickTheme {
+                        Box(Modifier.size(320.dp, 450.dp)) {
+                            com.bettertick.ui.screens.diary.DiaryPage(
+                                day, null, emptyMap(), draft.value, 4, null,
+                                saveDraft = { _, _, _ -> },
+                                saveEntry = { text, mood, date -> savedEntry = Triple(text, mood, date) },
+                                selectDate = {}, deleteDraft = { draft.value = null },
+                                deleteCurrentEntry = {}, onQuickAdd = {}
+                            )
+                        }
+                    }
+                }
+            }
+            val editor = compose.onNodeWithTag("diary-writing")
+            editor.assertIsDisplayed().assertHeightIsAtLeast(40.dp)
+            compose.onNodeWithText("복구").assertIsDisplayed().performClick()
+            editor.assertTextContains("눈이 내린 아침")
+            compose.onNodeWithTag("skin-mood-4").performScrollTo().assertIsSelected()
+            compose.onNodeWithText("저장").performClick()
+            compose.runOnIdle { assertEquals(Triple("눈이 내린 아침", 4, day), savedEntry) }
+        } finally {
+            compose.runOnUiThread { ThemeState.applyStyleSkin(oldSkin) }
         }
     }
 
