@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.forDay
+import com.bettertick.ui.screens.tasks.components.showPaycheck
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
@@ -90,7 +91,7 @@ fun ListCalendarView(
                 )
             }
             items(tasks, key = { "${date.toEpochDay()}_${it.id}" }) { task ->
-                ListTaskRow(task = task, onClick = { onTaskClick(task, date) })
+                ListTaskRow(task = task, date = date, onClick = { onTaskClick(task, date) })
                 Spacer(modifier = Modifier.height(4.dp))
             }
             item(key = "spacer_${date.toEpochDay()}") {
@@ -157,7 +158,7 @@ private fun ListDateHeader(
 }
 
 @Composable
-private fun ListTaskRow(task: Task, onClick: () -> Unit = {}) {
+private fun ListTaskRow(task: Task, date: LocalDate, onClick: () -> Unit = {}) {
     val alpha = if (task.isCompleted) 0.45f else 1f
     val timeLabel = task.dueDate?.toDate()?.toInstant()
         ?.atZone(ZoneId.systemDefault())?.toLocalTime()
@@ -211,7 +212,7 @@ private fun ListTaskRow(task: Task, onClick: () -> Unit = {}) {
             }
             if (com.bettertick.ui.screens.calendar.CalendarPrefs.showDetails && task.notes.isNotBlank()) {
                 Text(
-                    text = task.notes.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
+                    text = task.notes.showPaycheck(date).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
                     fontSize = 12.sp,
                     color = TextTertiary,
                     maxLines = 1

@@ -1,6 +1,8 @@
 package com.bettertick.ui.screens.calendar.photos
 
 import android.app.Activity
+import android.os.Build
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Edit
@@ -39,14 +42,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -59,6 +74,7 @@ internal class CalendarAlbum(
     val byDay: Map<LocalDate, List<CalendarPhoto>>,
     val image: (CalendarPhoto) -> Any?,
     val groups: Map<String, PhotoGroup> = emptyMap(),
+    val openGallery: () -> Unit = {},
     val open: (LocalDate, String?) -> Unit
 )
 
@@ -92,31 +108,38 @@ internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel
     var openDay by rememberSaveable { mutableStateOf<String?>(null) }
     var activeGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
+    var gallery by rememberSaveable { mutableStateOf(false) }
     ObserveDriveConnection(model)
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS), model::picked
     )
     val album = remember(model, model.photos, model.groups) {
-        CalendarAlbum(model.photos.groupBy { it.date }, model::image, model.groups.associateBy { it.id }) { date, id ->
+        CalendarAlbum(model.photos.groupBy { it.date }, model::image, model.groups.associateBy { it.id },
+            openGallery = { gallery = true }) { date, id ->
             if (openDay != date.toString()) activeGroupId = null
             openDay = date.toString()
             preview = id
         }
     }
+    fun editsFor(date: LocalDate) = PhotoEdits(
+        model.groups.filter { it.date == date }, model.progress, model.message, model::savePhoto,
+        { original, details, done -> model.saveGroup(date, original, details, done) },
+        model::dissolve, model::collect
+    )
     val date = openDay?.let(LocalDate::parse)
-    if (date != null) {
+    if (gallery) {
+        CalendarGallery(album, model.connected, model.progress, model.message,
+            onRefresh = { model.refresh(interactive = true) }, onClose = { gallery = false },
+            editsFor = ::editsFor, onRemove = model::remove)
+    } else if (date != null) {
         val photos = album.byDay[date].orEmpty()
-        val edits = PhotoEdits(
-            model.groups.filter { it.date == date }, model.progress, model.message, model::savePhoto,
-            { original, details, done -> model.saveGroup(date, original, details, done) },
-            model::dissolve, model::collect
-        )
+        val edits = editsFor(date)
         val group = edits.groups.find { it.id == activeGroupId }
         val visible = if (group == null) photos else photos.filter(group::contains)
         val selected = visible.indexOfFirst { it.id == preview }
         if (selected >= 0) {
             PhotoViewer(visible, selected, album.image, onClose = { preview = null },
-                onRemove = { preview = null; model.remove(it) }, edits = edits,
+                onRemove = { preview = null; model.remove(it) }, editsFor = { edits },
                 onCurrent = { preview = it })
         } else {
             ModalBottomSheet(
@@ -145,7 +168,6 @@ internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel
 
 @Composable
 internal fun PhotoStrip(photos: List<CalendarPhoto>, album: CalendarAlbum) {
-    val palette = ThemeState.palette
     val size = if (LocalDensity.current.fontScale > 1.5f) 62.dp else 86.dp
     val strip = rememberLazyListState()
     // Finishing a swipe through the thumbnails must not fling the whole agenda into tomorrow.
@@ -166,25 +188,34 @@ internal fun PhotoStrip(photos: List<CalendarPhoto>, album: CalendarAlbum) {
         state = strip, horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
-            val group = album.groups[photo.parentId]?.takeIf { it.contains(photo) }
-            Box(Modifier.size(size).clip(RoundedCornerShape(14.dp))
-                .background(palette.surfaceVariant).clickable { album.open(photo.date, photo.id) }) {
-                SubcomposeAsyncImage(
-                    model = album.image(photo),
-                    contentDescription = "${photo.date.monthValue}월 ${photo.date.dayOfMonth}일 사진 ${index + 1} 크게 보기",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                    error = { Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Outlined.BrokenImage, "사진을 불러오지 못했어요", Modifier.size(22.dp),
-                            tint = palette.textSecondary.readableOn(palette.surfaceVariant))
-                    } }
-                )
-                if (group != null) {
-                    Icon(group.details.symbol(), group.details.name, tint = ThemeState.accentColor.readableOn(palette.surface),
-                        modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
-                            .background(palette.surface, RoundedCornerShape(8.dp)).padding(4.dp).size(14.dp))
-                }
+            PhotoThumbnail(photo, index, album, Modifier.size(size)) {
+                album.open(photo.date, photo.id)
             }
+        }
+    }
+}
+
+@Composable
+internal fun PhotoThumbnail(
+    photo: CalendarPhoto, index: Int, album: CalendarAlbum, modifier: Modifier, open: () -> Unit
+) {
+    val palette = ThemeState.palette
+    val group = album.groups[photo.parentId]?.takeIf { it.contains(photo) }
+    Box(modifier.clip(RoundedCornerShape(14.dp)).background(palette.surfaceVariant).clickable(onClick = open)) {
+        SubcomposeAsyncImage(
+            model = album.image(photo),
+            contentDescription = "${photo.date.monthValue}월 ${photo.date.dayOfMonth}일 사진 ${index + 1} 크게 보기",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+            error = { Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.BrokenImage, "사진을 불러오지 못했어요", Modifier.size(22.dp),
+                    tint = palette.textSecondary.readableOn(palette.surfaceVariant))
+            } }
+        )
+        if (group != null) {
+            Icon(group.details.symbol(), group.details.name, tint = ThemeState.accentColor.readableOn(palette.surface),
+                modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
+                    .background(palette.surface, RoundedCornerShape(8.dp)).padding(4.dp).size(14.dp))
         }
     }
 }
@@ -215,7 +246,11 @@ internal fun DayPhotoSheet(
         }
         Text(email ?: "Google Drive에 연결하면 다른 기기에서도 같은 날짜에 사진을 볼 수 있어요.",
             style = MaterialTheme.typography.bodyMedium, color = ink)
-        Spacer(Modifier.height(16.dp))
+        TextButton(onClick = album.openGallery, contentPadding = PaddingValues(horizontal = 2.dp)) {
+            Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(19.dp), tint = accent)
+            Spacer(Modifier.width(7.dp))
+            Text("전체 사진", color = accent)
+        }
         if (connected && edits != null) DayGroups(edits, group, photos, album, onGroup)
         val visible = if (group == null) photos else photos.filter(group::contains)
         if (visible.isNotEmpty()) key(group?.id) { PhotoStrip(visible, album) }
@@ -262,7 +297,7 @@ internal fun DayPhotoSheet(
 internal fun PhotoViewer(
     photos: List<CalendarPhoto>, index: Int, image: (CalendarPhoto) -> Any?,
     onClose: () -> Unit, onRemove: (CalendarPhoto) -> Unit,
-    edits: PhotoEdits? = null, onCurrent: (String) -> Unit = {}
+    editsFor: ((LocalDate) -> PhotoEdits)? = null, onCurrent: (String) -> Unit = {}
 ) {
     val p = ThemeState.palette
     val pager = rememberPagerState(initialPage = index) { photos.size }
@@ -270,59 +305,78 @@ internal fun PhotoViewer(
     var editing by remember { mutableStateOf<CalendarPhoto?>(null) }
     val current = pager.currentPage.coerceIn(photos.indices)
     val photo = photos[current]
+    val edits = editsFor?.invoke(photo.date)
     val zoom = remember(photo.id) { PhotoZoom() }
     val scope = rememberCoroutineScope()
     val group = edits?.groups?.find { it.contains(photo) }
     LaunchedEffect(pager.settledPage, photos) {
         onCurrent(photos[pager.settledPage.coerceIn(photos.indices)].id)
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(p.background).safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "닫기", tint = p.textPrimary) }
-                Spacer(Modifier.width(48.dp))
-                Text("${current + 1} / ${photos.size}", color = p.textPrimary,
-                    maxLines = 1, style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                IconButton(onClick = { zoom.toggle(scope) }) {
-                    if (zoom.scale > 1f) Icon(Icons.Outlined.ZoomOut, "원래 크기", tint = p.textPrimary)
-                    else Icon(Icons.Outlined.ZoomIn, "사진 확대", tint = p.textPrimary)
-                }
-                IconButton(onClick = { removing = photo }, enabled = edits?.progress == null) {
-                    Icon(Icons.Outlined.Delete, "사진 삭제", tint = p.textPrimary)
-                }
-            }
+    // Compose 1.6 caps non-platform-width dialogs at screenHeightDp (excluding system bars).
+    // Use the actual window bounds from PhotoWindow instead.
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(decorFitsSystemWindows = false)) {
+        PhotoWindow()
+        val shadow = with(LocalDensity.current) { Shadow(Color.Black, Offset(0f, 0.5.dp.toPx()), 1.35.dp.toPx()) }
+        val label = MaterialTheme.typography.titleSmall.copy(shadow = shadow)
+        // Fit and zoom against the whole window. Only the controls need safe insets.
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
             HorizontalPager(state = pager, userScrollEnabled = zoom.scale == 1f, key = { photos[it].id },
-                modifier = Modifier.fillMaxWidth().weight(1f)) { i ->
+                modifier = Modifier.fillMaxSize()) { i ->
                 val item = photos[i]
                 val state = if (i == current) zoom else remember(item.id) { PhotoZoom() }
                 ZoomablePhoto(image(item), item.caption.ifBlank { "사진 ${i + 1}" }, state)
             }
+            // Android draws the clock in white, without the shadows used by the controls.
+            val statusHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            if (statusHeight > 0.dp) {
+                Spacer(Modifier.fillMaxWidth().height(statusHeight + 16.dp).background(
+                    Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.6f),
+                        0.44f to Color.Black.copy(alpha = 0.46f), 1f to Color.Transparent)
+                ))
+            }
+            Row(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onClose) { PhotoIcon(Icons.Outlined.Close, "닫기") }
+                Spacer(Modifier.width(48.dp))
+                Text("${current + 1} / ${photos.size}", color = Color.White,
+                    maxLines = 1, style = label,
+                    modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
+                IconButton(onClick = { zoom.toggle(scope) }) {
+                    if (zoom.scale > 1f) PhotoIcon(Icons.Outlined.ZoomOut, "원래 크기")
+                    else PhotoIcon(Icons.Outlined.ZoomIn, "사진 확대")
+                }
+                IconButton(onClick = { removing = photo }, enabled = edits?.progress == null) {
+                    PhotoIcon(Icons.Outlined.Delete, "사진 삭제")
+                }
+            }
             if (edits != null) {
-                val accent = ThemeState.accentColor.readableOn(p.background)
-                Row(Modifier.fillMaxWidth().clickable(enabled = edits.progress == null,
-                    onClickLabel = "사진 설명과 그룹 편집") { editing = photo }
+                val accent = lerp(ThemeState.accentColor, Color.White, 0.7f)
+                Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .clickable(enabled = edits.progress == null,
+                        onClickLabel = "사진 설명과 그룹 편집") { editing = photo }
                     .padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (group != null) {
-                                Icon(group.details.symbol(), null, Modifier.size(17.dp), tint = accent)
+                                PhotoIcon(group.details.symbol(), null, Modifier.size(17.dp), tint = accent)
                                 Spacer(Modifier.width(6.dp))
                             }
                             Text(group?.details?.name ?: "그룹 선택", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleSmall, color = accent)
+                                style = label, color = accent)
                         }
-                        Text(photo.caption.ifBlank { "사진 설명 추가" },
-                            color = if (photo.caption.isBlank()) p.textSecondary.readableOn(p.background) else p.textPrimary,
-                            style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(photo.caption.ifBlank { "사진 설명 추가" }, color = Color.White,
+                            style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    Icon(Icons.Outlined.Edit, "사진 정보 편집", tint = accent)
+                    PhotoIcon(Icons.Outlined.Edit, "사진 정보 편집", tint = accent)
                 }
             }
         }
     }
-    if (edits != null) editing?.let { PhotoEditor(it, edits) { editing = null } }
+    if (editsFor != null) editing?.let { PhotoEditor(it, editsFor(it.date)) { editing = null } }
     removing?.let { photo ->
         AlertDialog(onDismissRequest = { removing = null }, containerColor = p.surface,
             title = { Text("이 사진을 삭제할까요?") },
@@ -332,4 +386,47 @@ internal fun PhotoViewer(
             } },
             dismissButton = { TextButton(onClick = { removing = null }) { Text("취소", color = p.textPrimary) } })
     }
+}
+
+// This window belongs to the viewer dialog. The calendar keeps its own system bar style.
+@Composable
+private fun PhotoWindow() {
+    val view = LocalView.current
+    val window = (view.parent as? DialogWindowProvider)?.window ?: return
+    LaunchedEffect(window) {
+        window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
+        }
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+    }
+}
+
+@Composable
+private fun PhotoIcon(
+    icon: ImageVector, description: String?, modifier: Modifier = Modifier, tint: Color = Color.White
+) {
+    val painter = rememberVectorPainter(icon)
+    val shade = remember { ColorFilter.tint(Color.Black.copy(alpha = 0.55f)) }
+    // Follow the glyph so bright images stay legible without a filled toolbar or button.
+    Icon(painter, description, modifier.drawBehind {
+        val edge = 0.7.dp.toPx()
+        with(painter) {
+            translate(left = -edge) { draw(size, colorFilter = shade) }
+            translate(left = edge) { draw(size, colorFilter = shade) }
+            translate(top = -edge) { draw(size, colorFilter = shade) }
+            translate(top = edge) { draw(size, colorFilter = shade) }
+        }
+    }, tint)
 }

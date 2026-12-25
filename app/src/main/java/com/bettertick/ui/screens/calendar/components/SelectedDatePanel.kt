@@ -1065,7 +1065,7 @@ private fun SelectedDateHeading(
                 },
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Text(label.substringBeforeLast(' '), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
+                Text("${date.dayOfMonth}일", style = MaterialTheme.typography.titleMedium, color = TextPrimary)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(label.substringAfterLast(' '), style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Medium, color = weekdayInk)

@@ -55,6 +55,7 @@ import androidx.compose.ui.window.Dialog
 import coil.compose.AsyncImage
 import com.bettertick.data.model.*
 import com.bettertick.ui.theme.*
+import java.time.LocalDate
 
 /** One continuous native document. Rows are keyed by block identity, including during reorder. */
 @Composable
@@ -63,6 +64,7 @@ internal fun TaskNoteEditor(
     day: String?,
     focusId: String?,
     showBlockActions: Boolean,
+    payDate: LocalDate? = null,
     pagePath: List<String> = emptyList(),
     pageChoices: (suspend () -> List<Pair<String, String>>)? = null,
     workspace: NoteWorkspace? = null,
@@ -132,6 +134,7 @@ internal fun TaskNoteEditor(
                     },
                     onRemove = { val at = blocks.indexOfFirst { it.id == block.id }; if (at >= 0) { removed = at to block; blocks.removeAt(at) } },
                     selectedDay = day,
+                    payDate = payDate,
                     canInsert = blocks.size < 1000,
                     cursorRequest = cursorRequest?.takeIf { it.first == block.id }?.second,
                     cursorTick = cursorTick,
@@ -206,6 +209,7 @@ private fun NoteBlockRow(
     onFocused: (Boolean) -> Unit, onChange: (TaskMemo) -> Unit,
     onMove: (Int) -> Unit, onIndent: (Int) -> Unit, canMoveUp: Boolean, canMoveDown: Boolean,
     onDuplicate: () -> Unit, onRemove: () -> Unit, selectedDay: String?,
+    payDate: LocalDate?,
     canInsert: Boolean,
     cursorRequest: Int?, cursorTick: Int, onBackspaceAtStart: () -> Unit,
     onInsertAfter: (kind: String, text: String, indent: Int) -> Unit
@@ -271,8 +275,15 @@ private fun NoteBlockRow(
     val (fontSize, lineHeight, weight) = blockTextStyle(block.kind)
     val heading = NoteBlockKind.headingLevel(block.kind) > 0
     val primary = MaterialTheme.colorScheme.primary
-    val inlineFormat = remember(primary) {
-        InlineFormatTransformation(primary, Color(0x33888888), Color(0x55CA9849))
+    val supportsPaycheck = !static && !isCode && block.kind != NoteBlockKind.EMBED
+    val suggestPaycheck = supportsPaycheck && focused && block.text.endsWith('$') &&
+        fieldValue.selection.collapsed && fieldValue.selection.end == fieldValue.text.length &&
+        !block.text.endsWith("\\$") && !block.text.endsWith("$$")
+    val paycheck = if (supportsPaycheck && (suggestPaycheck || paycheckTokens(block.text).any())) {
+        militaryPaycheck(block.paycheckDate(payDate))
+    } else null
+    val inlineFormat = remember(primary, paycheck) {
+        InlineFormatTransformation(primary, Color(0x33888888), Color(0x55CA9849), paycheck)
     }
     Row(Modifier.fillMaxWidth().padding(start = (block.indent.coerceIn(0, MAX_NOTE_INDENT) * 22).dp,
         top = if (heading) 6.dp else 0.dp, bottom = if (heading) 2.dp else 0.dp)
@@ -458,6 +469,14 @@ private fun NoteBlockRow(
                             })
                         }
                     }
+                    }
+                    if (suggestPaycheck) {
+                        TextButton(onClick = {
+                            val text = block.text.dropLast(1) + MILITARY_PAYCHECK
+                            fieldValue = withSentinel(TextFieldValue(text, TextRange(text.length)))
+                            onChange(block.copy(text = text))
+                            focusRequester.requestFocus()
+                        }) { Text("군 월급 · $paycheck") }
                     }
                     // Link card under an embed block.
                     if (block.kind == NoteBlockKind.EMBED && isWebUrl(block.text)) {

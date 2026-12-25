@@ -216,6 +216,7 @@ fun TaskInputSheet(
             TaskNoteEditor(
                 blocks = noteBlocks,
                 day = null,
+                payDate = effDate,
                 focusId = noteFocus,
                 pagePath = listOf(text.ifBlank { "새 할 일" }),
                 showBlockActions = showBlockActions,

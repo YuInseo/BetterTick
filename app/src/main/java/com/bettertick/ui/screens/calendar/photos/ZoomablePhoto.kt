@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import coil.size.Size
-import com.bettertick.ui.theme.ThemeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -90,7 +90,7 @@ internal class PhotoZoom {
 @Composable
 internal fun ZoomablePhoto(model: Any?, description: String, zoom: PhotoZoom) {
     val scope = rememberCoroutineScope()
-    val ink = ThemeState.palette.textPrimary
+    val ink = Color.White
     val request = remember(model) {
         if (model is ImageRequest) model.newBuilder().size(Size.ORIGINAL).build() else model
     }

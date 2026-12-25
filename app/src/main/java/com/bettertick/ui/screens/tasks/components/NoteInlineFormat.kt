@@ -100,18 +100,35 @@ internal fun toggleInlineMark(value: TextFieldValue, mark: InlineMark): TextFiel
 }
 
 /** Hides markers and styles the runs; offsets are mapped so the caret never lands oddly. */
-internal class InlineFormatTransformation(private val linkColor: Color, private val codeBackground: Color,
-                                          private val highlight: Color) : VisualTransformation {
+internal data class InlineFormatTransformation(
+    private val linkColor: Color, private val codeBackground: Color, private val highlight: Color,
+    private val paycheck: String? = null
+) : VisualTransformation {
     override fun filter(text: AnnotatedString): TransformedText {
         val raw = text.text
         val parse = parseInline(raw)
-        if (parse.spans.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        val tokens = if (paycheck != null) paycheckTokens(raw).iterator() else emptyList<IntRange>().iterator()
+        var token = if (tokens.hasNext()) tokens.next() else null
+        if (parse.spans.isEmpty() && token == null) return TransformedText(text, OffsetMapping.Identity)
         val toShown = IntArray(raw.length + 1)
         val toRaw = ArrayList<Int>(raw.length + 1)
         val shown = StringBuilder()
-        for (i in raw.indices) {
+        var i = 0
+        while (i < raw.length) {
+            val range = token
+            if (range != null && i == range.first && paycheck != null) {
+                // Treat the whole variable as one value. Taps land on the nearest edge.
+                val end = range.last + 1
+                for (j in range) toShown[j] = shown.length + if (j - i < end - j) 0 else paycheck.length
+                for (j in paycheck.indices) toRaw += if (j * 2 < paycheck.length) i else end
+                shown.append(paycheck)
+                i = end
+                token = if (tokens.hasNext()) tokens.next() else null
+                continue
+            }
             toShown[i] = shown.length
             if (!parse.hidden[i]) { toRaw += i; shown.append(raw[i]) }
+            i++
         }
         toShown[raw.length] = shown.length
         toRaw += raw.length
@@ -136,10 +153,6 @@ internal class InlineFormatTransformation(private val linkColor: Color, private 
         }
         return TransformedText(builder.toAnnotatedString(), mapping)
     }
-
-    override fun equals(other: Any?) = other is InlineFormatTransformation && other.linkColor == linkColor &&
-        other.codeBackground == codeBackground && other.highlight == highlight
-    override fun hashCode() = linkColor.hashCode() * 31 + codeBackground.hashCode()
 }
 
 /** Block colours, Notion palette (text colour, then background tint). */

@@ -41,6 +41,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.MonthWithAgenda
 import com.bettertick.ui.screens.calendar.photos.CalendarAlbum
+import com.bettertick.ui.screens.calendar.photos.CalendarGallery
 import com.bettertick.ui.screens.calendar.photos.CalendarPhoto
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoViewer
@@ -759,6 +760,28 @@ class EditorImeRegressionTest {
         awaitActionCount(0)
     }
 
+    @Test fun dollarShortcutShowsThePaycheckButSavesTheVariable() {
+        val day = LocalDate.of(2026, 12, 25)
+        val notes = androidx.compose.runtime.mutableStateListOf(TaskMemo(id = "pay", kind = "text", text = ""))
+        compose.setContent {
+            BetterTickTheme {
+                TaskNoteEditor(notes, day.toString(), null, false, payDate = day,
+                    onAdd = { _, _ -> }, onAttach = {}, onFocusBlock = {})
+            }
+        }
+        val field = compose.onNodeWithTag("note-block-pay")
+        field.performClick().performTextInput("월급 $")
+        compose.onNodeWithText("군 월급 · ", substring = true).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("월급 $MILITARY_PAYCHECK", notes.single().text) }
+        field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read ->
+            val layout = mutableListOf<TextLayoutResult>()
+            assertTrue(read(layout))
+            assertTrue(layout.single().layoutInput.text.text.endsWith("월급 " + militaryPaycheck(day)))
+        }
+        field.performTextInput(" 입금")
+        compose.runOnIdle { assertEquals("월급 $MILITARY_PAYCHECK 입금", notes.single().text) }
+    }
+
     @Test fun offlineNoteDraftSurvivesRestartAndRebasesAgainstPcChanges() {
         val prefs = compose.activity.getSharedPreferences("note-test-" + java.util.UUID.randomUUID(), 0)
         val path = "users/owner/tasks/fish"
@@ -899,7 +922,7 @@ class EditorImeRegressionTest {
         }
         val thumb = compose.onNodeWithContentDescription("12월 25일 사진 1 크게 보기")
         compose.onNodeWithContentDescription("하루 일정 펼치기").assertIsDisplayed()
-        compose.onNodeWithText("12월 25일", useUnmergedTree = true)
+        compose.onNodeWithText("25일", useUnmergedTree = true)
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read ->
                 val result = mutableListOf<TextLayoutResult>()
                 assertTrue(read(result))
@@ -932,11 +955,16 @@ class EditorImeRegressionTest {
         }, { _, _, _ -> }, { _, _ -> }, { _, _, _ -> })
         compose.setContent {
             BetterTickTheme {
-                PhotoViewer(photos, 0, { com.bettertick.R.drawable.skin_peach_kitten }, {}, {}, edits)
+                PhotoViewer(photos, 0, { com.bettertick.R.drawable.skin_peach_kitten }, {}, {}, { edits })
             }
         }
         val image = compose.onNodeWithContentDescription("사진 1")
-        image.assertIsDisplayed().performTouchInput { doubleClick() }
+        image.assertIsDisplayed()
+        val photoBounds = image.getUnclippedBoundsInRoot()
+        val close = compose.onNodeWithContentDescription("닫기").getUnclippedBoundsInRoot()
+        val edit = compose.onNodeWithContentDescription("사진 정보 편집").getUnclippedBoundsInRoot()
+        assertTrue(photoBounds.top <= close.top && photoBounds.bottom >= edit.bottom)
+        image.performTouchInput { doubleClick() }
         compose.onNodeWithContentDescription("원래 크기").assertIsDisplayed()
         image.performTouchInput { swipeLeft() }
         compose.onNodeWithText("1 / 2").assertIsDisplayed()
@@ -959,6 +987,40 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("오후").performScrollTo().performClick()
         compose.onNodeWithText("저장").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(photos[1].copy(caption = "함께 먹은 소금빵", parentId = group.id), changed) }
+    }
+
+    @Test fun galleryOrdersCalendarDaysAndEditsOnlyTheVisibleDaysGroups() {
+        val earlier = LocalDate.of(2026, 12, 31)
+        val newer = earlier.plusDays(1)
+        val first = CalendarPhoto("new", newer, "1", "새해 아침")
+        val last = CalendarPhoto("old", earlier, "1", "올해 마지막 저녁")
+        val album = CalendarAlbum(mapOf(earlier to listOf(last), newer to listOf(first)),
+            { com.bettertick.R.drawable.skin_peach_kitten }) { _, _ -> }
+        var saved: CalendarPhoto? = null
+        val groups = listOf(PhotoGroup("one", earlier, "1", GroupDetails("저녁", "", "meal")),
+            PhotoGroup("two", newer, "1", GroupDetails("아침", "", "meal")))
+        compose.setContent {
+            BetterTickTheme {
+                CalendarGallery(album, true, null, null, {}, {}, editsFor = { date ->
+                    PhotoEdits(groups.filter { it.date == date }, null, null, { photo, _, group, done ->
+                        saved = photo.copy(parentId = group)
+                        done()
+                    }, { _, _, _ -> }, { _, _ -> }, { _, _, _ -> })
+                }, onRemove = {})
+            }
+        }
+        val latest = compose.onNodeWithContentDescription("1월 1일 사진 1 크게 보기")
+        latest.assertIsDisplayed().performClick()
+        compose.onNodeWithText("1 / 2").assertIsDisplayed()
+        compose.onNodeWithContentDescription("새해 아침").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("2 / 2").assertIsDisplayed()
+        compose.onNodeWithContentDescription("사진 정보 편집").performClick()
+        compose.onNodeWithText("아침").assertDoesNotExist()
+        compose.onNodeWithText("저녁").performScrollTo().performClick()
+        compose.onNodeWithText("저장").performClick()
+        compose.runOnIdle { assertEquals(last.copy(parentId = "one"), saved) }
+        compose.onNodeWithContentDescription("닫기").performClick()
+        latest.assertIsDisplayed()
     }
 
     @Test fun photoGroupsSupportLargeTextAndMultipleSelections() {
@@ -1073,7 +1135,8 @@ class EditorImeRegressionTest {
             }
         }
         compose.onNodeWithText("12월 21일 월요일").assertIsDisplayed()
-        assertEquals(1, layout("12월 21일").lineCount)
+        assertEquals(1, layout("21일").lineCount)
+        compose.onNodeWithText("12월 21일", useUnmergedTree = true).assertDoesNotExist()
         assertEquals(1, layout("월요일").lineCount)
         val prefs = com.bettertick.ui.theme.AppPrefs
         val from = prefs.formatTime(java.time.LocalTime.of(10, 0))
@@ -1087,7 +1150,7 @@ class EditorImeRegressionTest {
         compose.runOnIdle { selected.value = today }
         val label = today.format(java.time.format.DateTimeFormatter.ofPattern("M월 d일 EEEE", java.util.Locale.KOREAN))
         compose.onNodeWithText(label).assertIsDisplayed()
-        assertEquals(1, layout(label.substringBeforeLast(' ')).lineCount)
+        assertEquals(1, layout("${today.dayOfMonth}일").lineCount)
         assertEquals(1, layout(label.substringAfterLast(' ')).lineCount)
         layout("오늘")
         compose.onNodeWithText("월 보기").assertDoesNotExist()
