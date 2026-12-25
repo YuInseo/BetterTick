@@ -14,6 +14,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun selectedDayHeadingAndMonthButtonStayReadable() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            assertTrue(contrast(p.textPrimary, p.background) >= 4.5)
+            assertTrue(contrast(p.textSecondary.readableOn(p.background), p.background) >= 4.5)
+            assertTrue(contrast(p.textPrimary, p.card) >= 4.5)
+            for (saved in listOf(Color.White, Color.Black, TickBlue, Color(0xFFD5DBDB))) {
+                val accent = skin.accent(dark) ?: saved
+                for (color in listOfNotNull(accent, p.focusAccent)) {
+                    val fill = p.labelFill(color)
+                    assertTrue("$skin $dark today and month", contrast(color.readableOn(fill), fill) >= 4.5)
+                }
+                assertTrue(contrast(accent.readableOn(p.card, 3f), p.card) >= 3)
+            }
+        }
+    }
+
     @Test fun settingsOverviewKeepsProfileIconsAndActiveAppearanceReadable() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val palette = skin.palette(dark)

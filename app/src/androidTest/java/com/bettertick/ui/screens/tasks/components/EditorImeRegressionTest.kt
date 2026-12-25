@@ -8,8 +8,10 @@ import androidx.core.view.descendants
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.compose
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -820,6 +823,55 @@ class EditorImeRegressionTest {
             assertEquals("배스", notes.first().grid?.rows?.single()?.values?.get("name"))
         }
         compose.onAllNodesWithText("연결할 데이터베이스").assertCountEquals(0)
+    }
+
+    @Test fun selectedDayKeepsDateAndClockLabelsReadableWithLargeText() {
+        val day = LocalDate.of(2026, 12, 21)
+        val start = day.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val task = Task(id = "clock", title = "주간", dueDate = Timestamp(Date.from(start)), durationMinutes = 480)
+        val selected = mutableStateOf(day)
+        var opened = false
+        compose.setContent {
+            val large = Density(LocalDensity.current.density, fontScale = 2f)
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides large) {
+                BetterTickTheme {
+                    SelectedDatePanel(listOf(task), selected.value, {}, {},
+                        Modifier.widthIn(max = 320.dp).fillMaxSize(), onShowMonth = { opened = true })
+                }
+            }
+        }
+        fun layout(label: String): TextLayoutResult {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(label, useUnmergedTree = true)
+                .assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read ->
+                    assertTrue(read(results))
+                }
+            return results.single().also {
+                assertFalse("Ellipsis in $label", it.isLineEllipsized(0))
+                assertTrue("Clipped $label", it.getLineRight(0) <= it.size.width + 1f)
+            }
+        }
+        compose.onNodeWithText("12월 21일 월요일").assertIsDisplayed()
+        assertEquals(1, layout("12월 21일").lineCount)
+        assertEquals(1, layout("월요일").lineCount)
+        val prefs = com.bettertick.ui.theme.AppPrefs
+        val from = prefs.formatTime(java.time.LocalTime.of(10, 0))
+        val to = prefs.formatTime(java.time.LocalTime.of(18, 0))
+        assertEquals(1, layout("$from -").lineCount)
+        assertEquals(1, layout(to).lineCount)
+        fun bottom(text: String) = compose.onNodeWithText(text, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot.bottom
+        assertTrue("List name cuts across time range", bottom("기본함") >= bottom(to) - 2f)
+        val today = LocalDate.now()
+        compose.runOnIdle { selected.value = today }
+        val label = today.format(java.time.format.DateTimeFormatter.ofPattern("M월 d일 EEEE", java.util.Locale.KOREAN))
+        compose.onNodeWithText(label).assertIsDisplayed()
+        assertEquals(1, layout(label.substringBeforeLast(' ')).lineCount)
+        assertEquals(1, layout(label.substringAfterLast(' ')).lineCount)
+        layout("오늘")
+        layout("월 보기")
+        compose.onNodeWithText("월 보기").performClick()
+        compose.runOnIdle { assertTrue(opened) }
     }
 
     @Test fun monthOpensBeforeFingerLiftsOnWeekAndAgenda() {
