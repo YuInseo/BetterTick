@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -94,7 +95,9 @@ fun MoreScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirmSignOut by remember { mutableStateOf(false) }
-    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateStatus by remember { mutableStateOf<String?>(null) }
+    var updateFailure by remember { mutableStateOf<String?>(null) }
+    updateFailure?.let { message -> UpdateFailureDialog(message) { updateFailure = null } }
     val currentVersion = remember { AppUpdater.currentVersionName(context) }
     val skin = ThemeState.styleSkin
     if (confirmSignOut) {
@@ -159,19 +162,22 @@ fun MoreScreen(
             SettingsCard {
                 SettingsItem(
                     Icons.Outlined.SystemUpdate, "업데이트 확인", showDivider = false,
-                    subtitle = if (checkingUpdate) "확인 중…" else "현재 v$currentVersion",
-                    checking = checkingUpdate,
+                    subtitle = updateStatus ?: "현재 v$currentVersion",
+                    checking = updateStatus != null,
                     onClick = {
-                        if (checkingUpdate) return@SettingsItem
-                        checkingUpdate = true
+                        if (updateStatus != null) return@SettingsItem
+                        updateStatus = "확인 중…"
                         scope.launch {
                             try {
                                 val msg = when (val o = AppUpdater.run(context, AppUpdater.Trigger.USER) { r ->
-                                    Toast.makeText(context, "v${r.versionName} 다운로드 중…", Toast.LENGTH_SHORT).show()
+                                    updateStatus = "v${r.versionName} 다운로드 중…"
                                 }) {
                                     is AppUpdater.Outcome.UpToDate ->
                                         "이미 최신 버전입니다 (설치: ${o.current} / 최신: ${o.latest})"
-                                    is AppUpdater.Outcome.Failed -> o.message
+                                    is AppUpdater.Outcome.Failed -> {
+                                        updateFailure = o.message
+                                        null
+                                    }
                                     AppUpdater.Outcome.Publishing -> AppUpdater.PUBLISHING_MESSAGE
                                     AppUpdater.Outcome.Busy -> "이미 업데이트를 받는 중이에요. 잠시만 기다려 주세요."
                                     is AppUpdater.Outcome.Ready -> "v${o.versionName} 준비됨 — 앱을 나가면 설치돼요"
@@ -182,7 +188,7 @@ fun MoreScreen(
                                 }
                                 if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                             } finally {
-                                checkingUpdate = false
+                                updateStatus = null
                             }
                         }
                     }
@@ -207,6 +213,34 @@ private fun SettingsCard(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(GroupedCard)) {
         content()
     }
+}
+
+@Composable
+internal fun UpdateFailureDialog(message: String, onDismiss: () -> Unit) {
+    val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GroupedCard,
+        title = { Text("업데이트 실패", color = TextPrimary) },
+        text = {
+            Text("$message\n\nGitHub에서 최신 APK를 직접 받을 수 있어요.",
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                color = TextSecondary.readableOn(GroupedCard))
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                runCatching { uriHandler.openUri(AppUpdater.APK_URL) }
+                    .onSuccess { onDismiss() }
+                    .onFailure { Toast.makeText(context, "브라우저를 열 수 없어요.", Toast.LENGTH_LONG).show() }
+            }) {
+                Text("APK 직접 받기", color = ThemeState.accentColor.readableOn(GroupedCard))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("닫기", color = TextSecondary.readableOn(GroupedCard)) }
+        }
+    )
 }
 
 @Composable
