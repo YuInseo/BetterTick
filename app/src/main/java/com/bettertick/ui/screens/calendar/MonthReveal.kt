@@ -1,7 +1,6 @@
 package com.bettertick.ui.screens.calendar
 
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -37,55 +36,60 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlin.math.abs
+import kotlin.math.round
 
 /** Keep both surfaces at their final size. Only their layers move while the finger is down. */
 internal class MonthReveal(
-    val threshold: Float,
+    private val threshold: Float,
     private val scope: CoroutineScope,
     private val availableHeight: () -> Int,
     private val onExpanded: () -> Unit
 ) {
     private var offset by mutableFloatStateOf(0f)
-    private val travel get() = availableHeight().coerceAtLeast(1).toFloat()
+    val travel get() = availableHeight().coerceAtLeast(1).toFloat()
     private var settling: Job? = null
-    private var opening by mutableStateOf(false)
-    val visible by derivedStateOf { opening || offset > 0f }
+    val visible by derivedStateOf { offset > 0f }
     private val progress get() = (offset / travel).coerceIn(0f, 1f)
 
-    fun pull(distance: Float) {
-        if (opening) return
+    // A new touch catches a settling panel exactly where it is on screen.
+    fun hold(): Float {
         settling?.cancel()
-        offset = distance.coerceAtMost(travel)
+        settling = null
+        return offset
+    }
+
+    fun pull(distance: Float) {
+        offset = distance
     }
 
     fun release() {
-        if (opening || offset == 0f) return
-        settling?.cancel()
-        settling = scope.launch {
-            animate(offset, 0f, animationSpec = tween(180, easing = LinearOutSlowInEasing)) { value, _ ->
-                offset = value
-            }
-        }
+        if (offset == 0f || offset >= travel || settling?.isActive == true) return
+        // Only use the short-pull threshold to decide where an unfinished drag settles.
+        if (offset >= threshold) expand() else settle(0f)
     }
 
     fun expand() {
-        if (opening) return
-        opening = true
+        if (offset >= travel) onExpanded() else settle(1f)
+    }
+
+    private fun settle(target: Float) {
         settling?.cancel()
+        val start = progress
+        val duration = (150 + 270 * abs(target - start)).toInt()
         settling = scope.launch {
-            // Continue from the actual drag, not from the collapsed position.
-            animate(progress, 1f, animationSpec = tween(420, easing = CubicBezierEasing(.32f, .1f, .28f, 1f))) { value, _ ->
+            animate(start, target, animationSpec = tween(duration, easing = CubicBezierEasing(.32f, .1f, .28f, 1f))) { value, _ ->
                 offset = travel * value
             }
-            onExpanded()
+            if (target == 1f) onExpanded()
         }
     }
 
-    // The week starts at finger speed, then eases into its place as the agenda travels farther.
-    private fun weekY(top: Float): Float {
-        if (top <= 0f) return 0f
-        return offset / (1f + (travel / top - 1f) * progress)
-    }
+    // Align adjacent opaque layers to the same pixel so the grid cannot peek through the seam.
+    private val panelY get() = round(offset)
+
+    // Keep the selected week under the finger until it reaches its row in the month.
+    private fun weekY(top: Float) = if (top <= travel) minOf(panelY, top) else round(top * progress)
 
     fun Modifier.monthLayer(weekTop: Float) = graphicsLayer {
         translationY = weekY(weekTop) - weekTop
@@ -94,16 +98,13 @@ internal class MonthReveal(
 
     fun Modifier.weekLayer(weekTop: Float) = graphicsLayer {
         translationY = weekY(weekTop)
-        // Aligned rows share the same numbers but different time labels. Hand them off
-        // together during motion so two versions of an event never show through.
-        alpha = if (opening && progress >= .34f) 0f else 1f
+        // Switch both versions of the same row together to avoid overlapping event labels.
+        alpha = if (offset >= maxOf(weekTop, threshold) || progress >= .9f) 0f else 1f
     }.background(DarkBackground)
 
     fun Modifier.agendaLayer() = graphicsLayer {
-        translationY = offset
-    }.background(DarkBackground).graphicsLayer {
-        alpha = if (opening) ((.72f - progress) / .48f).coerceIn(0f, 1f) else 1f
-    }
+        translationY = panelY
+    }.background(DarkBackground)
 }
 
 /** The preview becomes the live month without recreating its list or changing the visible month mid-pull. */

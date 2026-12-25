@@ -855,30 +855,47 @@ class EditorImeRegressionTest {
         val root = compose.onRoot()
         val panel = compose.onNodeWithTag("agenda")
         val unit = compose.activity.resources.displayMetrics.density
-        fun pullFrom(start: Offset) {
+        fun headingTop() = compose.onNodeWithText("월 보기").fetchSemanticsNode().boundsInRoot.top
+        val resting = headingTop()
+        val center = panel.fetchSemanticsNode().boundsInRoot.center
+        fun pullFrom(start: Offset, full: Boolean = false) {
             root.performTouchInput {
                 down(start)
                 repeat(6) { moveBy(Offset(0f, 12f * unit)) }
             }
             try {
-                // Keep the pointer down while asserting that the actual month grid replaced the panel.
-                compose.onNode(hasScrollToIndexAction()).assertIsDisplayed()
-                panel.assertDoesNotExist()
+                // Crossing the old 56dp trigger cannot take control away from the finger.
+                val held = headingTop()
+                assertTrue("Stopped pull should stay under the finger", held in resting + 56f * unit..resting + 73f * unit)
+                compose.mainClock.advanceTimeBy(500)
+                assertEquals(held, headingTop(), 1f)
+                root.performTouchInput { moveBy(Offset(0f, 64f * unit)) }
+                assertEquals(held + 64f * unit, headingTop(), 2f)
+                root.performTouchInput { moveBy(Offset(0f, -38f * unit)) }
+                assertEquals(held + 26f * unit, headingTop(), 2f)
+                if (full) {
+                    // A complete pull still opens the live month before the finger lifts.
+                    root.performTouchInput { moveTo(Offset(start.x, height - 1f)) }
+                    panel.assertDoesNotExist()
+                    compose.onNode(hasScrollToIndexAction()).assertIsDisplayed()
+                }
             } finally {
                 root.performTouchInput { up() }
             }
+            panel.assertDoesNotExist()
             compose.onNode(hasScrollToIndexAction()).assertIsDisplayed()
             compose.runOnIdle { expanded.value = false }
         }
-        val center = panel.fetchSemanticsNode().boundsInRoot.center
-        fun headingTop() = compose.onNodeWithText("월 보기").fetchSemanticsNode().boundsInRoot.top
-        val resting = headingTop()
         root.performTouchInput { down(center); moveBy(Offset(0f, 28f * unit)) }
         try {
             val partial = headingTop()
             assertTrue("Agenda must follow the drag", partial > resting && partial <= resting + 29f * unit)
             root.performTouchInput { moveBy(Offset(0f, 14f * unit)) }
             assertEquals(14f * unit, headingTop() - partial, 2f)
+            root.performTouchInput { moveBy(Offset(0f, 72f * unit)) }
+            assertEquals(86f * unit, headingTop() - partial, 2f)
+            root.performTouchInput { moveBy(Offset(0f, -86f * unit)) }
+            assertEquals(partial, headingTop(), 2f)
         } finally {
             root.performTouchInput { up() }
         }
@@ -893,7 +910,7 @@ class EditorImeRegressionTest {
         compose.runOnIdle { count.value = 0 }
         pullFrom(panel.fetchSemanticsNode().boundsInRoot.center)
         pullFrom(compose.onNodeWithText("월 보기").fetchSemanticsNode().boundsInRoot.center)
-        pullFrom(compose.onNodeWithText("16", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center)
+        pullFrom(compose.onNodeWithText("16", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center, full = true)
         compose.onNodeWithText("월 보기").performClick()
         panel.assertDoesNotExist()
         compose.onNode(hasScrollToIndexAction()).assertIsDisplayed()

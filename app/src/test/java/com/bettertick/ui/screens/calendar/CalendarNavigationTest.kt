@@ -26,27 +26,36 @@ class CalendarNavigationTest {
         assertEquals(-1, MonthCalendarGrid(emptyList()).weekIndexFor(start))
     }
 
-    @Test fun monthOpensOnceWhileMovingAndShortDragsDoNotAccumulate() {
+    @Test fun monthTracksPastTheOldThresholdAndOpensOnceAtTheEnd() {
+        val pulled = mutableListOf<Float>()
         var opens = 0
-        val drag = MonthDrag(32f) { opens++ }
-        drag.move(24f)
-        drag.reset()
-        drag.move(21f)
-        drag.move(-5f)
-        drag.move(15f)
-        assertEquals(0, opens)
-        drag.move(1f)
-        assertEquals(1, opens)
+        val drag = MonthDrag({ 480f }, { pulled.add(it) }) { opens++ }
+        drag.move(32f)
         drag.move(80f)
+        drag.move(97f)
+        drag.move(-152f)
+        assertEquals(listOf(32f, 112f, 209f, 57f), pulled)
+        assertEquals(0, opens)
+        drag.move(423f)
+        drag.move(10f)
+        assertEquals(480f, pulled.last())
         assertEquals(1, opens)
+    }
+
+    @Test fun newDragCanCatchTheSettlingPanelWithoutJumping() {
+        val pulled = mutableListOf<Float>()
+        val drag = MonthDrag({ 500f }, { pulled.add(it) }) { fail("Unfinished drag") }
+        drag.move(90f)
+        drag.reset(172f)
+        drag.move(-15f)
         drag.reset()
-        drag.move(40f)
-        assertEquals(2, opens)
+        drag.move(10f)
+        assertEquals(listOf(90f, 157f, 10f), pulled)
     }
 
     @Test fun reversingPullClosesThePreviewBeforeScrollingTasks() {
         val pulled = mutableListOf<Float>()
-        val drag = MonthDrag(56f, { pulled.add(it) }) { fail("Cancelled drag must not open the month") }
+        val drag = MonthDrag({ 480f }, { pulled.add(it) }) { fail("Cancelled drag must not open the month") }
         drag.move(27f)
         val up = Offset(0f, -11f)
         assertEquals(Offset.Zero, drag.onPreScroll(up, NestedScrollSource.Fling))
@@ -57,7 +66,7 @@ class CalendarNavigationTest {
     }
 
     @Test fun returningFromAPartialPullDoesNotFlingTheList() = runBlocking {
-        val drag = MonthDrag(56f) { fail("Too short to open") }
+        val drag = MonthDrag({ 480f }, {}) { fail("Too short to open") }
         val velocity = Velocity(0f, -1800f)
         drag.move(24f)
         assertEquals(velocity, drag.onPreFling(velocity))
@@ -67,7 +76,7 @@ class CalendarNavigationTest {
 
     @Test fun onlyUnusedDownwardFingerMovementAtTopCounts() {
         var opens = 0
-        val drag = MonthDrag(32f) { opens++ }
+        val drag = MonthDrag({ 32f }, {}) { opens++ }
         fun scroll(used: Float, rest: Float) = drag.onPostScroll(
             Offset(0f, used), Offset(10f, rest), NestedScrollSource.Drag
         )
