@@ -14,6 +14,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun previewTextAndSelectionsStayLegibleOnSavedAndPresetColors() {
+        val grays = (0..255).map { Color(it, it, it) }
+        val swatches = grays + listOf(TickBlue, Color(0xFFD5DBDB), Color(0xFF3FB7A0), Color(0xFFF0B27A))
+        for (accent in swatches) {
+            assertTrue("preview label on $accent", contrast(accent.swatchInk, accent) >= 4.5)
+            for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+                val p = skin.palette(dark)
+                val muted = p.labelFill(accent)
+                assertTrue("applied theme", contrast(accent.readableOn(muted), muted) >= 4.5)
+                assertTrue("selection outline", contrast(accent.controlOn(p.background), p.background) >= 3.0)
+            }
+        }
+    }
+
     @Test fun appearanceControlsStayVisibleWithLightAndDarkSavedAccents() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val palette = skin.palette(dark)
