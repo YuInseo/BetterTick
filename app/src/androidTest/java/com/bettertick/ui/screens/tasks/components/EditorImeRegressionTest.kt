@@ -131,6 +131,76 @@ class EditorImeRegressionTest {
         compose.waitForIdle()
     }
 
+    @Test fun colorPreviewReflectsSavedAccentAndKeepsChangesLocalUntilApply() {
+        val oldName = ThemeState.themeName
+        val oldSkin = ThemeState.styleSkin
+        val oldAccent = ThemeState.colorThemeAccent
+        val oldDark = ThemeState.darkTheme
+        val oldFollow = ThemeState.followSystemDark
+        val sand = androidx.compose.ui.graphics.Color(0xFFF0B27A)
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+                ThemeState.applyTheme(ThemeState.DEFAULT_THEME_NAME, TickBlue, false)
+            }
+            compose.setContent {
+                BetterTickTheme { com.bettertick.ui.screens.more.AppearanceScreen(onBack = {}) }
+            }
+            fun openTheme(name: String, expected: Int) {
+                compose.onNodeWithText(name).performScrollTo().performClick()
+                val date = compose.onNodeWithTag("preview-date-$name").assertIsDisplayed()
+                    .fetchSemanticsNode().boundsInWindow
+                // Check the fill above the number after the display has caught up with Compose.
+                compose.waitUntil(5_000) {
+                    val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: return@waitUntil false
+                    try {
+                        val actual = bitmap.getPixel(date.center.x.toInt(), (date.top + date.height * .16f).toInt())
+                        listOf(16, 8, 0).all { shift ->
+                            abs(((actual shr shift) and 255) - ((expected shr shift) and 255)) <= 3
+                        }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            }
+            openTheme("진주색", 0xFFD5DBDB.toInt())
+            compose.onNodeWithText("테마 적용").assertIsEnabled()
+            capture("detail_pearl")
+            compose.onNodeWithContentDescription("뒤로").performClick()
+            compose.runOnIdle {
+                ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, sand, true)
+            }
+            openTheme(ThemeState.DARK_THEME_NAME, sand.toArgb())
+            compose.onNodeWithContentDescription("강조색 살구색").assertIsSelected().assertIsDisplayed()
+            compose.onNodeWithText("사용 중").assertIsNotEnabled()
+            capture("detail_dark")
+            compose.onNodeWithContentDescription("강조색 청록").performClick().assertIsSelected()
+            compose.onNodeWithText("테마 적용").assertIsEnabled()
+            compose.runOnIdle { assertEquals(sand, ThemeState.colorThemeAccent) }
+            compose.onNodeWithContentDescription("뒤로").performClick()
+            openTheme("서울", 0xFF3FB7A0.toInt())
+            capture("detail_city")
+            compose.onNodeWithContentDescription("뒤로").performClick()
+            openTheme(ThemeState.DARK_THEME_NAME, sand.toArgb())
+            compose.onNodeWithContentDescription("강조색 살구색").assertIsSelected()
+            compose.onNodeWithContentDescription("강조색 청록").performClick()
+            compose.onNodeWithText("테마 적용").performClick()
+            compose.runOnIdle {
+                assertEquals(androidx.compose.ui.graphics.Color(0xFF22A6B3), ThemeState.colorThemeAccent)
+                assertEquals(StyleSkin.LAVENDER, ThemeState.styleSkin)
+                assertTrue(ThemeState.darkTheme)
+            }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(oldName, oldAccent, oldDark)
+                ThemeState.updateFollowSystemDark(oldFollow)
+                ThemeState.applyStyleSkin(oldSkin)
+            }
+        }
+    }
+
     @Test fun cozySkinPickerAppliesAndRestoresSavedColorTheme() {
         val context = compose.activity.applicationContext
         val oldSkin = ThemeState.styleSkin

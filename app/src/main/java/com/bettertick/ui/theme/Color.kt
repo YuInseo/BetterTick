@@ -132,6 +132,10 @@ internal fun Color.readableOn(surface: Color, minimum: Float = 4.5f): Color {
 /** Leave a small margin above 3:1 for rounded control edges and small check marks. */
 internal fun Color.controlOn(surface: Color): Color = readableOn(surface, 3.2f)
 
+/** Labels on an opaque preview must stay legible without tinting the chosen swatch. */
+internal val Color.swatchInk: Color
+    get() = if (luminance() <= .18f) Color.White else TickLightPalette.textPrimary.readableOn(this)
+
 /** Soft category fills are opaque so a label looks the same on a page, card or sheet. */
 internal fun TickPalette.labelFill(color: Color): Color =
     color.copy(alpha = if (isDark) .20f else .12f).compositeOver(card)
