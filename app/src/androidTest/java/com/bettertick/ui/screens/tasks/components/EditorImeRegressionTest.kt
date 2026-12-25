@@ -89,6 +89,8 @@ import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.repository.putOverlayTask
 import com.bettertick.data.repository.skipScheduledDay
 import com.bettertick.data.repository.moveScheduledDay
+import com.bettertick.data.repository.toSavedList
+import com.bettertick.data.repository.createLocalList
 import com.bettertick.ui.screens.tasks.toTask
 import com.bettertick.ui.theme.StyleSkin
 import com.google.firebase.FirebaseApp
@@ -525,6 +527,189 @@ class EditorImeRegressionTest {
                 ThemeState.updateFollowSystemDark(oldFollow)
                 ThemeState.applyStyleSkin(oldSkin)
             }
+        }
+    }
+
+    @Test fun calendarSwipeOpensARealListPicker() {
+        val day = LocalDate.of(2027, 1, 14)
+        val board = TaskList("work", "업무", viewType = "kanban", kanbanColumns = listOf("진행 중"))
+        val target = TaskList("home", "집에서 할 일", icon = "🏠")
+        val item = Task("walk", title = "산책하고 새해 계획 정리하기", listId = board.id, kanbanColumn = "진행 중")
+        var changed: Task? = null
+        compose.setContent {
+            BetterTickTheme {
+                SelectedDatePanel(listOf(item), day, {}, {}, Modifier.fillMaxSize(),
+                    lists = listOf(board, target), detailListName = { board.name }, onUpdateTask = { changed = it }, onShowWeek = {}, today = day)
+            }
+        }
+        compose.onNodeWithText(item.title).performTouchInput { swipeLeft() }
+        compose.onNodeWithContentDescription("이동").assertIsDisplayed().performClick()
+        compose.onNodeWithText("기본함").assertIsDisplayed()
+        compose.onNodeWithText(target.name).performClick()
+        compose.runOnIdle {
+            assertEquals(item.copy(listId = target.id, kanbanColumn = ""), changed)
+            assertSame(item, changed!!.editorOriginal)
+        }
+    }
+
+    @Test fun movingListsKeepsTheRealSelectionThroughSearchAndCreation() {
+        val work = TaskList("work", "업무", viewType = "kanban", isPinned = true)
+        val home = TaskList("home", "집에서 할 일", icon = "🏠")
+        val fitness = TaskList("health", "운동 계획", viewType = "timetable", color = "#6DA27C")
+        val personal = TaskList("personal", "나중에 읽을 책", color = "#AA83DA")
+        val chosen = mutableListOf<String>()
+        var dismissed = false
+        var attempts = 0
+        var created: TaskList? = null
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    MoveTaskListSheet(
+                        listOf(home, fitness, work, personal), work.id,
+                        onDismiss = { dismissed = true }, onPick = { chosen.add(it) },
+                        onCreateList = {
+                            if (++attempts == 1) error("첫 저장 실패")
+                            created = it
+                            "new-list"
+                        }
+                    )
+                }
+            }
+            compose.onNodeWithText(work.name).assertIsSelected()
+            compose.onNodeWithText("기본함").assertIsNotSelected()
+            capture("move_dark")
+            val search = compose.onNodeWithContentDescription("목록 검색")
+            search.performTextInput("기본")
+            compose.onNodeWithText(work.name).assertDoesNotExist()
+            compose.onNodeWithText("기본함").assertIsNotSelected()
+            compose.onNodeWithContentDescription("검색어 지우기").performClick()
+            compose.onNodeWithText(work.name).assertIsSelected()
+            compose.runOnIdle {
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+            }
+            search.performImeAction()
+            compose.waitForIdle()
+            capture("move_light")
+            search.performTextInput("여행 준비")
+            compose.onNodeWithText("일치하는 목록이 없어요.").assertExists()
+            compose.onNodeWithText("목록 추가").performScrollTo().assertIsDisplayed().performClick()
+            val name = compose.onNodeWithContentDescription("목록 이름")
+            name.assertTextContains("여행 준비")
+            name.performTextReplacement("  업무  ")
+            compose.onNodeWithText("추가").assertIsNotEnabled()
+            compose.onNodeWithText("이미 있는 목록 이름이에요.").assertExists()
+            name.performTextReplacement("  여행 준비  ")
+            name.performImeAction()
+            compose.onNodeWithText("저장하지 못했어요.", substring = true).assertExists()
+            compose.runOnIdle { assertTrue(chosen.isEmpty()); assertFalse(dismissed) }
+            compose.onNodeWithText("추가").performScrollTo().assertIsDisplayed().performClick()
+            compose.runOnIdle {
+                assertEquals("여행 준비", created?.name)
+                assertEquals(2, attempts)
+                assertEquals(listOf("new-list"), chosen)
+                assertTrue(dismissed)
+            }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
+    }
+
+    @Test fun movingDifferentListsDoesNotPreselectInboxOrWriteOnCancel() {
+        val old = TaskList("work", "업무", viewType = "kanban", kanbanColumns = listOf("진행 중"))
+        val original = Task("meeting", title = "회의", listId = old.id, kanbanColumn = "진행 중")
+        assertEquals(original, original.movedToList(old.id))
+        assertEquals("", original.movedToList("").kanbanColumn)
+        var closed = false
+        compose.setContent {
+            BetterTickTheme {
+                MoveTaskListSheet(listOf(old), null, { closed = true }, { fail("unexpected pick") }, hasSeries = true)
+            }
+        }
+        compose.onNodeWithText("기본함").assertIsNotSelected()
+        compose.onNodeWithText(old.name).assertIsNotSelected()
+        compose.onNodeWithText("반복 일정은", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("닫기").performClick()
+        compose.runOnIdle { assertTrue(closed) }
+    }
+
+    @Test fun listEditorKeepsTheNameAndBoardWhenSavingNeedsARetry() {
+        val original = TaskList("work", "업무", viewType = "kanban", isPinned = true,
+            color = "#6DA27C", kanbanColumns = listOf("검토", "진행 중"))
+        val other = TaskList("home", "집에서 할 일")
+        val saved = mutableListOf<TaskList>()
+        var closed = false
+        compose.setContent {
+            BetterTickTheme {
+                com.bettertick.ui.screens.lists.ListEditor(original, listOf(original, other), { closed = true }) {
+                    saved.add(it)
+                    if (saved.size == 1) error("저장 실패")
+                }
+            }
+        }
+        val name = compose.onNode(hasImeAction(androidx.compose.ui.text.input.ImeAction.Done))
+        compose.onNodeWithContentDescription("목록 색상 #6DA27C").assertIsSelected()
+        compose.onNodeWithContentDescription("시간표").performScrollTo().assertIsDisplayed()
+        compose.waitForIdle()
+        capture("move_editor")
+        name.performScrollTo().performTextReplacement("  집에서 할 일 ")
+        compose.onNodeWithContentDescription("저장").assertIsNotEnabled()
+        name.performTextReplacement("  업무 기록 ")
+        name.performImeAction()
+        compose.onNodeWithText("저장하지 못했어요.", substring = true).performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { assertFalse(closed) }
+        name.assertTextContains("  업무 기록 ")
+        compose.onNodeWithContentDescription("저장").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertTrue(closed)
+            assertEquals(List(2) { original.copy(name = "업무 기록") }, saved)
+        }
+    }
+
+    @Test fun savedListsRoundTripPinnedStateAndCreateOffline() {
+        val options = FirebaseOptions.Builder().setProjectId("demo-lists-offline")
+            .setApplicationId("1:123456789:android:1234567890abcdef").setApiKey("demo-only").build()
+        val app = FirebaseApp.initializeApp(compose.activity.applicationContext, options, "move-list-test")
+        val db = FirebaseFirestore.getInstance(app)
+        try {
+            db.useEmulator("127.0.0.1", 8080)
+            runBlocking {
+                withTimeout(15_000) {
+                    db.disableNetwork().await()
+                    val lists = db.collection("lists")
+                    val pinned = TaskList("work", "업무", isPinned = true)
+                    val doc = lists.document(pinned.id)
+                    doc.set(pinned)
+                    val snapshot = doc.get(Source.CACHE).await()
+                    assertTrue(snapshot.toSavedList()!!.isPinned)
+                    doc.update("isPinned", false)
+                    assertFalse(doc.get(Source.CACHE).await().toSavedList()!!.isPinned)
+                    val added = TaskList(name = "여행 준비", isDefault = true)
+                    val id = lists.createLocalList(added)
+                    val saved = lists.document(id).get(Source.CACHE).await()
+                    assertTrue(saved.metadata.hasPendingWrites())
+                    assertEquals("여행 준비", saved.toSavedList()!!.name)
+                    assertTrue(saved.toSavedList()!!.isDefault)
+                    assertEquals(id, saved.toSavedList()!!.id)
+                }
+            }
+        } finally {
+            runBlocking { db.terminate().await(); db.clearPersistence().await() }
+            app.delete()
         }
     }
 

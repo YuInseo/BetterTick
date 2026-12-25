@@ -1,184 +1,149 @@
 package com.bettertick.ui.screens.tasks.components
 
-import com.bettertick.ui.theme.TextPrimary
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
-import com.bettertick.ui.theme.DarkBackground
-import com.bettertick.ui.theme.DarkSurface
-import com.bettertick.ui.theme.DarkSurfaceVariant
-import com.bettertick.ui.theme.TextSecondary
+import com.bettertick.ui.screens.lists.AddListViewModel
+import com.bettertick.ui.theme.OverdueRed
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.labelFill
+import com.bettertick.ui.theme.readableOn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
-/**
- * "Move to list" picker sheet. Shown when the user taps the blue folder
- * action on a swipeable task row. Mirrors the reference: a searchable
- * flat list of every [TaskList] with a pinned "기본함" (no-list) entry on
- * top, the current list checkmarked, and an "Add list" footer.
- */
+/** A list change is a partial edit. Never write a calendar day's check state back to the series. */
+internal fun Task.movedToList(target: String): Task =
+    copy(listId = target, kanbanColumn = if (target == listId) kanbanColumn else "")
+        .also { it.editorOriginal = this }
+
+/** null means a mixed selection. Missing lists, like a blank list id, belong to 기본함. */
 @Composable
 fun MoveTaskListSheet(
     lists: List<TaskList>,
-    currentListId: String,
+    currentListId: String?,
     onDismiss: () -> Unit,
     onPick: (listId: String) -> Unit,
-    onAddList: () -> Unit = {}
+    onCreateList: (suspend (TaskList) -> String)? = null,
+    onUnnest: (() -> Unit)? = null,
+    hasSeries: Boolean = false
 ) {
-    var query by remember { mutableStateOf("") }
-
-    val filtered = remember(lists, query) {
-        if (query.isBlank()) lists
-        else lists.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    val p = ThemeState.palette
+    val accent = ThemeState.accentColor.readableOn(p.surface)
+    val secondary = p.textSecondary.readableOn(p.surface)
+    var query by rememberSaveable { mutableStateOf("") }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    val saving = remember { mutableStateOf(false) }
+    val term = query.trim()
+    val filtered = remember(lists, term) {
+        lists.filter { it.name.contains(term, ignoreCase = true) }.sortedByDescending { it.isPinned }
     }
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(DarkBackground)
-                .padding(horizontal = 12.dp, vertical = 14.dp)
-        ) {
-            // Header: X + "이동"
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = "닫기",
-                    tint = TextPrimary,
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clickable { onDismiss() }
-                )
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    text = "이동",
-                    color = TextPrimary,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-
-            // Search bar
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(DarkSurfaceVariant)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                if (query.isEmpty()) {
-                    Text("검색", color = TextSecondary, fontSize = 14.sp)
-                }
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
-                    cursorBrush = SolidColor(TextPrimary),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-
-            // Scrollable list panel
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(DarkSurface)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                // 기본함 — synthetic entry for tasks with no list assigned.
-                val inboxSelected = currentListId.isBlank() ||
-                    filtered.none { it.id == currentListId }
-                if (query.isBlank() || "기본함".contains(query.trim(), ignoreCase = true)) {
-                    ListPickerRow(
-                        label = "기본함",
-                        icon = { InboxIcon() },
-                        selected = inboxSelected,
-                        onClick = {
-                            onPick("")
-                            onDismiss()
+    val showInbox = "기본함".contains(term, ignoreCase = true)
+    val selectedId = currentListId?.let { id -> if (lists.any { it.id == id }) id else "" }
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun close() {
+        if (saving.value) return
+        if (creating) creating = false else onDismiss()
+    }
+    fun choose(id: String) {
+        keyboard?.hide()
+        onPick(id)
+        onDismiss()
+    }
+    Dialog(onDismissRequest = ::close, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false
+    )) {
+        Box(Modifier.safeDrawingPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Surface(Modifier.widthIn(max = 400.dp).fillMaxWidth(), shape = RoundedCornerShape(24.dp),
+                color = p.surface, contentColor = p.textPrimary) {
+                if (creating) {
+                    val create = onCreateList ?: hiltViewModel<AddListViewModel>()::createList
+                    NewListForm(
+                        initialName = term, lists = lists, busy = saving,
+                        onCreate = create, onDismiss = ::close, onPick = ::choose
+                    )
+                } else {
+                    LazyColumn(
+                        Modifier.heightIn(max = 560.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp)
+                    ) {
+                        item {
+                            Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("목록 이동", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold)
+                                IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "닫기", tint = secondary) }
+                            }
+                            if (hasSeries) Text("반복 일정은 모든 날짜의 목록이 바뀌어요.",
+                                Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.bodyMedium, color = secondary)
+                            ListNameField(
+                                text = query, onChange = { query = it }, search = true,
+                                onDone = { keyboard?.hide() }, modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                            )
                         }
-                    )
-                }
-
-                filtered.forEach { list ->
-                    ListPickerRow(
-                        label = list.name,
-                        icon = { ListIcon(list) },
-                        selected = list.id == currentListId,
-                        onClick = {
-                            onPick(list.id)
-                            onDismiss()
+                        if (showInbox) item {
+                            DestinationRow(null, selectedId == "") { choose("") }
                         }
-                    )
-                }
-
-                // 목록 추가 footer
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            onAddList()
-                            onDismiss()
+                        items(filtered, key = { it.id }) { list ->
+                            DestinationRow(list, list.id == selectedId) { choose(list.id) }
                         }
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Add,
-                        contentDescription = null,
-                        tint = PickerAccent,
-                        modifier = Modifier.size(22.dp)
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = "목록 추가",
-                        color = PickerAccent,
-                        fontSize = 16.sp
-                    )
+                        if (filtered.isEmpty() && !showInbox) item {
+                            Text("일치하는 목록이 없어요.", Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
+                                style = MaterialTheme.typography.bodyMedium, color = secondary)
+                        }
+                        item {
+                            HorizontalDivider(Modifier.padding(vertical = 6.dp, horizontal = 10.dp),
+                                color = secondary.copy(alpha = .16f))
+                            Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(14.dp))
+                                .clickable(role = Role.Button) { creating = true }.padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Add, null, tint = accent)
+                                Spacer(Modifier.width(14.dp))
+                                Text("목록 추가", color = accent, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (onUnnest != null) {
+                                TextButton(onClick = { onUnnest(); onDismiss() }) {
+                                    Icon(Icons.Outlined.LinkOff, null, tint = secondary)
+                                    Spacer(Modifier.width(14.dp))
+                                    Text("상위 할 일에서 분리", color = secondary)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -186,62 +151,138 @@ fun MoveTaskListSheet(
 }
 
 @Composable
-private fun ListPickerRow(
-    label: String,
-    icon: @Composable () -> Unit,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier.size(24.dp),
-            contentAlignment = Alignment.Center
-        ) { icon() }
+private fun DestinationRow(list: TaskList?, active: Boolean, onPick: () -> Unit) {
+    val p = ThemeState.palette
+    val fill = if (active) p.labelFill(ThemeState.accentColor) else p.surface
+    val ink = ThemeState.accentColor.readableOn(fill)
+    val tint = remember(list?.color, fill) {
+        list?.color?.let { runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull() }
+            ?.readableOn(fill, 3.2f)
+    } ?: ink
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(14.dp))
+        .background(fill).semantics { selected = active }.clickable(role = Role.Button, onClick = onPick)
+        .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            if (list != null && list.icon.isNotBlank() && list.icon != "folder") {
+                val density = LocalDensity.current
+                Text(list.icon, maxLines = 1, fontSize = with(density) { 17.dp.toSp() },
+                    lineHeight = with(density) { 22.dp.toSp() })
+            } else {
+                val icon = when {
+                    list == null -> Icons.Outlined.Inbox
+                    list.viewType == "kanban" -> Icons.Outlined.ViewColumn
+                    list.viewType == "timetable" -> Icons.Outlined.Schedule
+                    else -> Icons.Outlined.Folder
+                }
+                Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+            }
+        }
         Spacer(Modifier.width(14.dp))
-        Text(
-            text = label,
-            color = if (selected) PickerAccent else TextPrimary,
-            fontSize = 16.sp,
-            modifier = Modifier.weight(1f)
-        )
-        if (selected) {
-            Icon(
-                imageVector = Icons.Filled.Check,
-                contentDescription = null,
-                tint = PickerAccent,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        Text(list?.name ?: "기본함", Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            color = if (active) ink else p.textPrimary,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
+        if (list?.isPinned == true) Icon(Icons.Outlined.PushPin, "고정됨", tint = p.textSecondary.readableOn(fill),
+            modifier = Modifier.size(18.dp))
+        if (active) Icon(Icons.Outlined.Check, null, tint = ink, modifier = Modifier.padding(start = 6.dp).size(20.dp))
     }
 }
 
 @Composable
-private fun InboxIcon() {
-    Icon(
-        imageVector = Icons.Outlined.Inbox,
-        contentDescription = null,
-        tint = PickerAccent,
-        modifier = Modifier.size(22.dp)
-    )
+private fun ListNameField(
+    text: String, onChange: (String) -> Unit, search: Boolean,
+    onDone: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true
+) {
+    val p = ThemeState.palette
+    val secondary = p.textSecondary.readableOn(p.surfaceVariant)
+    val hint = if (search) "목록 검색" else "목록 이름"
+    val keyboard = LocalSoftwareKeyboardController.current
+    Row(modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(14.dp))
+        .background(p.surfaceVariant).padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (search) {
+            Icon(Icons.Outlined.Search, null, tint = secondary, modifier = Modifier.size(21.dp))
+            Spacer(Modifier.width(10.dp))
+        }
+        BasicTextField(
+            value = text, onValueChange = onChange, enabled = enabled, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(color = p.textPrimary.readableOn(p.surfaceVariant)),
+            cursorBrush = SolidColor(ThemeState.accentColor.readableOn(p.surfaceVariant)),
+            keyboardOptions = KeyboardOptions(imeAction = if (search) ImeAction.Search else ImeAction.Done),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }, onDone = { onDone() }),
+            modifier = Modifier.weight(1f).semantics { contentDescription = hint }.padding(vertical = 12.dp),
+            decorationBox = { inner ->
+                Box {
+                    if (text.isEmpty()) Text(hint, color = secondary, style = MaterialTheme.typography.bodyLarge)
+                    inner()
+                }
+            }
+        )
+        if (text.isNotEmpty()) IconButton(onClick = { onChange("") }, enabled = enabled) {
+            Icon(Icons.Outlined.Close, if (search) "검색어 지우기" else "이름 지우기",
+                tint = secondary, modifier = Modifier.size(18.dp))
+        } else Spacer(Modifier.width(12.dp))
+    }
 }
 
 @Composable
-private fun ListIcon(list: TaskList) {
-    // Use the icon string as an emoji when it looks like one, otherwise
-    // fall back to a neutral folder-style glyph. Keeps the sheet readable
-    // even for lists created before the emoji picker existed.
-    val glyph = list.icon.takeIf { it.isNotBlank() && it != "folder" } ?: "≡"
-    Text(
-        text = glyph,
-        fontSize = 16.sp,
-        color = TextPrimary
-    )
+private fun NewListForm(
+    initialName: String,
+    lists: List<TaskList>,
+    busy: MutableState<Boolean>,
+    onCreate: suspend (TaskList) -> String,
+    onDismiss: () -> Unit,
+    onPick: (String) -> Unit
+) {
+    val p = ThemeState.palette
+    val accent = ThemeState.accentColor.readableOn(p.surface)
+    var saving by busy
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var error by remember { mutableStateOf(false) }
+    val trimmed = name.trim()
+    val duplicate = trimmed == "기본함" || lists.any { it.name.trim().equals(trimmed, ignoreCase = true) }
+    val valid = trimmed.isNotEmpty() && !duplicate && trimmed.length <= 512
+    fun save() {
+        if (!valid || saving) return
+        saving = true
+        error = false
+        scope.launch {
+            val id = try {
+                onCreate(TaskList(name = trimmed, sortOrder = System.currentTimeMillis()))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                ""
+            }
+            saving = false
+            if (id.isBlank()) error = true else onPick(id)
+        }
+    }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Text("목록 추가", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        ListNameField(name, { name = it; error = false }, search = false,
+            onDone = ::save, modifier = Modifier.focusRequester(focus), enabled = !saving)
+        val message = when {
+            error -> "저장하지 못했어요. 다시 시도해 주세요."
+            duplicate -> "이미 있는 목록 이름이에요."
+            trimmed.length > 512 -> "목록 이름은 512자까지 입력할 수 있어요."
+            else -> null
+        }
+        if (message != null) Text(message, Modifier.padding(top = 8.dp),
+            style = MaterialTheme.typography.bodyMedium, color = OverdueRed.readableOn(p.surface))
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.align(Alignment.End)) {
+            TextButton(onClick = onDismiss, enabled = !saving) {
+                Text("취소", color = p.textSecondary.readableOn(p.surface))
+            }
+            TextButton(onClick = ::save, enabled = valid && !saving,
+                colors = ButtonDefaults.textButtonColors(contentColor = accent)) {
+                Text(if (saving) "저장 중" else "추가", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 }
-
-private val PickerAccent: Color get() = com.bettertick.ui.theme.ThemeState.accentColor

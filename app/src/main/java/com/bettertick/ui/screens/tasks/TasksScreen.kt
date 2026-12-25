@@ -77,6 +77,7 @@ import kotlin.math.roundToInt
 import com.bettertick.ui.screens.calendar.components.WeekTimelineView
 import com.bettertick.ui.screens.tasks.components.KanbanView
 import com.bettertick.ui.screens.tasks.components.MoveTaskListSheet
+import com.bettertick.ui.screens.tasks.components.movedToList
 import com.bettertick.ui.screens.tasks.components.RecurringDeleteDialog
 import com.bettertick.ui.screens.tasks.components.RescheduleQuickPickSheet
 import com.bettertick.ui.screens.tasks.components.SwipeableTaskItem
@@ -543,12 +544,14 @@ fun TasksScreen(
     }
 
     if (batchMove) {
+        val selected = sourceTasks.filter { it.id in selectedIds }
         MoveTaskListSheet(
             lists = lists,
-            currentListId = "",
+            currentListId = selected.map { it.listId }.distinct().singleOrNull(),
+            hasSeries = selected.any { !it.repeatRule.isNullOrBlank() },
             onDismiss = { batchMove = false },
             onPick = { listId ->
-                sourceTasks.filter { it.id in selectedIds }.forEach { viewModel.updateTask(it.copy(listId = listId)) }
+                selected.filter { it.listId != listId }.forEach { viewModel.updateTask(it.movedToList(listId)) }
                 batchMove = false
                 exitSelection()
             }
@@ -606,11 +609,9 @@ fun TasksScreen(
         MoveTaskListSheet(
             lists = lists,
             currentListId = task.listId,
+            hasSeries = !task.repeatRule.isNullOrBlank(),
             onDismiss = { moveFor = null },
-            onPick = { listId ->
-                viewModel.updateTask(task.copy(listId = listId))
-                moveFor = null
-            }
+            onPick = { id -> if (id != task.listId) viewModel.updateTask(task.movedToList(id)) }
         )
     }
 

@@ -43,19 +43,12 @@ import androidx.compose.material.icons.outlined.CalendarViewMonth
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoStrip
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.ExpandMore
-import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
@@ -68,7 +61,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -92,15 +84,16 @@ import com.bettertick.data.model.canNestUnder
 import com.bettertick.data.model.groupedUnderParents
 import com.bettertick.data.model.subtaskDepths
 import com.bettertick.data.model.isSubtask
+import com.bettertick.data.model.TaskList
+import com.bettertick.ui.screens.tasks.components.MoveTaskListSheet
+import com.bettertick.ui.screens.tasks.components.movedToList
 import com.bettertick.ui.screens.tasks.components.RecurringDeleteDialog
 import com.bettertick.ui.screens.tasks.components.RescheduleQuickPickSheet
 import com.bettertick.ui.screens.tasks.components.SwipeableTaskItem
 import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
-import com.bettertick.ui.theme.AbandonedBlue
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.ThemeState
-import com.bettertick.ui.theme.OverdueRed
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.labelFill
@@ -140,6 +133,7 @@ fun SelectedDatePanel(
     onToggleComplete: (Task) -> Unit,
     onTaskClick: (Task) -> Unit,
     modifier: Modifier = Modifier,
+    lists: List<TaskList> = emptyList(),
     detailListName: (Task) -> String = { "기본함" },
     onUpdateTask: (Task) -> Unit = {},
     onTogglePin: ((Task) -> Unit)? = null,
@@ -190,7 +184,7 @@ fun SelectedDatePanel(
 
     var rescheduleFor by remember(selectedDate) { mutableStateOf<Task?>(null) }
     var detailFor by remember { mutableStateOf<Task?>(null) }
-    var actionsFor by remember { mutableStateOf<Task?>(null) }
+    var moveFor by remember(selectedDate) { mutableStateOf<Task?>(null) }
     // Pending delete on a recurring task — routed through the scope dialog
     // so the user picks between skipping this occurrence vs deleting the
     // whole series.
@@ -429,7 +423,7 @@ fun SelectedDatePanel(
                                 onTaskClick(task)
                                 detailFor = task
                             },
-                            onLongPressActions = { actionsFor = task },
+                            onMove = { moveFor = task },
                             onPin = onTogglePin?.let { toggle -> { toggle(task) } },
                             onWontDo = { onAbandon(task) },
                             onReschedule = { rescheduleFor = task },
@@ -562,7 +556,7 @@ fun SelectedDatePanel(
                     SwipeableTaskItem(
                         task = task,
                         rowBackground = DarkCard,
-                        onMove = { actionsFor = task },
+                        onMove = { moveFor = task },
                         onPin = onTogglePin?.let { toggle -> { toggle(task) } },
                         onWontDo = if (task.isAbandoned) null else ({ onAbandon(task) }),
                         onReschedule = { rescheduleFor = task },
@@ -647,6 +641,7 @@ fun SelectedDatePanel(
         TaskDetailSheet(
             task = task,
             listName = detailListName(task),
+            lists = lists,
             onDismiss = { detailFor = null },
             onUpdateTask = { updated -> onUpdateTask(updated) },
             onToggleComplete = { onToggleComplete(task) },
@@ -667,24 +662,14 @@ fun SelectedDatePanel(
         )
     }
 
-    actionsFor?.let { task ->
-        TaskActionSheet(
-            task = task,
-            onDismiss = { actionsFor = null },
-            onUnnest = if (task.isSubtask) {
-                {
-                    onUnnest(task, selectedDate)
-                    actionsFor = null
-                }
-            } else null,
-            onAbandon = {
-                onAbandon(task)
-                actionsFor = null
-            },
-            onDelete = {
-                requestDelete(task)
-                actionsFor = null
-            }
+    moveFor?.let { task ->
+        MoveTaskListSheet(
+            lists = lists,
+            currentListId = task.listId,
+            hasSeries = !task.repeatRule.isNullOrBlank(),
+            onDismiss = { moveFor = null },
+            onPick = { id -> if (id != task.listId) onUpdateTask(task.movedToList(id)) },
+            onUnnest = if (task.isSubtask) ({ onUnnest(task, selectedDate) }) else null
         )
     }
 
@@ -743,7 +728,7 @@ private fun DraggableTaskRow(
     listName: String,
     onToggleComplete: () -> Unit,
     onClick: () -> Unit,
-    onLongPressActions: () -> Unit,
+    onMove: () -> Unit,
     onPin: (() -> Unit)?,
     onWontDo: () -> Unit,
     onReschedule: () -> Unit,
@@ -807,7 +792,7 @@ private fun DraggableTaskRow(
             task = task,
             onToggleComplete = onToggleComplete,
             onClick = onClick,
-            onMove = onLongPressActions,
+            onMove = onMove,
             onPin = onPin,
             onWontDo = onWontDo,
             onDelete = onDelete,
@@ -820,77 +805,6 @@ private fun DraggableTaskRow(
             onToggleLeave = onToggleLeave,
             showLeaveChips = false,
             onStatusAction = onStatusAction
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TaskActionSheet(
-    task: Task,
-    onDismiss: () -> Unit,
-    onAbandon: () -> Unit,
-    onDelete: () -> Unit,
-    /** Subtasks only: 상위 할일에서 분리. */
-    onUnnest: (() -> Unit)? = null
-) {
-    val sheetState = rememberModalBottomSheetState()
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = DarkCard
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            ActionTile(Icons.Outlined.PushPin, "상단 고정", MaterialTheme.colorScheme.primary) { onDismiss() }
-            ActionTile(Icons.Outlined.Share, "공유", Color(0xFF22C9A0)) { onDismiss() }
-            if (onUnnest != null) {
-                ActionTile(Icons.Outlined.LinkOff, "분리", Color(0xFFF2994A)) { onUnnest() }
-            }
-            ActionTile(Icons.Outlined.Close, "계획 취소", AbandonedBlue) { onAbandon() }
-            ActionTile(Icons.Outlined.Delete, "삭제", OverdueRed) { onDelete() }
-        }
-        Spacer(Modifier.height(20.dp))
-    }
-}
-
-@Composable
-private fun ActionTile(
-    icon: ImageVector,
-    label: String,
-    tint: Color,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(TextPrimary.copy(alpha = 0.04f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            color = TextSecondary
         )
     }
 }

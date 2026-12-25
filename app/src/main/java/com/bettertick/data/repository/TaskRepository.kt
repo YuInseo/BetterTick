@@ -291,6 +291,8 @@ class TaskRepository @Inject constructor(
         field("repeatEnd",base.repeatEnd,next.repeatEnd)
         field("tagIds",base.tagIds,next.tagIds)
         field("listId",base.listId,next.listId)
+        // A board column belongs only to the list that defined it.
+        if (base.listId != next.listId) put("kanbanColumn", "")
         field("priority",base.priority,next.priority)
         field("reminders",base.reminders,next.reminders)
         field("pinned",base.isPinned,next.isPinned)
