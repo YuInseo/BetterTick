@@ -8,8 +8,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 /**
  * Polls the Daydrift repo's `latest-debug` Release, compares its
@@ -21,6 +24,9 @@ object AppUpdater {
     private const val TAG = "AppUpdater"
     private const val API_URL =
         "https://api.github.com/repos/YuInseo/BetterTick/releases/tags/latest-debug"
+    private const val RELEASE_URL = "https://github.com/YuInseo/BetterTick/releases/download/latest-debug"
+    const val APK_URL = "$RELEASE_URL/Daydrift.apk"
+    private val transport = UpdateTransport()
 
     data class Release(
         val versionCode: Long,
@@ -44,104 +50,60 @@ object AppUpdater {
 
     const val PUBLISHING_MESSAGE = "새 버전을 배포하는 중이에요. 1~2분 뒤 다시 확인해 주세요."
 
-    private class HttpStatusException(val code: Int, message: String) : java.io.IOException(message)
+    private fun failureReason(error: Exception): String = when (error) {
+        is SocketTimeoutException -> "서버 응답 시간이 초과됐어요."
+        is UnknownHostException -> "업데이트 서버에 연결할 수 없어요."
+        is UpdateHttpException -> "서버가 요청을 처리하지 못했어요 (HTTP ${error.code})."
+        else -> "네트워크 연결과 저장 공간을 확인해 주세요."
+    }
 
     /** 마지막 downloadApk 실패 사유. UI 진단용 — 성공 시 null. */
     @Volatile var lastDownloadError: String? = null
         private set
 
-    /**
-     * Latest release, or null (reason in [lastFetchError]). While CI is
-     * re-publishing it retries a few times before giving up.
-     */
-    suspend fun fetchLatest(): Release? {
-        repeat(3) { attempt ->
-            val r = fetchOnce()
-            if (r != null || !lastFetchPublishing) return r
-            if (attempt < 2) kotlinx.coroutines.delay(5_000)
-        }
-        return null
-    }
+    /** If the API times out or is rate-limited, retry the public release manifest directly. */
+    suspend fun fetchLatest(): Release? = fetchLatest(transport)
 
-    private suspend fun fetchOnce(): Release? = withContext(Dispatchers.IO) {
+    internal suspend fun fetchLatest(client: UpdateTransport): Release? = withContext(Dispatchers.IO) {
+        lastFetchError = null
         lastFetchPublishing = false
-        try {
-            val releaseJson = JSONObject(httpGetText(API_URL, githubAccept = true))
-            val assets = releaseJson.optJSONArray("assets")
-            if (assets == null) {
-                lastFetchError = "API 응답에 assets 없음 (release 미발행?): ${releaseJson.optString("message")}"
-                return@withContext null
+        repeat(3) { attempt ->
+            try {
+                val release = fetchOnce(client, useApi = attempt == 0)
+                lastFetchPublishing = false
+                lastFetchError = null
+                return@withContext release
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastFetchPublishing = e is UpdateHttpException && e.code == 404
+                lastFetchError = if (lastFetchPublishing) PUBLISHING_MESSAGE else failureReason(e)
+                Log.w(TAG, "Update check attempt ${attempt + 1} failed", e)
+                if (attempt < 2) delay(if (lastFetchPublishing) 5_000L else 1_000L)
             }
-
-            var apkUrl = ""
-            var apkName = ""
-            var apkSize = 0L
-            var versionJsonUrl = ""
-            for (i in 0 until assets.length()) {
-                val a = assets.getJSONObject(i)
-                val name = a.optString("name")
-                val url = a.optString("browser_download_url")
-                when {
-                    name.endsWith(".apk", ignoreCase = true) -> {
-                        apkUrl = url; apkName = name; apkSize = a.optLong("size")
-                    }
-                    name == "version.json" -> versionJsonUrl = url
-                }
-            }
-            if (apkUrl.isEmpty() || versionJsonUrl.isEmpty()) {
-                // Release exists but its files are still uploading.
-                lastFetchPublishing = true
-                lastFetchError = PUBLISHING_MESSAGE
-                return@withContext null
-            }
-
-            val v = JSONObject(httpGetText(versionJsonUrl, githubAccept = false))
-            lastFetchError = null
-            Release(
-                versionCode = v.optLong("versionCode"),
-                versionName = v.optString("versionName"),
-                apkUrl = apkUrl,
-                apkName = apkName,
-                sizeBytes = apkSize
-            )
-        } catch (e: HttpStatusException) {
-            if (e.code == 404) {
-                // Old release already deleted, new one not created yet.
-                lastFetchPublishing = true
-                lastFetchError = PUBLISHING_MESSAGE
-            } else {
-                lastFetchError = e.message
-            }
-            Log.w(TAG, "fetchLatest failed", e)
-            null
-        } catch (e: Exception) {
-            lastFetchError = "${e.javaClass.simpleName}: ${e.message ?: "(no message)"}"
-            Log.w(TAG, "fetchLatest failed", e)
-            null
         }
+        null
     }
 
-    private fun httpGetText(url: String, githubAccept: Boolean): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8000
-            readTimeout = 8000
-            instanceFollowRedirects = true
-            setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("Pragma", "no-cache")
-            if (githubAccept) {
-                setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+    private fun fetchOnce(client: UpdateTransport, useApi: Boolean): Release {
+        var size = 0L
+        if (useApi) {
+            val assets = JSONObject(client.text(API_URL, api = true)).getJSONArray("assets")
+            for (i in 0 until assets.length()) {
+                val asset = assets.getJSONObject(i)
+                if (asset.optString("name") == "Daydrift.apk") size = asset.optLong("size")
             }
+            if (size <= 0) throw UpdateHttpException(404)
         }
-        // GitHub API는 rate limit/오류 시 403/422 등으로 응답 + JSON body 포함.
-        // inputStream은 4xx/5xx에서 throw하므로 errorStream을 같이 읽어 사유 노출.
-        val code = conn.responseCode
-        return if (code in 200..299) {
-            conn.inputStream.bufferedReader().use { it.readText() }
-        } else {
-            val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            throw HttpStatusException(code, "HTTP $code from $url — body: ${errBody.take(300)}")
+        // CI publishes both assets under this fixed tag. On the fallback path the transfer
+        // validates Content-Length and the exact package version without needing the API.
+        val metadata = JSONObject(client.text("$RELEASE_URL/version.json"))
+        val code = metadata.getLong("versionCode")
+        val name = metadata.getString("versionName")
+        if (code <= 0 || name.isBlank() || metadata.getString("apkUrl") != APK_URL) {
+            throw IOException("업데이트 정보를 확인할 수 없어요.")
         }
+        return Release(code, name, APK_URL, "Daydrift.apk", size)
     }
 
     fun currentVersionCode(context: Context): Long {
@@ -200,13 +162,13 @@ object AppUpdater {
         try {
             val release = fetchLatest()
                 ?: return if (lastFetchPublishing) Outcome.Publishing
-                else Outcome.Failed("업데이트 확인 실패: ${lastFetchError ?: "(원인 불명)"}")
+                else Outcome.Failed("버전을 확인하지 못했어요.\n${lastFetchError.orEmpty()}")
             val current = currentVersionCode(app)
             if (!isNewer(release.versionCode, current)) return Outcome.UpToDate(current, release.versionCode)
 
             onDownloading(release)
             val apk = downloadVerified(app, release)
-                ?: return Outcome.Failed("다운로드 실패: ${lastDownloadError ?: "(원인 불명)"}")
+                ?: return Outcome.Failed("파일을 받지 못했어요.\n${lastDownloadError.orEmpty()}")
 
             // Updating ourselves without a prompt (Android 12+, once this app
             // installed the current version) would close the app mid-use, so
@@ -217,9 +179,11 @@ object AppUpdater {
             }
             withContext(Dispatchers.IO) { install(app, apk, release.versionName) }
             return Outcome.Installing(release.versionName)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "update run failed", e)
-            return Outcome.Failed("업데이트 실패: ${e.javaClass.simpleName}: ${e.message ?: ""}")
+            return Outcome.Failed("업데이트를 진행하지 못했어요. ${failureReason(e)}")
         } finally {
             mutex.unlock()
         }
@@ -254,35 +218,35 @@ object AppUpdater {
     /**
      * Downloads [release] to updates/Daydrift-<code>.apk and checks it is a
      * whole APK of this app (size + the package manager can read it). A file
-     * already downloaded for that version is reused. Two tries.
+     * already downloaded for that version is reused. A network interruption keeps
+     * only this release's partial file and its strong validator for the next attempt.
      */
     private suspend fun downloadVerified(context: Context, release: Release): File? =
         withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val file = File(dir, "Daydrift-${release.versionCode}.apk")
-            dir.listFiles()?.forEach { if (it != file) it.delete() }
-            if (file.exists() && verify(context, file, release) == null) {
-                lastDownloadError = null
-                return@withContext file
-            }
             val part = File(dir, file.name + ".part")
-            var problem: String? = null
-            repeat(2) {
-                file.delete(); part.delete()
-                problem = try {
-                    downloadTo(release.apkUrl, part)
-                    verify(context, part, release)
-                } catch (e: Exception) {
-                    Log.w(TAG, "downloadApk failed", e)
-                    "${e.javaClass.simpleName}: ${e.message ?: "(no message)"}"
+            val validator = transport.validatorFor(part)
+            dir.listFiles()?.forEach { if (it != file && it != part && it != validator) it.delete() }
+            lastDownloadError = null
+            if (file.exists() && verify(context, file, release) == null) return@withContext file
+            file.delete()
+            repeat(3) { attempt ->
+                try {
+                    transport.download(release.apkUrl, part, release.sizeBytes)
+                    val problem = verify(context, part, release)
+                    if (problem == null && part.renameTo(file)) {
+                        lastDownloadError = null
+                        return@withContext file
+                    }
+                    part.delete()
+                    lastDownloadError = problem ?: "파일 저장 실패"
+                } catch (e: IOException) {
+                    Log.w(TAG, "APK download attempt ${attempt + 1} failed", e)
+                    lastDownloadError = failureReason(e)
                 }
-                if (problem == null && part.renameTo(file)) {
-                    lastDownloadError = null
-                    return@withContext file
-                }
+                if (attempt < 2) delay(1_000L * (attempt + 1))
             }
-            part.delete()
-            lastDownloadError = problem ?: "파일 저장 실패"
             null
         }
 
@@ -296,43 +260,9 @@ object AppUpdater {
         if (info.packageName != context.packageName) return "다른 앱의 APK예요 (${info.packageName})"
         val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode
         else @Suppress("DEPRECATION") info.versionCode.toLong()
+        if (code != release.versionCode) return "배포 버전이 바뀌었어요. 다시 확인해 주세요."
         if (code <= currentVersionCode(context)) return "APK 버전($code)이 설치된 버전보다 높지 않아요"
         return null
-    }
-
-    private fun downloadTo(startUrl: String, out: File) {
-        // GitHub asset URL은 objects.githubusercontent.com 같은 CDN으로
-        // cross-host redirect됨. Android의 HttpURLConnection은 일부 버전에서
-        // 자동 follow가 깨지므로 수동으로 최대 5회까지 따라간다.
-        var url = startUrl
-        var hop = 0
-        while (true) {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 10000
-                readTimeout = 60000
-                instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "Daydrift-AppUpdater")
-                setRequestProperty("Cache-Control", "no-cache")
-            }
-            try {
-                val code = conn.responseCode
-                if (code in 300..399) {
-                    val loc = conn.getHeaderField("Location")
-                        ?: throw java.io.IOException("HTTP $code without Location header")
-                    url = if (loc.startsWith("http")) loc else URL(URL(url), loc).toString()
-                    if (++hop >= 5) throw java.io.IOException("redirect loop > 5 hops")
-                    continue
-                }
-                if (code !in 200..299) {
-                    val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    throw HttpStatusException(code, "HTTP $code from $url — body: ${errBody.take(300)}")
-                }
-                conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
-                return
-            } finally {
-                conn.disconnect()
-            }
-        }
     }
 
     /**
