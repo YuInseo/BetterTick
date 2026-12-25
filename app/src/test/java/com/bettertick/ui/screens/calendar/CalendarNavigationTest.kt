@@ -2,6 +2,8 @@ package com.bettertick.ui.screens.calendar
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.unit.Velocity
+import kotlinx.coroutines.runBlocking
 import com.bettertick.ui.screens.calendar.components.MonthCalendarGrid
 import java.time.LocalDate
 import org.junit.Assert.*
@@ -15,6 +17,10 @@ class CalendarNavigationTest {
         assertEquals(0, grid.weekIndexFor(LocalDate.of(2026, 12, 1)))
         assertEquals(3, grid.weekIndexFor(LocalDate.of(2026, 12, 24)))
         assertEquals(4, grid.weekIndexFor(LocalDate.of(2027, 1, 1)))
+        val december = java.time.YearMonth.of(2026, 12)
+        assertEquals(0, grid.startIndex(december, december.atDay(1)))
+        assertEquals(1, grid.startIndex(december, december.atDay(24)))
+        assertEquals(2, grid.startIndex(december, december.atEndOfMonth()))
         assertEquals(-1, grid.weekIndexFor(start.minusDays(1)))
         assertEquals(-1, grid.weekIndexFor(start.plusWeeks(6)))
         assertEquals(-1, MonthCalendarGrid(emptyList()).weekIndexFor(start))
@@ -36,6 +42,27 @@ class CalendarNavigationTest {
         drag.reset()
         drag.move(40f)
         assertEquals(2, opens)
+    }
+
+    @Test fun reversingPullClosesThePreviewBeforeScrollingTasks() {
+        val pulled = mutableListOf<Float>()
+        val drag = MonthDrag(56f, { pulled.add(it) }) { fail("Cancelled drag must not open the month") }
+        drag.move(27f)
+        val up = Offset(0f, -11f)
+        assertEquals(Offset.Zero, drag.onPreScroll(up, NestedScrollSource.Fling))
+        assertEquals(up, drag.onPreScroll(up, NestedScrollSource.Drag))
+        assertEquals(Offset(0f, -16f), drag.onPreScroll(Offset(0f, -60f), NestedScrollSource.Drag))
+        assertEquals(Offset.Zero, drag.onPreScroll(up, NestedScrollSource.Drag))
+        assertEquals(listOf(27f, 16f, 0f), pulled)
+    }
+
+    @Test fun returningFromAPartialPullDoesNotFlingTheList() = runBlocking {
+        val drag = MonthDrag(56f) { fail("Too short to open") }
+        val velocity = Velocity(0f, -1800f)
+        drag.move(24f)
+        assertEquals(velocity, drag.onPreFling(velocity))
+        drag.reset()
+        assertEquals(Velocity.Zero, drag.onPreFling(velocity))
     }
 
     @Test fun onlyUnusedDownwardFingerMovementAtTopCounts() {
