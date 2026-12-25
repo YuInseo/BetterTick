@@ -141,7 +141,7 @@ internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel
         if (selected >= 0) {
             PhotoViewer(visible, selected, album.image, onClose = { preview = null },
                 onRemove = { preview = null; model.remove(it) }, editsFor = { edits },
-                onCurrent = { preview = it })
+                onCurrent = { preview = it }, onRefresh = { model.refresh(interactive = true) })
         } else {
             ModalBottomSheet(
                 onDismissRequest = { openDay = null; preview = null },
@@ -328,7 +328,8 @@ internal fun DayPhotoSheet(
 internal fun PhotoViewer(
     photos: List<CalendarPhoto>, index: Int, image: (CalendarPhoto) -> Any?,
     onClose: () -> Unit, onRemove: (CalendarPhoto) -> Unit,
-    editsFor: ((LocalDate) -> PhotoEdits)? = null, onCurrent: (String) -> Unit = {}
+    editsFor: ((LocalDate) -> PhotoEdits)? = null, onCurrent: (String) -> Unit = {},
+    onRefresh: (() -> Unit)? = null
 ) {
     val p = ThemeState.palette
     val pager = rememberPagerState(initialPage = index) { photos.size }
@@ -355,7 +356,8 @@ internal fun PhotoViewer(
                 modifier = Modifier.fillMaxSize()) { i ->
                 val item = photos[i]
                 val state = if (i == current) zoom else remember(item.id) { PhotoZoom() }
-                ZoomablePhoto(image(item), item.caption.ifBlank { "사진 ${i + 1}" }, state)
+                ZoomablePhoto(image(item), item.caption.ifBlank { "사진 ${i + 1}" }, state,
+                    onRefresh = onRefresh?.let { refresh -> { onClose(); refresh() } })
             }
             // Android draws the clock in white, without the shadows used by the controls.
             val statusHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -373,10 +375,10 @@ internal fun PhotoViewer(
                 Text("${current + 1} / ${photos.size}", color = Color.White,
                     maxLines = 1, style = label,
                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                IconButton(onClick = { zoom.toggle(scope) }) {
+                if (zoom.ready) IconButton(onClick = { zoom.toggle(scope) }) {
                     if (zoom.scale > 1f) PhotoIcon(Icons.Outlined.ZoomOut, "원래 크기")
                     else PhotoIcon(Icons.Outlined.ZoomIn, "사진 확대")
-                }
+                } else Spacer(Modifier.width(48.dp))
                 IconButton(onClick = { removing = photo }, enabled = edits?.progress == null) {
                     PhotoIcon(Icons.Outlined.Delete, "사진 삭제")
                 }

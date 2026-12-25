@@ -8,11 +8,13 @@ import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,15 +22,20 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.readableOn
 import coil.request.ImageRequest
 import coil.size.Size
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +51,21 @@ internal class PhotoZoom {
     private var viewport = IntSize.Zero
     private var ratio = 0f
     private var animation: Job? = null
+
+    var ready by mutableStateOf(false)
+        private set
+
+    fun show(aspect: Float) {
+        layout(aspect = aspect)
+        ready = true
+    }
+
+    fun reset() {
+        animation?.cancel()
+        ready = false
+        scale = 1f
+        offset = Offset.Zero
+    }
 
     fun layout(size: IntSize = viewport, aspect: Float = ratio) {
         viewport = size
@@ -88,13 +110,65 @@ internal class PhotoZoom {
 }
 
 @Composable
-internal fun ZoomablePhoto(model: Any?, description: String, zoom: PhotoZoom) {
-    val scope = rememberCoroutineScope()
-    val ink = Color.White
+internal fun ZoomablePhoto(
+    model: Any?, description: String, zoom: PhotoZoom, onRefresh: (() -> Unit)?
+) {
+    var attempt by remember { mutableIntStateOf(0) }
     val request = remember(model) {
         if (model is ImageRequest) model.newBuilder().size(Size.ORIGINAL).build() else model
     }
-    Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { zoom.layout(size = it) }
+    // Recreate only this page's painter. Coil otherwise keeps the error for an unchanged request.
+    key(attempt) {
+        SubcomposeAsyncImage(model = request, contentDescription = description, contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().clipToBounds(),
+            loading = { Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) } },
+            error = { PhotoLoadFailure({ attempt++ }, if (attempt > 0) onRefresh else null) },
+            success = { result ->
+                val drawable = result.result.drawable
+                DisposableEffect(zoom, drawable) {
+                    val aspect = if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0)
+                        drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight else 0f
+                    zoom.show(aspect)
+                    onDispose { zoom.reset() }
+                }
+                SubcomposeAsyncImageContent(Modifier.fillMaxSize().photoGestures(zoom).graphicsLayer {
+                    scaleX = zoom.scale
+                    scaleY = zoom.scale
+                    translationX = zoom.offset.x
+                    translationY = zoom.offset.y
+                })
+            })
+    }
+}
+
+internal fun photoRetryAccent(accent: Color) = lerp(accent, Color.White, .55f).readableOn(Color.Black)
+
+@Composable
+private fun PhotoLoadFailure(retry: () -> Unit, refresh: (() -> Unit)?) {
+    val accent = photoRetryAccent(ThemeState.accentColor)
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(start = 16.dp, end = 16.dp, top = 48.dp, bottom = 96.dp)
+        .verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        Text("사진을 열지 못했어요", color = Color.White, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(14.dp))
+        Button(onClick = retry, modifier = Modifier.heightIn(min = 48.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.Black),
+            shape = RoundedCornerShape(16.dp)) {
+            Icon(Icons.Outlined.Refresh, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("다시 시도")
+        }
+        if (refresh != null) TextButton(onClick = refresh) {
+            Text("사진 목록 새로고침", color = accent, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun Modifier.photoGestures(zoom: PhotoZoom): Modifier {
+    val scope = rememberCoroutineScope()
+    return onSizeChanged { zoom.layout(size = it) }
         .semantics { stateDescription = "${(zoom.scale * 100).toInt()}%" }
         .pointerInput(zoom) {
             awaitEachGesture {
@@ -118,23 +192,4 @@ internal fun ZoomablePhoto(model: Any?, description: String, zoom: PhotoZoom) {
             }
         }
         .pointerInput(zoom) { detectTapGestures(onDoubleTap = { zoom.toggle(scope, it) }) }
-    ) {
-        SubcomposeAsyncImage(model = request, contentDescription = description, contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                scaleX = zoom.scale
-                scaleY = zoom.scale
-                translationX = zoom.offset.x
-                translationY = zoom.offset.y
-            },
-            onSuccess = { result ->
-                val drawable = result.result.drawable
-                if (drawable.intrinsicWidth > 0 && drawable.intrinsicHeight > 0) {
-                    zoom.layout(aspect = drawable.intrinsicWidth.toFloat() / drawable.intrinsicHeight)
-                }
-            },
-            loading = { Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(color = ink) } },
-            error = { Box(contentAlignment = Alignment.Center) {
-                Text("사진을 열지 못했어요. Drive를 새로고침해 주세요.", color = ink, modifier = Modifier.padding(24.dp))
-            } })
-    }
 }

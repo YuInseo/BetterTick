@@ -3,6 +3,8 @@ package com.bettertick.ui.screens.calendar.photos
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -19,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -60,25 +63,34 @@ internal fun CalendarGallery(
                 }
             }
             if (progress != null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = accent)
-            if (message != null) Text(message, Modifier.padding(16.dp),
-                style = MaterialTheme.typography.bodyMedium, color = secondary)
             if (photos.isEmpty()) {
-                Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     ThemeState.styleSkin.stickerRes?.let {
                         Image(painterResource(it), null, Modifier.size(140.dp, 76.dp))
                     }
-                    Text(progress ?: if (connected) "달력에 올린 사진이 아직 없어요" else "Google Drive에서 달력 사진을 불러와요",
-                        color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
-                    if (progress == null && !connected) {
-                        TextButton(onClick = onRefresh) { Text("Google Drive 연결", color = accent) }
+                    val empty = if (connected) "달력에 올린 사진이 아직 없어요" else "Google Drive에서 달력 사진을 불러와요"
+                    if (progress == null && message != null) {
+                        Text(message, Modifier.padding(vertical = 8.dp), textAlign = TextAlign.Center,
+                            color = secondary, style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        Text(progress ?: empty, textAlign = TextAlign.Center,
+                            color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
+                    }
+                    if (progress == null && (!connected || message != null)) {
+                        TextButton(onClick = onRefresh) {
+                            Text(if (connected) "다시 시도" else "Google Drive 연결", color = accent)
+                        }
                     } else if (progress == null) {
                         Text("달력에서 + 위의 사진 버튼을 눌러 추가하세요.", Modifier.padding(top = 8.dp),
-                            color = secondary, style = MaterialTheme.typography.bodyMedium)
+                            textAlign = TextAlign.Center, color = secondary, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             } else {
+                if (message != null) Text(message, Modifier.padding(16.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = secondary)
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(76.dp),
                     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 28.dp),
@@ -106,6 +118,6 @@ internal fun CalendarGallery(
     if (index >= 0) {
         PhotoViewer(photos, index, album.image, onClose = { preview = null },
             onRemove = { preview = null; onRemove(it) }, editsFor = editsFor,
-            onCurrent = { preview = it })
+            onCurrent = { preview = it }, onRefresh = onRefresh)
     }
 }
