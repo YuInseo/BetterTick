@@ -43,7 +43,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -330,13 +329,11 @@ private fun MainContent(
         drawerState = drawerState,
         gesturesEnabled = drawerState.isOpen,
         drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = DarkSurface,
-                drawerShape = androidx.compose.foundation.shape.RoundedCornerShape(0.dp)
-            ) {
-                val smartCounts = remember(allTasks, lists) {
+            TaskDrawerSheet {
+                val drawerDay = remember(drawerState.isOpen) { java.time.LocalDate.now() }
+                val smartCounts = remember(allTasks, lists, drawerDay) {
                     com.bettertick.ui.screens.tasks.SmartList.entries.associateWith { sl ->
-                        com.bettertick.ui.screens.tasks.smartListCount(sl, allTasks, lists)
+                        com.bettertick.ui.screens.tasks.smartListCount(sl, allTasks, lists, drawerDay)
                     }
                 }
                 val taskCountByList = remember(allTasks) {
@@ -360,6 +357,7 @@ private fun MainContent(
                     userName = authViewModel.userName,
                     userPhotoUrl = authViewModel.userPhotoUrl,
                     smartCounts = smartCounts,
+                    today = drawerDay,
                     lists = lists,
                     tags = tags,
                     taskCountByList = taskCountByList,
@@ -369,6 +367,14 @@ private fun MainContent(
                         tasksViewModel.setFilter(com.bettertick.ui.screens.tasks.toFilterOf(sl))
                         jumpToTasksTab(navController)
                         scope.launch { drawerState.close() }
+                    },
+                    onAccountClick = {
+                        scope.launch { drawerState.close() }
+                        navController.navigate("account")
+                    },
+                    onSmartSettingsClick = {
+                        scope.launch { drawerState.close() }
+                        navController.navigate("smartlists")
                     },
                     onSearchClick = {
                         scope.launch { drawerState.close() }
@@ -869,6 +875,10 @@ private fun MainContent(
             }
             }
         }
+    }
+
+    androidx.activity.compose.BackHandler(enabled = drawerState.isOpen) {
+        scope.launch { drawerState.close() }
     }
 
     if (showOverflowSheet) {

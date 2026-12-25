@@ -129,6 +129,27 @@ class StyleSkinTest {
         }
     }
 
+    @Test fun taskDrawerShortcutsAndCountsStayLegibleAcrossSkins() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val palette = skin.palette(dark)
+            val grouped = !dark && !skin.isCozy
+            val page = if (grouped) Color(0xFFF3F4F6) else palette.background
+            val card = if (grouped) Color.White else palette.card
+            for (accent in listOfNotNull(skin.accent(dark), TickBlue, Color(0xFFD5DBDB), Color.White, Color.Black)) {
+                val fill = palette.labelFill(accent)
+                for (surface in listOf(page, card, fill, palette.surfaceVariant)) {
+                    assertTrue("count tint", contrast(palette.textTertiary.readableOn(surface), surface) >= 4.5)
+                    assertTrue("selection", contrast(accent.readableOn(surface), surface) >= 4.5)
+                    assertTrue("count", contrast(palette.textSecondary.readableOn(surface), surface) >= 4.5)
+                    assertTrue("name", contrast(palette.textPrimary.readableOn(surface), surface) >= 4.5)
+                    for (icon in listOf(accent, Color(0xFFF6BD82), Color(0xFF55968A))) {
+                        assertTrue("list icon", contrast(icon.controlOn(surface), surface) >= 3.0)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun settingsOverviewKeepsProfileIconsAndActiveAppearanceReadable() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val palette = skin.palette(dark)

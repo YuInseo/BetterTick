@@ -62,6 +62,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bettertick.data.model.Task
 import com.bettertick.ui.screens.more.SettingsCategory
+import com.bettertick.ui.screens.tasks.SmartList
+import com.bettertick.ui.screens.tasks.SmartListPrefs
+import com.bettertick.ui.screens.tasks.SmartVisibility
+import com.bettertick.data.model.TaskList
+import com.bettertick.data.model.Tag
 import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.repository.putOverlayTask
 import com.bettertick.ui.screens.tasks.toTask
@@ -2055,6 +2060,162 @@ class EditorImeRegressionTest {
         }.onFailure { println("UI_CAPTURE_ERROR: $it") }
     }
 
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test fun taskDrawerShortcutsScrollAndManagePinnedLists() {
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        val visibility = SmartListPrefs.visibility
+        val selected = mutableStateOf("today")
+        val name = mutableStateOf("서하늘")
+        val lists = mutableStateOf(emptyList<TaskList>())
+        val tags = mutableStateOf(emptyList<Tag>())
+        val counts = mapOf(SmartList.TODAY to 52, SmartList.TOMORROW to 3, SmartList.NEXT7 to 57,
+            SmartList.INBOX to 74, SmartList.OVERDUE to 9, SmartList.UNDATED to 4,
+            SmartList.COMPLETED to 12, SmartList.WONT_DO to 2)
+        var action = ""
+        var deleted = ""
+        fun snapshot(label: String) {
+            compose.onRoot().captureToImage()
+            capture("drawer_$label")
+        }
+        val scroll = compose.onNodeWithTag("task-drawer")
+        fun row(label: String): SemanticsNodeInteraction {
+            scroll.performScrollToNode(hasText(label))
+            return compose.onNodeWithText(label).assertIsDisplayed()
+        }
+        fun tap(node: SemanticsNodeInteraction, expected: String) {
+            node.performClick()
+            compose.runOnIdle { assertEquals(expected, action) }
+        }
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+                SmartList.entries.forEach { SmartListPrefs.update(it, SmartVisibility.SHOW) }
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    androidx.compose.material3.ModalNavigationDrawer(
+                        drawerState = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Open),
+                        drawerContent = {
+                            com.bettertick.ui.navigation.TaskDrawerSheet {
+                                com.bettertick.ui.navigation.DrawerContent(
+                                    userName = name.value, userPhotoUrl = null, today = LocalDate.of(2026, 12, 26),
+                                    smartCounts = counts, selectedFilter = selected.value, lists = lists.value, tags = tags.value,
+                                    taskCountByList = mapOf("board" to 8, "folder" to 2), taskCountByTag = mapOf("tag0" to 6),
+                                    onSmartListClick = { selected.value = it.key }, onAccountClick = { action = "account" },
+                                    onSearchClick = { action = "search" }, onSettingsClick = { action = "settings" },
+                                    onSmartSettingsClick = { action = "smart" },
+                                    onListClick = { selected.value = it.id }, onTagClick = { selected.value = "tag:" + it.id },
+                                    onAddListClick = { action = "list" }, onAddTagClick = { action = "tag" },
+                                    onEditListClick = { action = it.id }, onEditTagsClick = { action = "tags" },
+                                    onTogglePin = { list -> lists.value = lists.value.map {
+                                        if (it.id == list.id) it.copy(isPinned = !it.isPinned) else it
+                                    } },
+                                    onDeleteList = { deleted = it.id }
+                                )
+                            }
+                        }
+                    ) { Box(Modifier.fillMaxSize()) }
+                }
+            }
+            snapshot("peach_dark")
+            tap(compose.onNodeWithContentDescription("설정"), "settings")
+            tap(compose.onNodeWithText(name.value), "account")
+            tap(compose.onNodeWithTag("drawer-search").assertIsDisplayed(), "search")
+            tap(compose.onNodeWithContentDescription("스마트 목록 설정"), "smart")
+            row("오늘").assertIsSelected().assertTextContains("52")
+            row("기한 지남").performClick()
+            row("기한 지남").assertIsSelected().assertTextContains("9")
+            row("날짜 없음").performClick()
+            row("날짜 없음").assertIsSelected().assertTextContains("4")
+            tap(row("목록 추가"), "list")
+            tap(row("태그 추가"), "tag")
+            row("내일").performClick()
+            row("내일").assertIsSelected()
+            row("오늘").assertIsNotSelected()
+            compose.runOnIdle {
+                ThemeState.applyTheme("진주색", androidx.compose.ui.graphics.Color(0xFFD5DBDB), false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+                lists.value = listOf(TaskList(id = "folder", name = "장보기", color = "#F6BD82"),
+                    TaskList(id = "board", name = "이번 달 프로젝트", isPinned = true, viewType = "kanban", color = "#55968A"))
+                tags.value = List(26) { Tag(id = "tag$it", name = when (it) {
+                    0 -> "운동"
+                    1 -> "약속"
+                    else -> "분류 $it"
+                }) }
+            }
+            scroll.performScrollToIndex(0)
+            snapshot("sage")
+            row("이번 달 프로젝트").performClick()
+            row("이번 달 프로젝트").assertIsSelected()
+            snapshot("pinned")
+            val options = compose.onNodeWithContentDescription("이번 달 프로젝트 목록 옵션")
+            options.performClick()
+            compose.onNodeWithText("고정 해제").performClick()
+            compose.runOnIdle { assertFalse(lists.value.last().isPinned) }
+            row("이번 달 프로젝트").performTouchInput { longClick() }
+            compose.onNodeWithText("상단 고정").performClick()
+            compose.runOnIdle { assertTrue(lists.value.last().isPinned) }
+            row("이번 달 프로젝트")
+            options.performClick()
+            tap(compose.onNodeWithText("편집"), "board")
+            options.performClick()
+            compose.onNodeWithText("삭제").performClick()
+            compose.onNodeWithText("취소").performClick()
+            compose.runOnIdle { assertEquals("", deleted) }
+            options.performClick()
+            compose.onNodeWithText("삭제").performClick()
+            compose.onNodeWithText("목록 삭제").performClick()
+            compose.runOnIdle { assertEquals("board", deleted) }
+            row("내 목록").performClick()
+            compose.onNodeWithText("장보기").assertDoesNotExist()
+            row("내 목록").performClick()
+            row("태그").performClick()
+            compose.onNodeWithText("운동").assertDoesNotExist()
+            tap(compose.onNodeWithContentDescription("태그 관리"), "tags")
+            tap(compose.onNodeWithContentDescription("태그 추가"), "tag")
+            row("내 목록")
+            tap(compose.onNodeWithContentDescription("목록 추가"), "list")
+            row("태그").performClick()
+            row("분류 25").performClick()
+            row("분류 25").assertIsSelected()
+            snapshot("tags")
+            row("하지 않음").performClick()
+            row("하지 않음").assertIsSelected()
+            row("완료").assertTextContains("12")
+            compose.runOnIdle {
+                selected.value = "today"
+                name.value = "하늘의 아주 긴 사용자 이름과 작은 정원"
+                ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                SmartListPrefs.update(SmartList.TOMORROW, SmartVisibility.HIDE)
+            }
+            scroll.performScrollToIndex(0)
+            compose.onNodeWithText("내일").assertDoesNotExist()
+            compose.onNodeWithContentDescription("설정").assertIsDisplayed()
+            snapshot("lavender")
+            compose.runOnIdle {
+                ThemeState.applyTheme("진주색", androidx.compose.ui.graphics.Color(0xFFD5DBDB), false)
+                ThemeState.applyStyleSkin(StyleSkin.CLASSIC)
+                SmartList.entries.forEach { SmartListPrefs.update(it, SmartVisibility.HIDE) }
+            }
+            tap(row("스마트 목록 선택"), "smart")
+            snapshot("classic")
+        } finally {
+            compose.runOnUiThread {
+                visibility.forEach { (item, value) -> SmartListPrefs.update(item, value) }
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.updateFollowSystemDark(follow)
+                ThemeState.applyStyleSkin(skin)
+            }
+        }
+    }
+
     @Test fun taskSearchKeepsRecentQueriesAndResultsReachableWithKeyboard() {
         val oldSkin = ThemeState.styleSkin
         val oldDark = ThemeState.darkTheme
@@ -2083,10 +2244,12 @@ class EditorImeRegressionTest {
                 BetterTickTheme {
                     Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                         com.bettertick.ui.screens.tasks.TaskSearchContent(
-                            tasks, listOf(com.bettertick.data.model.TaskList(id = "p", name = "개인")),
+                            tasks, listOf(TaskList(id = "p", name = "개인")) + (1..5).map {
+                                TaskList(id = "sample-$it", name = "새 목록 $it")
+                            },
                             listOf(com.bettertick.data.model.Tag(id = "travel", name = "여행")), recent.value,
                             saveRecent = { savedQuery = it }, clearRecent = { recent.value = emptyList() },
-                            toggleComplete = {}, openTask = { opened = it.id }, onBack = {}
+                            toggleComplete = {}, openTask = { opened = it.id }, openFilter = { opened = it.key }, onBack = {}
                         )
                     }
                 }
@@ -2117,7 +2280,21 @@ class EditorImeRegressionTest {
             compose.onNodeWithText("주말 전시 일정 확인").assertIsDisplayed()
             field.performTextReplacement("도서관")
             compose.onNodeWithText("전시 도록 반납").assertExists()
+            field.performTextReplacement("개인")
+            compose.onNodeWithTag("search-shortcut/p").assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals("p", opened) }
+            field.performTextReplacement("새 목록")
+            val results = compose.onNode(hasScrollToIndexAction())
+            results.performScrollToNode(hasText("바로가기 2개 더 보기"))
+            compose.onNodeWithText("바로가기 2개 더 보기").performClick()
+            results.performScrollToNode(hasText("새 목록 5"))
+            compose.onNodeWithTag("search-shortcut/sample-5").assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals("sample-5", opened) }
             field.performTextReplacement("#여행")
+            snapshot("shortcuts")
+            compose.onNodeWithTag("search-shortcut/tag:travel").assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals("tag:travel", opened) }
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("기차표 확인"))
             compose.onNodeWithText("기차표 확인").performClick()
             compose.runOnIdle {
                 assertEquals("d", opened)
