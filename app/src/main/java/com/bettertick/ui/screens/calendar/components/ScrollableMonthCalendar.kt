@@ -87,18 +87,12 @@ internal fun ScrollableMonthCalendar(
     onVisibleMonthChanged: (YearMonth) -> Unit,
     modifier: Modifier = Modifier,
     grid: MonthCalendarGrid = rememberMonthCalendarGrid(months),
-    initialDate: LocalDate? = null
+    initialDate: LocalDate? = null,
+    preview: Boolean = false
 ) {
     val today = remember { LocalDate.now() }
     val weeks = grid.weeks
-    val initialIndex = remember(grid, initialMonth, initialDate) {
-        val monthStart = grid.weekIndexFor(initialMonth.atDay(1)).coerceAtLeast(0)
-        // Reopening from a late date keeps that week visible without putting
-        // the following month at the top while the panel was being dismissed.
-        val anchor = initialDate?.let(grid::weekIndexFor) ?: -1
-        maxOf(monthStart, anchor - 2)
-    }
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = grid.startIndex(initialMonth, initialDate))
     val calendarWeeks = grid.rows
     // Read only by the cell showing the 1st of a month, not by every row.
     val scrolling = remember { derivedStateOf { listState.isScrollInProgress } }
@@ -118,7 +112,8 @@ internal fun ScrollableMonthCalendar(
 
     // Track the month that occupies the largest visible area, weighted by
     // each week's visible height × number of cells belonging to that month.
-    LaunchedEffect(listState, monthScores) {
+    LaunchedEffect(listState, monthScores, preview) {
+        if (preview) return@LaunchedEffect
         snapshotFlow {
             val layoutInfo = listState.layoutInfo
             val viewportStart = layoutInfo.viewportStartOffset
@@ -141,6 +136,7 @@ internal fun ScrollableMonthCalendar(
 
     LazyColumn(
         state = listState,
+        userScrollEnabled = !preview,
         flingBehavior = rememberCalendarFlingBehavior(),
         // Room under the last week so it can scroll clear of the floating buttons.
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 80.dp),
@@ -191,6 +187,13 @@ internal fun rememberMonthCalendarGrid(months: List<YearMonth>): MonthCalendarGr
 internal class MonthCalendarGrid(val weeks: List<List<LocalDate>>) {
     val rows = weeks.indices.map { w ->
         CalendarWeek(weeks[w], List(7) { d -> computeBorderEdges(w, d, weeks) })
+    }
+
+    // Reopen with no more than two rows above the selected week.
+    fun startIndex(month: YearMonth, date: LocalDate?): Int {
+        val first = weekIndexFor(month.atDay(1)).coerceAtLeast(0)
+        val anchor = date?.let(::weekIndexFor) ?: -1
+        return maxOf(first, anchor - 2)
     }
 
     fun weekIndexFor(date: LocalDate): Int {
@@ -249,6 +252,23 @@ internal fun weekStripHeight() = with(LocalDensity.current) {
     43.dp + (12.sp.toDp() + 4.dp) * MAX_CHIPS_PER_DAY
 }
 
+private fun CalendarWeek.rowHeight(lookup: TaskDateLookup, chipHeight: androidx.compose.ui.unit.Dp) =
+    43.dp + chipHeight * days.maxOf { lookup.tasksOn(it).size }.coerceIn(1, MAX_CHIPS_PER_DAY)
+
+/** Use the same rounding as the lazy list so the strip never drifts from its matching row. */
+@Composable
+internal fun MonthCalendarGrid.weekTopPx(date: LocalDate, lookup: TaskDateLookup): Float {
+    val density = LocalDensity.current
+    return remember(this, date, lookup, density) {
+        with(density) {
+            val chipHeight = 12.sp.toDp() + 4.dp
+            (startIndex(YearMonth.from(date), date) until weekIndexFor(date)).sumOf {
+                rows[it].rowHeight(lookup, chipHeight).roundToPx()
+            }.toFloat()
+        }
+    }
+}
+
 /** Public so CalendarScreen can render a single week in compact mode. */
 @Composable
 fun WeekRow(
@@ -290,8 +310,7 @@ private fun CalendarWeekRow(
     // doesn't leave a blank band above the next week's dates.
     val chipHeight = with(LocalDensity.current) { 12.sp.toDp() + 4.dp }
     val rowHeight = height ?: remember(week, lookup, chipHeight) {
-        val chips = week.days.maxOf { lookup.tasksOn(it).size }.coerceIn(1, MAX_CHIPS_PER_DAY)
-        43.dp + chipHeight * chips
+        week.rowHeight(lookup, chipHeight)
     }
     Row(
         modifier = Modifier

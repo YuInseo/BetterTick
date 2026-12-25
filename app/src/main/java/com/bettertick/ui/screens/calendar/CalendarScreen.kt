@@ -96,7 +96,6 @@ import com.bettertick.data.model.isShiftTask
 import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
 import com.bettertick.ui.screens.calendar.components.ActiveDrag
 import com.bettertick.ui.screens.calendar.components.ListCalendarView
-import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.components.WeekRow
@@ -105,7 +104,6 @@ import com.bettertick.ui.screens.calendar.components.weekStripHeight
 import com.bettertick.ui.screens.calendar.components.WeekTimelineView
 import com.bettertick.ui.screens.calendar.components.YearView
 import com.bettertick.ui.screens.calendar.components.weekContaining
-import com.bettertick.ui.screens.calendar.components.rememberMonthCalendarGrid
 import com.bettertick.ui.theme.DarkBackground
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.TextSecondary
@@ -526,29 +524,16 @@ fun CalendarScreen(
             }
 
             CalendarViewMode.MONTH -> {
-                val grid = rememberMonthCalendarGrid(viewModel.monthsList)
-                var lastPanelDate by remember { mutableStateOf(date) }
-                // Show a single calendar surface at full size: no second lazy list
-                // underneath it and no animated remeasurement of the viewport.
-                if (date == null) {
-                    val returnMonth = remember { viewModel.selectedMonth.value }
-                    val returnDate = remember {
-                        lastPanelDate?.takeIf { java.time.YearMonth.from(it) == returnMonth }
-                    }
-                    ScrollableMonthCalendar(
-                        months = viewModel.monthsList,
-                        selectedDate = null,
-                        lookup = displayLookup,
-                        initialMonth = returnMonth,
-                        onDateSelected = onDatePick,
-                        onVisibleMonthChanged = { viewModel.onVisibleMonthChanged(it) },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        grid = grid,
-                        initialDate = returnDate
-                    )
-                } else {
-                    val currentDate = date
-                    androidx.compose.runtime.SideEffect { lastPanelDate = currentDate }
+                MonthWithAgenda(
+                    months = viewModel.monthsList,
+                    date = date,
+                    initialMonth = { viewModel.selectedMonth.value },
+                    lookup = displayLookup,
+                    onDateSelected = onDatePick,
+                    onVisibleMonthChanged = { viewModel.onVisibleMonthChanged(it) },
+                    onExpanded = { viewModel.clearSelection() },
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) { currentDate, reveal, weekLayer ->
                     val today = remember { java.time.LocalDate.now() }
                     var activeDrag by remember { mutableStateOf<ActiveDrag?>(null) }
                     val dateBounds = remember { mutableStateMapOf<java.time.LocalDate, Rect>() }
@@ -584,16 +569,14 @@ fun CalendarScreen(
 
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .onGloballyPositioned { outerBoxRootPos = it.positionInRoot() }
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxSize().expandMonthOnDrag {
-                                if (activeDrag == null) viewModel.clearSelection()
-                            }
+                            modifier = Modifier.fillMaxSize().expandMonthOnDrag(reveal, enabled = activeDrag == null)
                         ) {
                             DragAwareWeekStrip(
+                                modifier = weekLayer,
                                 week = selectedWeek,
                                 today = today,
                                 selectedDate = currentDate,
@@ -607,7 +590,7 @@ fun CalendarScreen(
                             SelectedDatePanel(
                                 tasks = lookup.tasksOn(currentDate),
                                 selectedDate = currentDate,
-                                onShowMonth = { viewModel.clearSelection() },
+                                onShowMonth = reveal::expand,
                                 onToggleComplete = { task ->
                                     viewModel.toggleTaskCompleteOn(task, currentDate)
                                 },
@@ -663,6 +646,7 @@ fun CalendarScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
+                                    .then(with(reveal) { Modifier.agendaLayer() })
                                     .padding(vertical = 6.dp)
                             )
                         }
@@ -848,7 +832,8 @@ private fun DayViewNavStrip(
 }
 
 @Composable
-private fun DragAwareWeekStrip(
+internal fun DragAwareWeekStrip(
+    modifier: Modifier,
     week: List<java.time.LocalDate>,
     today: java.time.LocalDate,
     selectedDate: java.time.LocalDate,
@@ -878,7 +863,7 @@ private fun DragAwareWeekStrip(
     val nextWeek = remember(selectedWeek) { selectedWeek.map { it.plusWeeks(1) } }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             // 좌우로 밀어서 지난주 / 다음주.
             .pointerInput(Unit) {
