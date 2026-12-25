@@ -773,6 +773,8 @@ fun TaskDetailSheet(
             }
 
             TaskNoteEditor(blocks = blocks, day = dayKey, focusId = focusBlockId,
+                payDate = occurrenceDate?.takeIf { dayKey != null && dueTimestamp == task.dueDate }
+                    ?: dueTimestamp?.toLocalDate(),
                 pagePath = listOf(shownListName) + breadcrumb + title.ifBlank { "제목 없음" },
                 pageChoices = { subPages.value.choices(setOf(task.id)) },
                 workspace = remember(task.id) { NoteWorkspace(setOf(task.id)) { subPages.value.observePages() } },

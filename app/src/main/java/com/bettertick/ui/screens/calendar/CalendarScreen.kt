@@ -37,6 +37,7 @@ import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.CalendarViewMonth
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Label
@@ -418,6 +419,11 @@ fun CalendarScreen(
                             trailingIcon = {
                                 if (CalendarPrefs.rotationOnly) Icon(Icons.Default.Check, contentDescription = "켜짐")
                             }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("전체 사진") },
+                            onClick = { showMoreMenu = false; album.openGallery() },
+                            leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(20.dp)) }
                         )
                         DropdownMenuItem(
                             text = { Text("필터 보기 범위") },
