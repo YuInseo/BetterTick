@@ -2,7 +2,7 @@ package com.bettertick.ui.screens.tasks.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -43,6 +43,7 @@ import com.bettertick.ui.screens.tasks.TaskListPrefs
 import com.bettertick.ui.theme.DarkBackground
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.readableOn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -99,15 +100,16 @@ fun SwipeableTaskItem(
     val scope = rememberCoroutineScope()
 
     val cozyCard = ThemeState.styleSkin.isCozy && rowBackground == DarkBackground
-    Box(modifier = modifier.fillMaxWidth().then(if (cozyCard) Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-        .clip(RoundedCornerShape(16.dp))
-        .border(1.dp, ThemeState.palette.divider, RoundedCornerShape(16.dp)) else Modifier)) {
+    Box(modifier = modifier.fillMaxWidth().then(if (cozyCard) Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+        .clip(RoundedCornerShape(16.dp)) else Modifier)) {
         // Button strips under the row; matchParentSize() makes them as tall
         // as the TaskItem sibling (fillMaxHeight collapses inside LazyColumn).
-        Row(modifier = Modifier.matchParentSize()) {
+        // Hide the actions when closed so their colours cannot bleed through rounded edges.
+        val open = remember { derivedStateOf { offset.value != 0f } }
+        if (open.value) Row(modifier = Modifier.matchParentSize()) {
             startActions.forEach { a ->
                 SwipeActionButton(
-                    icon = a.icon(task), background = a.color(), width = actionWidth,
+                    icon = a.icon(task), label = a.label, background = a.color(), width = actionWidth,
                     onClick = {
                         scope.launch { offset.animateTo(0f) }
                         handler(a)?.invoke()
@@ -117,7 +119,7 @@ fun SwipeableTaskItem(
             Spacer(Modifier.weight(1f))
             endActions.forEach { a ->
                 SwipeActionButton(
-                    icon = a.icon(task), background = a.color(), width = actionWidth,
+                    icon = a.icon(task), label = a.label, background = a.color(), width = actionWidth,
                     onClick = {
                         scope.launch { offset.animateTo(0f) }
                         handler(a)?.invoke()
@@ -194,6 +196,7 @@ private fun SwipeAction.color(): Color = when (this) {
 @Composable
 private fun SwipeActionButton(
     icon: ImageVector,
+    label: String,
     background: Color,
     width: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit
@@ -211,8 +214,8 @@ private fun SwipeActionButton(
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = null,
-            tint = Color.White,
+            contentDescription = label,
+            tint = Color.White.readableOn(background, 3f),
             modifier = Modifier.size(24.dp)
         )
     }

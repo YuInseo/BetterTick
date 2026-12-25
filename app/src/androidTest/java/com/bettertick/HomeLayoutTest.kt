@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
@@ -36,6 +35,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.Tag
 import com.bettertick.ui.components.TickFab
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
@@ -43,6 +43,13 @@ import com.bettertick.ui.screens.calendar.LocalChipShowTime
 import com.bettertick.ui.screens.calendar.detectCalendarPinch
 import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
+import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
+import com.bettertick.ui.screens.calendar.components.LeaveBalanceMenu
+import com.bettertick.ui.screens.calendar.components.weekStripHeight
+import com.bettertick.ui.screens.tasks.TaskListSummary
+import com.bettertick.ui.theme.PlannerTitle
+import com.bettertick.ui.screens.tasks.SectionHeader
+import com.bettertick.ui.screens.tasks.components.SwipeableTaskItem
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.components.WeekRow
 import com.bettertick.ui.screens.diary.DiaryPage
@@ -50,7 +57,6 @@ import com.bettertick.ui.theme.BetterTickTheme
 import com.bettertick.ui.theme.DarkBackground
 import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.StyleSkin
-import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.skinHeader
 import com.bettertick.widget.WidgetServiceLocator
@@ -103,12 +109,106 @@ class HomeLayoutTest {
         var result: Rect? = null
         awaitCondition(label) {
             result = find(automation.rootInActiveWindow, match)
+            // A sheet dismissal can leave a snapshot of the preceding Compose window cached.
+            if (result == null && android.os.Build.VERSION.SDK_INT >= 34) automation.clearCache()
             result?.isEmpty == false
         }
         return requireNotNull(result)
     }
 
     private fun tap(rect: Rect) = shell("input tap ${rect.centerX()} ${rect.centerY()}")
+
+    @Test fun taskListKeepsLongTitlesAndCheckboxesUsableAcrossSkins() {
+        val oldSkin = ThemeState.styleSkin
+        val oldDark = ThemeState.darkTheme
+        val oldFollow = ThemeState.followSystemDark
+        val name = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        val today = LocalDate.now()
+        fun at(hour: Int) = Timestamp(Date.from(today.atTime(hour, 0).atZone(ZoneId.systemDefault()).toInstant()))
+        val tasks = listOf(
+            Task(id = "report", title = "다음 주 회의 자료 정리하기", dueDate = at(9), priority = 3,
+                notes = "수정한 일정표를 팀에 공유하기", isPinned = true),
+            Task(id = "shift", title = "야간", dueDate = at(18), durationMinutes = 480,
+                leaves = mapOf(today.toString() to "전반차")),
+            Task(id = "walk", title = "공원 산책", dueDate = at(16), durationMinutes = 30),
+            Task(id = "book", title = "도서관에 책 반납하기", priority = 2)
+        )
+        val tabs = listOf(BottomNavItem.Tasks to "할 일", BottomNavItem.Calendar to "달력",
+            BottomNavItem.Diary to "일기", BottomNavItem.More to "설정")
+        val checked = androidx.compose.runtime.mutableStateOf(false)
+        try {
+            ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    ThemeState.updateFollowSystemDark(false)
+                    ThemeState.applyTheme(name, accent, false)
+                    ThemeState.applyStyleSkin(StyleSkin.PEACH)
+                    activity.setContent {
+                        BetterTickTheme {
+                            Column(Modifier.fillMaxSize().background(DarkBackground).systemBarsPadding()) {
+                                Box(Modifier.fillMaxWidth().skinHeader().padding(16.dp)) { PlannerTitle("오늘") }
+                                Box(Modifier.weight(1f).fillMaxWidth()) {
+                                    androidx.compose.foundation.lazy.LazyColumn {
+                                        item { TaskListSummary(if (checked.value) 3 else 4, if (checked.value) 3 else 2) }
+                                        item { SectionHeader("오늘", 4, expanded = true) {} }
+                                        items(tasks.size) { i ->
+                                            val task = tasks[i]
+                                            SwipeableTaskItem(
+                                                task = task.copy(isCompleted = i == 0 && checked.value),
+                                                onToggleComplete = { checked.value = !checked.value },
+                                                onClick = {}, onMove = {}, onDelete = {}, onReschedule = {},
+                                                listName = if (i < 2) "업무" else "개인",
+                                                resolvedTags = if (i == 0) listOf(Tag(name = "기획", color = "#FFAC38"),
+                                                    Tag(name = "회의", color = "#70AAF3")) else emptyList()
+                                            )
+                                        }
+                                        item { SectionHeader("완료됨", 2, expanded = false) {} }
+                                    }
+                                    TickFab(onClick = {}, size = 48.dp,
+                                        modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
+                                }
+                                Row(Modifier.fillMaxWidth().background(DarkSurface)) {
+                                    tabs.forEach { (tab, label) ->
+                                        BottomNavTab(Modifier.weight(1f), tab.icon, label,
+                                            tab == BottomNavItem.Tasks, MaterialTheme.colorScheme.primary) {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                fun firstCheck() = bounds("first task checkbox") { it.stateDescription?.toString() == "미완료" }
+                val check = firstCheck()
+                val title = bounds("task title") { it.text?.contains(tasks.first().title) == true }
+                assertTrue("checkbox must be independently tappable", check.centerX() < title.centerX())
+                capture("tasks_peach")
+                tap(check)
+                bounds("summary counts completion") { it.text?.toString() == "남은 할 일 3개" }
+                bounds("completed checkbox") { it.stateDescription?.toString() == "완료됨" }
+                scenario.onActivity {
+                    ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+                    ThemeState.applyTheme(name, accent, true)
+                }
+                awaitCondition("dark skin applied") {
+                    val frame = automation.takeScreenshot() ?: return@awaitCondition false
+                    try {
+                        frame.getPixel(3, frame.height / 2) == StyleSkin.LAVENDER.palette(true).background.toArgb()
+                    } finally {
+                        frame.recycle()
+                    }
+                }
+                capture("tasks_lavender_dark")
+                tap(bounds("completed checkbox after restyling") { it.stateDescription?.toString() == "완료됨" })
+                bounds("summary follows reopen") { it.text?.toString() == "남은 할 일 4개" }
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                ThemeState.applyStyleSkin(oldSkin)
+                ThemeState.applyTheme(name, accent, oldDark)
+                ThemeState.updateFollowSystemDark(oldFollow)
+            }
+        }
+    }
 
     @Test fun calendarKeepsSkinAcrossSelectedWeekAndDarkMonth() {
         val oldSkin = ThemeState.styleSkin
@@ -144,14 +244,10 @@ class HomeLayoutTest {
                     activity.setContent {
                         BetterTickTheme {
                             Column(Modifier.fillMaxSize().background(DarkBackground).systemBarsPadding()) {
-                                Text("2026년 12월", Modifier.fillMaxWidth().skinHeader().padding(16.dp),
-                                    color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.titleLarge)
-                                Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                                    "일월화수목금토".forEach {
-                                        Text(it.toString(), Modifier.weight(1f), color = TextSecondary,
-                                            textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
-                                    }
+                                Box(Modifier.fillMaxWidth().skinHeader().padding(16.dp)) {
+                                    PlannerTitle("12월", year = 2026)
                                 }
+                                CalendarWeekdays()
                                 if (testedMonthButton.value || (ThemeState.isDark && !showDarkSelectedWeek.value)) {
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                         Column(Modifier.padding(horizontal = 8.dp)) {
@@ -160,6 +256,8 @@ class HomeLayoutTest {
                                                     { selected.value = it }, showMonthChips = true)
                                             }
                                         }
+                                        LeaveBalanceMenu(tasks = emptyList(), onSettings = {},
+                                            modifier = Modifier.align(Alignment.BottomStart).padding(16.dp))
                                         TickFab(onClick = {}, size = 48.dp,
                                             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
                                     }
@@ -168,14 +266,14 @@ class HomeLayoutTest {
                                     Box(Modifier.padding(horizontal = 8.dp)) {
                                         CompositionLocalProvider(LocalChipShowTime provides false) {
                                             WeekRow(week, 0, listOf(week), day, activeDay, lookup,
-                                                { selected.value = it }, height = 84.dp)
+                                                { selected.value = it }, height = weekStripHeight())
                                         }
                                     }
                                     Spacer(Modifier.height(6.dp))
                                     SelectedDatePanel(lookup.tasksOn(activeDay), activeDay, {}, {}, Modifier.weight(1f),
                                         onShowMonth = { testedMonthButton.value = true })
                                 }
-                                Row(Modifier.fillMaxWidth().background(DarkSurface).height(52.dp)) {
+                                Row(Modifier.fillMaxWidth().background(DarkSurface)) {
                                     tabs.forEach { (tab, label) ->
                                         BottomNavTab(Modifier.weight(1f), tab.icon, label,
                                             tab == BottomNavItem.Calendar, MaterialTheme.colorScheme.primary) {}
@@ -212,6 +310,22 @@ class HomeLayoutTest {
                     capture(label)
                 }
                 checkFrame(false, "calendar_peach")
+                scenario.onActivity { testedMonthButton.value = true }
+                bounds("full month in day mode") { it.text?.toString() == "30" }
+                checkFrame(false, "calendar_peach_month")
+                fun inspectLeaveSheet(label: String) {
+                    tap(bounds("schedule action") { it.text?.contains("스케줄 보기") == true })
+                    bounds("leave sheet title") { it.text?.toString() == "남은 휴가" }
+                    bounds("leave label") { it.text?.contains("병가") == true }
+                    capture(label)
+                    shell("input keyevent KEYCODE_BACK")
+                    awaitCondition("leave sheet dismissed") {
+                        find(automation.rootInActiveWindow) { it.text?.toString() == "남은 휴가" } == null
+                    }
+                }
+                inspectLeaveSheet("leave_peach")
+                scenario.onActivity { testedMonthButton.value = false }
+                bounds("back in selected week") { it.text?.toString() == "월 보기" }
                 tap(bounds("December 24 in the selected week") { it.text?.toString() == "24" })
                 bounds("Selected panel follows calendar tap") { it.text?.toString() == "12월 24일 목요일" }
                 bounds("Selected day's subtask is visible") { it.text?.toString() == "수영" }
@@ -232,6 +346,7 @@ class HomeLayoutTest {
                 checkFrame(true, "calendar_lavender_dark", StyleSkin.LAVENDER)
                 scenario.onActivity { selected.value = week[4] }
                 checkFrame(true, "calendar_lavender_selected", StyleSkin.LAVENDER)
+                inspectLeaveSheet("leave_lavender_dark")
             }
         } finally {
             instrumentation.runOnMainSync {
@@ -301,7 +416,7 @@ class HomeLayoutTest {
                             val nav = rememberNavController()
                             val route = nav.currentBackStackEntryAsState().value?.destination?.route
                             Scaffold(bottomBar = {
-                                Row(Modifier.fillMaxWidth().navigationBarsPadding().height(52.dp)) {
+                                Row(Modifier.fillMaxWidth().navigationBarsPadding()) {
                                     tabs.forEach { tab ->
                                         val name = when (tab) {
                                             BottomNavItem.Tasks -> "할 일"

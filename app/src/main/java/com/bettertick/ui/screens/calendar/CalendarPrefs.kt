@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.luminance
+import com.bettertick.ui.theme.readableOn
 import androidx.compose.ui.graphics.toArgb
 import com.bettertick.data.model.Tag
 import com.bettertick.data.model.Task
@@ -20,6 +20,7 @@ import com.bettertick.ui.theme.PriorityLow
 import com.bettertick.ui.theme.PriorityMedium
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.TickPalette
+import com.bettertick.ui.theme.plannerSecondary
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -303,36 +304,26 @@ internal fun skinFilledChip(
  * chosen 스타일. Light base colors get dark text so labels stay readable
  * (TickTick: "텍스트의 명확성을 보장하기 위해 색상이 약간 조정됩니다").
  */
-fun chipColors(base: Color, completed: Boolean, focused: Boolean = false): ChipColors {
-    val dark = ThemeState.isDark
-    return when (CalendarPrefs.chipStyle) {
-        CalendarChipStyle.FILLED -> {
-            if (ThemeState.styleSkin.isCozy) return skinFilledChip(base, completed, ThemeState.palette, focused)
-            val bg = if (completed) base.copy(alpha = 0.4f) else base
-            val fg = if (base.luminance() > 0.62f && !completed) Color(0xFF191919) else Color.White
-            ChipColors(bg, if (completed) fg.copy(alpha = 0.8f) else fg)
-        }
-        CalendarChipStyle.TINTED -> ChipColors(
-            background = base.copy(alpha = if (completed) 0.10f else if (dark) 0.28f else 0.18f),
-            content = readableOn(base, dark).copy(alpha = if (completed) 0.55f else 1f)
-        )
-        CalendarChipStyle.OUTLINED -> ChipColors(
-            background = base.copy(alpha = if (completed) 0.06f else 0.12f),
-            content = readableOn(base, dark).copy(alpha = if (completed) 0.55f else 1f),
-            bar = base.copy(alpha = if (completed) 0.45f else 1f)
-        )
-    }
-}
+fun chipColors(base: Color, completed: Boolean, focused: Boolean = false): ChipColors =
+    calendarChipColors(base, completed, focused, CalendarPrefs.chipStyle, ThemeState.palette, ThemeState.styleSkin.isCozy)
 
-/** Darkens (light theme) or lightens (dark theme) [c] for text use. */
-private fun readableOn(c: Color, dark: Boolean): Color {
-    fun mix(a: Color, b: Color, t: Float) = Color(
-        red = a.red + (b.red - a.red) * t,
-        green = a.green + (b.green - a.green) * t,
-        blue = a.blue + (b.blue - a.blue) * t,
-        alpha = 1f
-    )
-    return if (dark) mix(c, Color.White, 0.35f) else mix(c, Color.Black, if (c.luminance() > 0.5f) 0.45f else 0.15f)
+internal fun calendarChipColors(
+    base: Color, completed: Boolean, focused: Boolean, style: CalendarChipStyle, palette: TickPalette, cozy: Boolean
+): ChipColors {
+    if (style == CalendarChipStyle.FILLED && cozy) return skinFilledChip(base, completed, palette, focused)
+    val alpha = when (style) {
+        CalendarChipStyle.FILLED -> if (completed) .4f else 1f
+        CalendarChipStyle.TINTED -> if (completed) .10f else if (palette.isDark) .28f else .18f
+        CalendarChipStyle.OUTLINED -> if (completed) .06f else .12f
+    }
+    val fill = base.copy(alpha = alpha).compositeOver(palette.background)
+    val ink = when {
+        completed -> palette.plannerSecondary
+        style == CalendarChipStyle.FILLED -> Color.White
+        else -> base
+    }
+    val bar = if (style == CalendarChipStyle.OUTLINED) base.copy(alpha = if (completed) .45f else 1f) else null
+    return ChipColors(fill, ink.readableOn(fill), bar)
 }
 
 // ── Color pick palettes (sampled from TickTick 컬러 픽) ─────────────────

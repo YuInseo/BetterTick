@@ -66,6 +66,8 @@ import com.bettertick.ui.theme.OverdueRed
 import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
+import com.bettertick.ui.theme.plannerSecondary
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.priorityColor
 
@@ -284,19 +286,20 @@ fun EmptyTaskList() {
             .padding(horizontal = 24.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .size(88.dp)
-                .clip(CircleShape)
-                .background(ThemeState.accentColor.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Outlined.CheckCircle, null, tint = ThemeState.accentColor, modifier = Modifier.size(44.dp))
+        val sticker = ThemeState.styleSkin.stickerRes
+        if (sticker != null) {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(sticker), null, Modifier.width(128.dp))
+        } else {
+            val fill = ThemeState.palette.surfaceVariant
+            Box(Modifier.size(76.dp).background(fill, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.CheckCircle, null, tint = ThemeState.accentColor.readableOn(fill, 3f),
+                    modifier = Modifier.size(36.dp))
+            }
         }
         Spacer(Modifier.height(16.dp))
-        Text("할일이 없습니다", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+        Text("할 일이 없어요", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
         Spacer(Modifier.height(4.dp))
-        Text("+ 버튼을 눌러 할일을 추가하세요", fontSize = 13.sp, color = TextTertiary)
+        Text("+ 버튼으로 할 일을 추가해 보세요", fontSize = 14.sp, color = ThemeState.palette.plannerSecondary)
     }
 }
 

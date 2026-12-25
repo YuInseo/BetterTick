@@ -42,6 +42,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import com.bettertick.ui.theme.AppPrefs
+import com.bettertick.ui.theme.saturdayInk
+import com.bettertick.ui.theme.plannerSecondary
+import com.bettertick.ui.theme.readableOn
+import java.time.DayOfWeek
 import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.data.model.Task
@@ -54,7 +60,6 @@ import com.bettertick.ui.screens.calendar.LocalTaskColor
 import com.bettertick.ui.screens.calendar.chipColors
 import com.bettertick.ui.screens.tasks.components.leaveColor
 import com.bettertick.ui.theme.DarkSurfaceVariant
-import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.sundayInk
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -217,6 +222,33 @@ private fun buildWeeks(months: List<YearMonth>): List<List<LocalDate>> {
     return weeks
 }
 
+@Composable
+internal fun CalendarWeekdays() {
+    val palette = ThemeState.palette
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+        AppPrefs.weekdayLabels().forEach { day ->
+            Text(
+                text = day,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = when (day) {
+                    "일" -> palette.sundayInk
+                    "토" -> palette.saturdayInk
+                    else -> palette.plannerSecondary
+                },
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+// Reuse the chip metrics for the drag surface and both neighbouring swipe pages.
+@Composable
+internal fun weekStripHeight() = with(LocalDensity.current) {
+    43.dp + (12.sp.toDp() + 4.dp) * MAX_CHIPS_PER_DAY
+}
+
 /** Public so CalendarScreen can render a single week in compact mode. */
 @Composable
 fun WeekRow(
@@ -256,10 +288,10 @@ private fun CalendarWeekRow(
 ) {
     // Rows only as tall as their chips need, so a week of one-chip days
     // doesn't leave a blank band above the next week's dates.
-    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    val rowHeight = height ?: remember(week, lookup, fontScale) {
+    val chipHeight = with(LocalDensity.current) { 12.sp.toDp() + 4.dp }
+    val rowHeight = height ?: remember(week, lookup, chipHeight) {
         val chips = week.days.maxOf { lookup.tasksOn(it).size }.coerceIn(1, MAX_CHIPS_PER_DAY)
-        36.dp + (11f * fontScale + 3f).dp * chips
+        43.dp + chipHeight * chips
     }
     Row(
         modifier = Modifier
@@ -332,7 +364,10 @@ private fun DayCell(
     val cozy = ThemeState.styleSkin.isCozy
     val badgeShape = if (cozy) RoundedCornerShape(10.dp) else CircleShape
     val focus = ThemeState.palette.focusAccent
-    val dateAccent = if (focused && focus != null) focus else MaterialTheme.colorScheme.primary
+    val palette = ThemeState.palette
+    val primary = MaterialTheme.colorScheme.primary
+    val dateAccent = if (focused && focus != null) focus else if (cozy) primary
+        else remember(primary, palette) { primary.readableOn(palette.background, 3f) }
     val maxVisibleTasks = MAX_CHIPS_PER_DAY
     val tasks = lookup.tasksOn(date)
     val leaveTypes = remember(tasks, date) {
@@ -347,30 +382,31 @@ private fun DayCell(
     Column(
         modifier = modifier
             .drawBehind {
+                if (monthChips == null) return@drawBehind
                 val sw = 1.dp.toPx()
                 val w = size.width
                 val h = size.height
                 if (edges.top) drawLine(DayCellBorderColor, Offset(0f, 0f), Offset(w, 0f), sw)
                 if (edges.bottom) drawLine(DayCellBorderColor, Offset(0f, h), Offset(w, h), sw)
-                if (edges.left) drawLine(DayCellBorderColor, Offset(0f, 0f), Offset(0f, h), sw)
-                if (edges.right) drawLine(DayCellBorderColor, Offset(w, 0f), Offset(w, h), sw)
+                if (edges.left && date.dayOfMonth == 1) drawLine(DayCellBorderColor, Offset(0f, 0f), Offset(0f, h), sw)
+                if (edges.right && date.dayOfMonth == date.lengthOfMonth()) drawLine(DayCellBorderColor, Offset(w, 0f), Offset(w, h), sw)
             }
             .clickable { onDateSelected(date) }
             .semantics { selected = isSelected }
             .padding(1.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.height(2.dp))
-        // Keep the same 28.dp badge box in both states so the day cell
+        Spacer(modifier = Modifier.height(4.dp))
+        // Keep the same badge box in both states so the day cell
         // never shifts when the "4월" chip appears — only the text swaps.
         Box(
             modifier = Modifier
-                .size(28.dp)
+                .size(30.dp)
                 .then(
                     when {
-                        isSelected && (cozy || leaveInk != null) -> Modifier
-                            .background(selectedDateBadgeTint(leaveInk ?: dateAccent), badgeShape)
-                            .border(if (cozy) 1.dp else 1.5.dp, dateAccent, badgeShape)
+                        isSelected && leaveInk != null -> Modifier
+                            .background(selectedDateBadgeTint(leaveInk), badgeShape)
+                            .border(1.5.dp, dateAccent, badgeShape)
                         isSelected -> Modifier.background(dateAccent, badgeShape)
                         isToday -> Modifier
                             .border(if (cozy) 1.dp else 1.5.dp,
@@ -383,16 +419,17 @@ private fun DayCell(
             Text(
                 text = if (showMonthChip) "${date.monthValue}월" else date.dayOfMonth.toString(),
                 fontSize = if (showMonthChip) 11.sp else 14.sp,
+                lineHeight = 17.sp,
                 modifier = if (leaveTypes.isEmpty()) Modifier else Modifier.semantics {
                     stateDescription = leaveTypes.joinToString(", ")
                 },
-                fontWeight = if (isToday || isSelected || showMonthChip || leaveInk != null) FontWeight.Bold else FontWeight.Normal,
+                fontWeight = if (isToday || isSelected || showMonthChip || leaveInk != null) FontWeight.Bold else FontWeight.Medium,
                 color = when {
                     leaveInk != null -> leaveInk
-                    isSelected && cozy -> MaterialTheme.colorScheme.onBackground
-                    isSelected -> MaterialTheme.colorScheme.onPrimary
-                    isToday -> dateAccent
-                    isCalendarRedDay(date) -> CalendarRedDay
+                    isSelected -> MaterialTheme.colorScheme.onPrimary.readableOn(dateAccent)
+                    isToday -> dateAccent.readableOn(palette.background)
+                    isCalendarRedDay(date) -> palette.sundayInk
+                    date.dayOfWeek == DayOfWeek.SATURDAY -> palette.saturdayInk
                     else -> MaterialTheme.colorScheme.onBackground
                 },
                 textAlign = TextAlign.Center,
@@ -402,7 +439,7 @@ private fun DayCell(
         }
 
         if (tasks.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             val visibleTasks = tasks.take(maxVisibleTasks)
             val overflow = tasks.size - visibleTasks.size
 
@@ -427,13 +464,13 @@ private fun DayCell(
                             text = "+$overflow",
                             fontSize = 9.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = TextSecondary
+                            color = palette.plannerSecondary
                         )
                     }
                 } else {
                     CalendarTaskChip(task = task, day = date, focused = focused)
                 }
-                Spacer(modifier = Modifier.height(1.dp))
+                Spacer(modifier = Modifier.height(2.dp))
             }
         }
     }
@@ -483,6 +520,7 @@ fun CalendarTaskChip(
         }
     Row(
         modifier = modifier.then(chipPaint),
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
         val decoration = if (task.isCompleted) androidx.compose.ui.text.style.TextDecoration.LineThrough else null
@@ -490,7 +528,7 @@ fun CalendarTaskChip(
         if (time.isNotEmpty()) {
             // A large font or the +N badge can squeeze out the entire title.
             // Measure in the actual cell and reserve room for two Korean characters.
-            Text(time, fontSize = 9.sp, lineHeight = 11.sp, color = colors.content,
+            Text(time, fontSize = 9.sp, lineHeight = 12.sp, color = colors.content,
                 maxLines = 1, softWrap = false, textDecoration = decoration,
                 modifier = Modifier.layout { measurable, constraints ->
                     val prefix = measurable.measure(constraints)
@@ -500,7 +538,8 @@ fun CalendarTaskChip(
                     } else layout(0, 0) {}
                 })
         }
-        Text(label, fontSize = 9.sp, lineHeight = 11.sp, color = colors.content,
+        Text(label, fontSize = if (time.isEmpty() && leave == null) 10.sp else 9.sp,
+            lineHeight = 12.sp, color = colors.content, fontWeight = FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Clip, textDecoration = decoration,
             modifier = Modifier.padding(top = 1.dp, bottom = 1.dp, end = 2.dp))
     }

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,7 +26,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Nightlight
+import androidx.compose.material.icons.outlined.Weekend
+import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.automirrored.outlined.Notes
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.PushPin
@@ -55,10 +59,16 @@ import com.bettertick.data.model.shiftTitleOn
 import com.bettertick.data.model.shiftKindOn
 import com.bettertick.data.model.shiftDay
 import com.bettertick.ui.components.MarkdownText
-import com.bettertick.ui.theme.OverdueRed
+import com.bettertick.ui.theme.labelFill
+import com.bettertick.ui.theme.plannerError
+import com.bettertick.ui.theme.plannerSecondary
+import com.bettertick.ui.theme.readableOn
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
-import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.priorityColor
 import com.bettertick.util.DateUtils.toLocalDate
@@ -69,18 +79,7 @@ import java.time.ZoneId
 /** True for a 하위 할일 row: slightly smaller and tighter, so it reads as a child. */
 val LocalCompactTaskRow = androidx.compose.runtime.compositionLocalOf { false }
 
-/**
- * TickTick-style list row:
- *
- *   [▢]  Title ................................  ⟳ ⏰  오늘 오후 2:00
- *        notes preview / #tag chips                         list name
- *
- * - the checkbox is a small rounded square whose border carries the task's
- *   priority color (high red / medium yellow / low blue / none gray),
- * - the due date sits on the right: red when overdue, accent when today,
- *   gray otherwise,
- * - completed / won't-do rows fade their title to the tertiary text color.
- */
+/** Keep the title on its own line. Date, list and status wrap together below it. */
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TaskItem(
@@ -88,12 +87,7 @@ fun TaskItem(
     onToggleComplete: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /**
-     * When non-null, the date label reflects [overrideDate] instead of the
-     * task's own due date. Used by the calendar's per-day panel so a daily
-     * recurring task viewed on 4/26 reads "오늘" rather than its original
-     * "4월 19일".
-     */
+    /** The day panel supplies the date in its heading, so rows only need the time. */
     overrideDate: LocalDate? = null,
     listName: String = "기본함",
     resolvedTags: List<Tag> = emptyList(),
@@ -127,42 +121,54 @@ fun TaskItem(
         ?.atZone(ZoneId.systemDefault())?.toLocalTime()
     val hasTime = startTime != null && startTime != LocalTime.MIDNIGHT
 
-    val accent = ThemeState.accentColor
+    val palette = ThemeState.palette
+    val secondary = palette.plannerSecondary
+    val accent = ThemeState.accentColor.readableOn(palette.card)
     val context = androidx.compose.ui.platform.LocalContext.current
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val dateColor = when {
-        isDone -> TextTertiary
-        isOverdue -> OverdueRed
-        compactRow -> TextSecondary
+        isDone || compactRow -> secondary
+        isOverdue -> palette.plannerError
         shownDate == LocalDate.now() -> accent
-        else -> TextSecondary
+        else -> secondary
     }
-    val metaIconTint = TextTertiary
+    val dateLabel = shownDate?.let {
+        buildDateLabel(it, startTime, task.durationMinutes, hasTime, inDayPanel = overrideDate != null)
+    }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 4.dp, end = 16.dp, top = if (compactRow) 2.dp else 6.dp, bottom = if (compactRow) 2.dp else 6.dp)
+            .padding(start = 4.dp, end = 16.dp, top = if (compactRow) 2.dp else 9.dp, bottom = if (compactRow) 2.dp else 9.dp)
     ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 40.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
-        // 44dp touch target keeps the parent drag detector from stealing the
-        // tap; the visible box is TickTick's 18dp rounded square.
         if (isShift) {
-            // 근무 일정 — no checkbox, but the title lines up with the titles
-            // of rows that have one (same 44dp slot).
-            Spacer(Modifier.width(44.dp))
+            // In the day panel this slot belongs to the expand/collapse handle.
+            if (overrideDate != null) Spacer(Modifier.width(44.dp))
+            else Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                ShiftBadge(task.shiftKindOn(shiftDay), shiftAwareColor(task, shiftDay, accent))
+            }
         } else {
             var statusMenu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
             Box(
                 modifier = Modifier
                     .size(44.dp)
+                    .semantics {
+                        stateDescription = when {
+                            task.isAbandoned -> "하지 않음"
+                            task.isCompleted -> "완료됨"
+                            else -> "미완료"
+                        }
+                    }
                     .combinedClickable(
+                        role = Role.Checkbox,
+                        onClickLabel = if (isDone) "다시 열기" else "완료하기",
                         onClick = {
                             if (!task.isCompleted && !task.isAbandoned) {
                                 com.bettertick.ui.components.CompletionFeedback.play(context, haptic)
@@ -208,53 +214,58 @@ fun TaskItem(
         }
 
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
             verticalArrangement = Arrangement.Center
         ) {
-            MarkdownText(
-                text = if (isShift) task.shiftTitleOn(shiftDay) else task.title,
-                color = if (isDone) TextTertiary else TextPrimary,
-                // Nested rows stay readable; the inset group carries the hierarchy.
-                fontSize = 15.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            // 목록 이름 + 작은 아이콘(고정·메모·반복·알림): 제목 바로 아래 한 줄.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MarkdownText(
+                    text = if (isShift) task.shiftTitleOn(shiftDay) else task.title,
+                    modifier = Modifier.weight(1f, fill = false),
+                    color = if (isDone) secondary else TextPrimary,
+                    fontSize = if (compactRow) 15.sp else 16.sp,
+                    fontWeight = if (isDone || compactRow) FontWeight.Normal else FontWeight.SemiBold,
+                    textDecoration = if (isDone) TextDecoration.LineThrough else null,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (leave != null && !showLeaveChips) {
+                    Spacer(Modifier.width(7.dp))
+                    TickTagChip(leave, leaveColor(leave))
+                }
+                if (task.isPinned) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Outlined.PushPin, "고정됨", tint = accent, modifier = Modifier.size(16.dp))
+                }
+            }
             val hasNotes = task.notes.isNotBlank() || task.memos.isNotEmpty() || task.dayNotes.isNotEmpty()
-            val hasMetaIcons = task.isPinned || hasNotes ||
-                !task.repeatRule.isNullOrBlank() || hasTime
-            // Inherited list/repeat/alarm labels clutter every child. Keep only
-            // meaningful pin/note indicators here; full metadata stays in detail.
             val showListName = !compactRow && listName.isNotBlank()
-            val showMeta = if (compactRow) task.isPinned || hasNotes else hasMetaIcons
-            if (showListName || showMeta) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(top = 1.dp)
+            val repeat = !compactRow && !task.repeatRule.isNullOrBlank()
+            if (!dateLabel.isNullOrBlank() || showListName || hasNotes || repeat) {
+                FlowRow(
+                    modifier = Modifier.padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    if (showListName) {
-                        Text(
-                            text = listName,
-                            fontSize = 11.sp,
-                            lineHeight = 13.sp,
-                            color = TextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
+                    if (!dateLabel.isNullOrBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (hasTime) Icons.Outlined.Schedule else Icons.Outlined.Event,
+                                contentDescription = null, tint = dateColor, modifier = Modifier.size(13.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(dateLabel, style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium, color = dateColor)
+                        }
                     }
-                    if (task.isPinned) {
-                        Icon(Icons.Outlined.PushPin, contentDescription = "고정됨", tint = accent, modifier = Modifier.size(11.dp))
-                    }
-                    if (hasNotes) {
-                        Icon(Icons.AutoMirrored.Outlined.Notes, contentDescription = "메모", tint = metaIconTint, modifier = Modifier.size(12.dp))
-                    }
-                    if (!compactRow && !task.repeatRule.isNullOrBlank()) {
-                        Icon(Icons.Outlined.Repeat, contentDescription = "반복", tint = metaIconTint, modifier = Modifier.size(12.dp))
-                    }
-                    if (!compactRow && hasTime) {
-                        Icon(Icons.Outlined.Alarm, contentDescription = "알림", tint = metaIconTint, modifier = Modifier.size(12.dp))
+                    if (showListName || hasNotes || repeat) {
+                        Row(Modifier.heightIn(min = 16.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (showListName) {
+                                Text(listName, style = MaterialTheme.typography.labelMedium, color = secondary,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false))
+                            }
+                            if (hasNotes) Icon(Icons.AutoMirrored.Outlined.Notes, "메모", tint = secondary, modifier = Modifier.size(14.dp))
+                            if (repeat) Icon(Icons.Outlined.Repeat, "반복", tint = secondary, modifier = Modifier.size(13.dp))
+                        }
                     }
                 }
             }
@@ -283,38 +294,15 @@ fun TaskItem(
                 }
             }
         }
-
-        if (shownDate != null) {
-            Spacer(Modifier.width(8.dp))
-            // Capped width (not a weight) so it hugs the right edge and a long
-            // date never squeezes the title away.
-            Column(horizontalAlignment = Alignment.End, modifier = Modifier.widthIn(max = 190.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    shownDate?.let { date ->
-                        Text(
-                            text = buildDateLabel(date, startTime, task.durationMinutes, hasTime),
-                            fontSize = 12.sp,
-                            lineHeight = 15.sp,
-                            color = dateColor,
-                            maxLines = 2,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                    }
-                }
-            }
-        }
     }
-    // 설명: below the row, lined up with the title and using the full width
-    // (not squeezed beside the date column), wrapping onto several lines.
     if (showDetails && task.notes.isNotBlank()) {
         MarkdownText(
             text = task.notes.trim(),
-            color = TextSecondary,
+            color = secondary,
             fontSize = 13.sp,
             maxLines = 8,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 44.dp, bottom = 4.dp)
+            modifier = Modifier.padding(start = 44.dp, top = 4.dp, bottom = 2.dp)
         )
     }
     // 메모장 메모: 공통 메모와 이 날짜 메모 (그 날 메모는 강조색).
@@ -322,7 +310,7 @@ fun TaskItem(
         task.memosOn(overrideDate).take(4).forEach { memo ->
             MarkdownText(
                 text = "· " + memo.text.trim(),
-                color = if (memo.day.isBlank()) TextSecondary else accent,
+                color = if (memo.day.isBlank()) secondary else accent,
                 fontSize = 13.sp,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -346,15 +334,17 @@ fun TickCheckbox(
     rounded: Boolean = false
 ) {
     val shape = if (rounded || ThemeState.styleSkin.isCozy) RoundedCornerShape(50) else RoundedCornerShape(4.dp)
-    val border = priorityColor(priority)
+    val palette = ThemeState.palette
+    val border = priorityColor(priority).readableOn(palette.card, 3f)
+    val doneFill = palette.plannerSecondary
     Box(
         modifier = Modifier
             .size(size)
             .clip(shape)
             .then(
                 when {
-                    isCompleted -> Modifier.background(TextTertiary)
-                    isAbandoned -> Modifier.border(1.5.dp, TextTertiary, shape)
+                    isCompleted -> Modifier.background(doneFill)
+                    isAbandoned -> Modifier.border(1.5.dp, doneFill, shape)
                     priority > 0 -> Modifier
                         .background(border.copy(alpha = 0.08f))
                         .border(1.5.dp, border, shape)
@@ -367,13 +357,13 @@ fun TickCheckbox(
             isCompleted -> Icon(
                 Icons.Default.Check,
                 contentDescription = "완료",
-                tint = Color.White,
+                tint = palette.card,
                 modifier = Modifier.size(size * 0.75f)
             )
             isAbandoned -> Icon(
                 Icons.Default.Close,
                 contentDescription = "하지 않음",
-                tint = TextTertiary,
+                tint = doneFill,
                 modifier = Modifier.size(size * 0.7f)
             )
             else -> {}
@@ -381,20 +371,21 @@ fun TickCheckbox(
     }
 }
 
-/** TickTick tag pill — tinted background with the tag color as text. */
+/** Keep the saved hue on the fill, adjusting the ink for pale and dark tags. */
 @Composable
 fun TickTagChip(name: String, color: Color) {
+    val fill = ThemeState.palette.labelFill(color)
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(color.copy(alpha = if (ThemeState.isDark) 0.24f else 0.14f))
-            .padding(horizontal = 7.dp, vertical = 1.dp)
+            .background(fill, RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
     ) {
         Text(
             text = name,
             fontSize = 11.sp,
-            color = color,
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
+            color = color.readableOn(fill),
+            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.labelSmall
         )
     }
 }
@@ -403,7 +394,8 @@ private fun buildDateLabel(
     date: LocalDate,
     startTime: LocalTime?,
     durationMinutes: Int,
-    hasTime: Boolean
+    hasTime: Boolean,
+    inDayPanel: Boolean
 ): String {
     val today = LocalDate.now()
     val dayLabel = when (date) {
@@ -413,7 +405,7 @@ private fun buildDateLabel(
         else -> if (date.year == today.year) "${date.monthValue}월 ${date.dayOfMonth}일"
             else "${date.year}년 ${date.monthValue}월 ${date.dayOfMonth}일"
     }
-    if (!hasTime || startTime == null) return dayLabel
+    if (!hasTime || startTime == null) return if (inDayPanel) "" else dayLabel
     val p = com.bettertick.ui.theme.AppPrefs
     val start = p.formatTime(startTime)
     val time = if (durationMinutes > 0) {
@@ -421,7 +413,7 @@ private fun buildDateLabel(
         val sameHalf = (startTime.hour < 12) == (end.hour < 12)
         "$start - ${if (sameHalf && !p.is24h) formatClock(end) else p.formatTime(end)}"
     } else start
-    return if (date == today) time else "$dayLabel, $time"
+    return if (inDayPanel || date == today) time else "$dayLabel · $time"
 }
 
 
@@ -584,10 +576,11 @@ fun ShiftDayPickers(
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(if (type in HALF_DAY_LEAVE_TYPES) "$type · 4시간" else type,
-                                    color = leaveColor(type), fontWeight = FontWeight.SemiBold)
+                                    color = leaveColor(type).readableOn(ThemeState.palette.card), fontWeight = FontWeight.SemiBold)
                                 leftLabel(l)?.let {
                                     Spacer(Modifier.width(8.dp))
-                                    Text(it, fontSize = 13.sp, color = if (l != null && l < 0) OverdueRed else TextSecondary)
+                                    Text(it, fontSize = 13.sp, color = if (l != null && l < 0) ThemeState.palette.plannerError
+                                        else ThemeState.palette.plannerSecondary)
                                 }
                             }
                         },
@@ -626,12 +619,15 @@ private fun HeaderChip(
     onClick: () -> Unit
 ) {
     val shape = RoundedCornerShape(50)
+    val palette = ThemeState.palette
+    val fill = palette.labelFill(color)
+    val ink = if (filled) color.readableOn(fill) else palette.plannerSecondary
     Row(
         modifier = Modifier
             .clip(shape)
             .then(
-                if (filled) Modifier.background(color.copy(alpha = 0.16f))
-                else Modifier.border(1.dp, TextTertiary.copy(alpha = 0.5f), shape)
+                if (filled) Modifier.background(fill)
+                else Modifier.border(1.dp, palette.plannerSecondary, shape)
             )
             .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(start = 8.dp, end = if (enabled) 3.dp else 8.dp, top = 3.dp, bottom = 3.dp),
@@ -645,32 +641,35 @@ private fun HeaderChip(
             text,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (filled) color else TextSecondary,
+            color = ink,
             maxLines = 1
         )
         if (enabled) {
             Icon(
                 androidx.compose.material.icons.Icons.Default.KeyboardArrowDown,
                 contentDescription = null,
-                tint = if (filled) color else TextTertiary,
+                tint = ink,
                 modifier = Modifier.size(14.dp)
             )
         }
     }
 }
 
-/** Round badge with the shift label (주 / 야 / 비 / 휴); tinted by the leave used. */
+/** The shift name stays in the title. Use the user's shift colour for the accompanying icon. */
 @Composable
-fun ShiftBadge(label: String, leave: String?) {
-    val tint = leave?.let { leaveColor(it) } ?: shiftColor(label) ?: ThemeState.accentColor
+private fun ShiftBadge(kind: String, tint: Color) {
+    val fill = ThemeState.palette.labelFill(tint)
+    val icon = when (kind) {
+        "주", "일근" -> Icons.Outlined.LightMode
+        "야" -> Icons.Outlined.Nightlight
+        "비", "휴" -> Icons.Outlined.Weekend
+        else -> Icons.Outlined.WorkOutline
+    }
     Box(
-        modifier = Modifier
-            .size(26.dp)
-            .clip(androidx.compose.foundation.shape.CircleShape)
-            .background(tint.copy(alpha = 0.16f)),
+        modifier = Modifier.size(30.dp).background(fill, RoundedCornerShape(10.dp)),
         contentAlignment = Alignment.Center
     ) {
-        Text(label.take(2), fontSize = if (label.length > 1) 10.sp else 12.sp, fontWeight = FontWeight.Bold, color = tint)
+        Icon(icon, null, tint = tint.readableOn(fill, 3f), modifier = Modifier.size(18.dp))
     }
 }
 
@@ -678,13 +677,15 @@ fun ShiftBadge(label: String, leave: String?) {
 @Composable
 fun LeaveChip(label: String, selected: Boolean, onClick: (() -> Unit)?, remaining: String? = null) {
     val c = leaveColor(label)
+    val palette = ThemeState.palette
+    val fill = palette.labelFill(c)
     val shape = RoundedCornerShape(10.dp)
     Box(
         modifier = Modifier
             .clip(shape)
-            .then(if (selected) Modifier.background(c) else Modifier.border(1.dp, TextTertiary.copy(alpha = 0.6f), shape))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 3.dp)
+            .then(if (selected) Modifier.background(fill) else Modifier.background(palette.surfaceVariant))
+            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         val over = remaining?.endsWith("초과") == true
         Text(
@@ -696,9 +697,9 @@ fun LeaveChip(label: String, selected: Boolean, onClick: (() -> Unit)?, remainin
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = when {
-                selected -> Color.White
-                over -> OverdueRed
-                else -> TextSecondary
+                selected -> c.readableOn(fill)
+                over -> palette.plannerError
+                else -> palette.plannerSecondary
             }
         )
     }

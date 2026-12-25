@@ -27,6 +27,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -88,6 +90,8 @@ import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.OverdueRed
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
+import com.bettertick.ui.theme.plannerSecondary
+import com.bettertick.ui.theme.readableOn
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -269,7 +273,7 @@ fun SelectedDatePanel(
     val insertAfterId = if (insertAt == others.size) others.lastOrNull()?.id else null
 
     Column(modifier = modifier.fillMaxWidth()) {
-        if (cozy) SelectedDateHeading(selectedDate, onShowMonth)
+        SelectedDateHeading(selectedDate, onShowMonth)
 
         // Each root and its descendants form one card. Keep row-level lazy keys
         // and drag bounds so crossing a card gap still supports reorder/nesting.
@@ -283,9 +287,10 @@ fun SelectedDatePanel(
             if (active.isEmpty() && done.isEmpty()) {
                 EmptyState(modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp)
                     .clip(shape)
-                    .background(DarkCard))
+                    .background(DarkCard)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 24.dp))
             } else {
                 LazyColumn(
                     modifier = Modifier
@@ -715,7 +720,7 @@ private fun CalendarReorderHandle(
             },
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Outlined.DragHandle, contentDescription = "순서 변경", tint = TextTertiary)
+        Icon(Icons.Outlined.DragHandle, contentDescription = "순서 변경", tint = ThemeState.palette.plannerSecondary)
     }
 }
 
@@ -910,22 +915,24 @@ private fun EmptyState(modifier: Modifier = Modifier) {
     ) {
         val sticker = ThemeState.styleSkin.stickerRes
         if (sticker != null) {
-            Image(painterResource(sticker), contentDescription = null, modifier = Modifier.size(52.dp))
+            Image(painterResource(sticker), contentDescription = null, modifier = Modifier.width(112.dp))
         } else {
-            Text(text = "\uD83D\uDCC5", fontSize = 56.sp)
+            Icon(Icons.Outlined.CalendarViewMonth, null, Modifier.size(42.dp),
+                tint = ThemeState.accentColor.readableOn(DarkCard, 3f))
         }
         Spacer(modifier = Modifier.height(12.dp))
         Text(
-            text = "이 날에는 일정이 없어요",
+            text = "이날은 일정이 없어요",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onBackground
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "오른쪽 아래 + 버튼으로 일정을 추가하세요",
+            text = "+ 버튼으로 일정을 추가해 보세요",
             style = MaterialTheme.typography.bodyMedium,
-            color = TextTertiary
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = ThemeState.palette.plannerSecondary
         )
     }
 }
@@ -948,7 +955,7 @@ private fun SelectedDateHeading(date: LocalDate, onShowMonth: (() -> Unit)?) {
         ) {
             Text(
                 text = remember(date) { date.format(detailDateFormat) },
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = TextPrimary,
                 maxLines = 1,
@@ -971,7 +978,10 @@ private fun SelectedDateHeading(date: LocalDate, onShowMonth: (() -> Unit)?) {
         if (onShowMonth == null) {
             Box(Modifier.padding(start = 8.dp).weight(.5f).height(1.dp).background(DividerColor))
         } else {
-            TextButton(onClick = onShowMonth, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            TextButton(onClick = onShowMonth, contentPadding = PaddingValues(horizontal = 8.dp),
+                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                    contentColor = ThemeState.accentColor.readableOn(ThemeState.palette.background)
+                )) {
                 Icon(Icons.Outlined.CalendarViewMonth, contentDescription = null,
                     modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
