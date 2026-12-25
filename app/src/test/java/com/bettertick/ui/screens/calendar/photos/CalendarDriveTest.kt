@@ -1,5 +1,6 @@
 package com.bettertick.ui.screens.calendar.photos
 
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -51,6 +52,61 @@ class CalendarDriveTest {
         assertNull(drive { 200 to """{"storageQuota":{"usage":"45"}}""" }.storage().fraction)
         assertNull(DriveStorage(5, 0, 2).fraction)
         assertEquals(1f, DriveStorage(17, 15, 5).fraction)
+    }
+
+    @Test fun usageReadsOnlyOwnedAlbumMetadataAndCountsEachPhotoOnce() = runBlocking {
+        var requests = 0
+        val api = drive { request ->
+            assertEquals("GET", request.method)
+            assertEquals("/drive/v3/files", request.url.encodedPath)
+            assertEquals("drive", request.url.queryParameter("spaces"))
+            val q = request.url.queryParameter("q").orEmpty()
+            assertTrue("'me' in owners" in q && "key='daydriftAlbum' and value='album_A'" in q)
+            assertTrue("mimeType = 'image/jpeg'" in q)
+            assertFalse("trashed = false" in q)
+            assertEquals("nextPageToken,incompleteSearch,files(id,trashed,quotaBytesUsed)", request.url.queryParameter("fields"))
+            when (requests++) {
+                0 -> {
+                    assertNull(request.url.queryParameter("pageToken"))
+                    200 to """{"files":[{"id":"active","quotaBytesUsed":"4294967296","trashed":false}],"nextPageToken":"a+b"}"""
+                }
+                1 -> {
+                    assertEquals("a+b", request.url.queryParameter("pageToken"))
+                    200 to """{"files":[],"nextPageToken":"last"}"""
+                }
+                else -> {
+                    assertEquals("last", request.url.queryParameter("pageToken"))
+                    200 to """{"files":[{"id":"active","quotaBytesUsed":"4294967296","trashed":false},
+                        {"id":"grouped","quotaBytesUsed":"4096","trashed":false},
+                        {"id":"trash","quotaBytesUsed":"2048","trashed":true}]}"""
+                }
+            }
+        }
+        assertEquals(DaydriftUsage(4294973440L, 2, 2048L), api.daydriftUsage())
+        assertEquals(3, requests)
+    }
+
+    @Test fun emptyAlbumAndPartialResultsAreDistinguished() = runBlocking {
+        assertEquals(DaydriftUsage(0, 0, 0), drive { 200 to """{"files":[]}""" }.daydriftUsage())
+        for (response in listOf(
+            503 to "{}",
+            200 to """{"files":[],"incompleteSearch":true}""",
+            200 to """{"files":[],"nextPageToken":"again"}""",
+            200 to """{"files":[{"id":"missing","trashed":false}]}""",
+            200 to """{"files":[{"id":"invalid","trashed":true,"quotaBytesUsed":"-1"}]}"""
+        )) {
+            var calls = 0
+            val api = drive {
+                when (++calls) {
+                    1 -> 200 to """{"files":[{"id":"a","quotaBytesUsed":"24","trashed":false}],"nextPageToken":"again"}"""
+                    2 -> response
+                    else -> throw AssertionError("Repeated page token")
+                }
+            }
+            val failure = try { api.daydriftUsage(); null } catch (e: Exception) { e }
+            assertNotNull("Must not report a partial album", failure)
+            assertEquals(2, calls)
+        }
     }
 
     @Test fun uploadAndOpenOnSecondDeviceUseCalendarDayAndPrivateFolder() {

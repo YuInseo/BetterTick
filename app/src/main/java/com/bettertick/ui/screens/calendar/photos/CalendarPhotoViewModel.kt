@@ -187,7 +187,12 @@ internal class CalendarPhotoViewModel @Inject constructor(
         if (storageAccount != null) {
             val quota = withContext(Dispatchers.IO) { api.storage() }
             check(sameUser())
+            // Show the account total immediately, even if paging the album takes
+            // longer or fails. Never show a partial album as a complete measurement.
             storage = quota
+            val usage = withContext(Dispatchers.IO) { api.daydriftUsage() }
+            check(sameUser())
+            storage = quota.copy(daydrift = usage)
             return
         }
         val list = withContext(Dispatchers.IO) { api.list() }

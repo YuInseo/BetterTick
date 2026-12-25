@@ -7,6 +7,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,11 +52,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.labelFill
 import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.GroupedCard
 import com.bettertick.ui.theme.OverdueRed
 import com.bettertick.ui.theme.TextSecondary
+import com.bettertick.ui.theme.readableOn
+import com.bettertick.ui.theme.controlOn
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,7 +74,8 @@ fun AccountScreen(
     onRename: suspend (String) -> Boolean,
     onSignOutAll: suspend () -> Unit,
     /** Deletes the account; null on success, else the reason it failed. */
-    onDeleteAccount: suspend () -> String?
+    onDeleteAccount: suspend () -> String?,
+    driveStorage: @Composable (String?) -> Unit = { DriveStorageCard(it) }
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -161,7 +169,7 @@ fun AccountScreen(
                 IconButton(onClick = onBack) {
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = "뒤로 가기",
                         tint = MaterialTheme.colorScheme.onBackground
                     )
                 }
@@ -197,22 +205,19 @@ fun AccountScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f)
                     )
-                    if (!photoUrl.isNullOrEmpty()) {
-                        AsyncImage(
-                            model = photoUrl,
-                            contentDescription = "Profile photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+                    val tint = ThemeState.accentColor
+                    val fill = ThemeState.palette.labelFill(tint)
+                    val fallback: @Composable () -> Unit = {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Person, null, tint = tint.controlOn(fill), modifier = Modifier.size(21.dp))
+                        }
+                    }
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(fill)) {
+                        if (photoUrl.isNullOrBlank()) fallback()
+                        else SubcomposeAsyncImage(
+                            model = photoUrl, contentDescription = "프로필 사진",
+                            contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+                            loading = { fallback() }, error = { fallback() }
                         )
                     }
                 }
@@ -256,7 +261,7 @@ fun AccountScreen(
                 }
             }
 
-            DriveStorageCard(if (isGoogleUser) email else null)
+            driveStorage(if (isGoogleUser) email else null)
             Spacer(modifier = Modifier.weight(1f))
         }
 
@@ -289,6 +294,7 @@ fun AccountScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AccountRow(
     title: String,
@@ -303,25 +309,20 @@ private fun AccountRow(
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f)
-        )
-        if (!value.isNullOrEmpty()) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextSecondary
-            )
-            Spacer(modifier = Modifier.width(8.dp))
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onBackground)
+            if (!value.isNullOrEmpty()) {
+                Text(value, style = MaterialTheme.typography.bodyMedium, color = TextSecondary.readableOn(GroupedCard))
+            }
         }
         if (showChevron) {
+            Spacer(modifier = Modifier.width(8.dp))
             Icon(
                 Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = TextSecondary,
+                tint = TextSecondary.controlOn(GroupedCard),
                 modifier = Modifier.size(20.dp)
             )
         }

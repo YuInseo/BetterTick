@@ -6,12 +6,15 @@ import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.SubdirectoryArrowRight
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -67,37 +70,86 @@ internal fun DriveStorageContent(
                 style = MaterialTheme.typography.bodySmall)
         } else {
             val fraction = storage.fraction
-            val total = storage.limit?.let { " / " + storageSize(it) }.orEmpty()
+            val total = storage.limit?.takeIf { it > 0 }?.let { " / " + storageSize(it) }.orEmpty()
             val drive = storage.driveUsed
+            val large = LocalDensity.current.fontScale > 1.3f
+            val percentage: @Composable () -> Unit = {
+                if (fraction != null) Text(
+                    if (fraction > 0f && fraction < .01f) "<1%" else "${(fraction * 100).roundToInt()}%",
+                    color = accent, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(storageSize(storage.used) + total, Modifier.weight(1f), color = TextPrimary,
+                Text(if (fraction == null) "Google 전체 사용량 · 한도 정보 없음" else "Google 전체 사용량",
+                    Modifier.weight(1f), color = quiet, style = MaterialTheme.typography.bodySmall)
+                if (large) percentage()
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(storageSize(storage.used) + total, Modifier.weight(1f).padding(end = 6.dp), color = TextPrimary,
                     style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                if (fraction != null) Text("${(fraction * 100).roundToInt()}%", color = accent,
-                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                if (!large) percentage()
             }
             if (fraction != null) {
                 Spacer(Modifier.height(9.dp))
+                val track = ThemeState.palette.labelFill(accent)
                 Box(Modifier.fillMaxWidth().height(9.dp).clip(CircleShape)
-                    .background(ThemeState.palette.labelFill(accent)).progressSemantics(fraction)) {
+                    .background(track).progressSemantics(fraction)) {
                     Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().clip(CircleShape)
-                        .background(if (drive == null) accent else accent.copy(alpha = .45f))) {
+                        .background(if (drive == null) accent.controlOn(track) else accent.copy(alpha = .6f).controlOn(track))) {
                         if (drive != null && storage.used > 0L) {
                             val share = (drive.toDouble() / storage.used).coerceIn(0.0, 1.0).toFloat()
-                            Box(Modifier.fillMaxWidth(share).fillMaxHeight().background(accent))
+                            Box(Modifier.fillMaxWidth(share).fillMaxHeight().background(accent.controlOn(track)))
                         }
                     }
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            val detail = if (drive == null) "Google 전체 사용량" else "Google 전체 사용량 중 Drive 파일 ${storageSize(drive)}"
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (drive != null && fraction != null) {
-                    Box(Modifier.size(8.dp).background(accent, CircleShape))
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(if (storage.limit == null) "$detail · 한도 정보 없음" else detail,
-                    color = quiet, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(12.dp))
+            if (drive != null) {
+                UsageRow("Drive 파일", storageSize(drive), nested = false)
+                Spacer(Modifier.height(6.dp))
             }
+            val album = storage.daydrift
+            when {
+                album != null -> {
+                    UsageRow("Daydrift 사진 ${album.activePhotos}장", storageSize(album.bytes), nested = drive != null)
+                    if (album.trashBytes > 0L) {
+                        Text("휴지통 ${storageSize(album.trashBytes)} 포함",
+                            Modifier.padding(start = if (drive != null) 22.dp else 0.dp, top = 3.dp),
+                            color = quiet, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                loading -> UsageRow("Daydrift 사진", "계산 중…", nested = drive != null)
+                else -> {
+                    UsageRow("Daydrift 사진", "확인 불가", nested = drive != null)
+                    TextButton(onClick = refresh, modifier = Modifier.align(Alignment.End)) {
+                        Text("다시 시도", color = accent)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UsageRow(label: String, value: String, nested: Boolean) {
+    val quiet = TextSecondary.readableOn(GroupedCard)
+    val accent = ThemeState.accentColor.readableOn(GroupedCard)
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        verticalAlignment = Alignment.CenterVertically) {
+        if (nested) {
+            val line = MaterialTheme.typography.bodyMedium.lineHeight
+            val top = with(LocalDensity.current) { ((line.toDp() - 16.dp) / 2).coerceAtLeast(0.dp) }
+            Icon(Icons.Outlined.SubdirectoryArrowRight, null,
+                Modifier.align(Alignment.Top).padding(top = top).size(16.dp), tint = quiet)
+            Spacer(Modifier.width(6.dp))
+        }
+        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, Modifier.padding(end = 8.dp), color = quiet, style = MaterialTheme.typography.bodyMedium)
+            Text(value, color = if (nested) accent else TextPrimary.readableOn(GroupedCard),
+                fontWeight = if (nested) FontWeight.SemiBold else FontWeight.Medium,
+                style = MaterialTheme.typography.bodyMedium)
         }
     }
 }

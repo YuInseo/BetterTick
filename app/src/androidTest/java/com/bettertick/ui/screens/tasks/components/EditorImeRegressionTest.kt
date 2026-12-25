@@ -47,6 +47,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.MonthWithAgenda
+import com.bettertick.ui.screens.calendar.photos.DaydriftUsage
+import com.bettertick.ui.screens.calendar.photos.DriveStorage
+import com.bettertick.ui.screens.more.DriveStorageContent
 import com.bettertick.ui.screens.calendar.photos.CalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.CalendarGallery
 import com.bettertick.ui.screens.calendar.photos.CalendarPhoto
@@ -1499,23 +1502,103 @@ class EditorImeRegressionTest {
 
     @Test fun driveStorageShowsGoogleTotalAndDriveFilesSeparately() {
         val gb = 1024L * 1024 * 1024
-        val storage = com.bettertick.ui.screens.calendar.photos.DriveStorage(9 * gb, 15 * gb, 4 * gb)
+        val storage = DriveStorage(9 * gb, 15 * gb, 4 * gb, DaydriftUsage(gb / 2, 20, gb / 8))
         var refreshes = 0
         compose.setContent {
             val large = Density(LocalDensity.current.density, fontScale = 2f)
             androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides large) {
                 BetterTickTheme {
                     Box(Modifier.widthIn(max = 320.dp)) {
-                        com.bettertick.ui.screens.more.DriveStorageContent(storage, false, null, null) { refreshes++ }
+                        DriveStorageContent(storage, false, null, null) { refreshes++ }
                     }
                 }
             }
         }
         compose.onNodeWithText("9 GB / 15 GB").assertIsDisplayed()
         compose.onNodeWithText("60%").assertIsDisplayed()
-        compose.onNodeWithText("Drive 파일 4 GB", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Drive 파일").assertIsDisplayed()
+        compose.onNodeWithText("4 GB").assertIsDisplayed()
+        compose.onNodeWithText("Daydrift 사진 20장").assertIsDisplayed()
+        compose.onNodeWithText("512 MB").assertIsDisplayed()
+        compose.onNodeWithText("휴지통 128 MB 포함").assertIsDisplayed()
         compose.onNodeWithContentDescription("저장용량 새로고침").performClick()
         compose.runOnIdle { assertEquals(1, refreshes) }
+    }
+
+    @Test fun accountShowsDaydriftUsageAndRetriesWithoutLosingTheQuota() {
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        val mb = 1024L * 1024
+        val quota = DriveStorage(242360 * mb, 5L * 1024 * 1024 * mb, 14561 * mb)
+        val storage = mutableStateOf(quota.copy(daydrift = DaydriftUsage(128 * mb, 42, 0)))
+        val loading = mutableStateOf(false)
+        var refreshed = false
+        fun snapshot(label: String) {
+            compose.onRoot().captureToImage()
+            capture("storage_$label")
+        }
+        fun show(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                        com.bettertick.ui.screens.more.AccountScreen(
+                            displayName = "서하늘", email = "daydrift.calendar@example.com", photoUrl = null,
+                            isGoogleUser = true, onBack = {}, onRename = { false }, onSignOutAll = {},
+                            onDeleteAccount = { error("unexpected delete") },
+                            driveStorage = {
+                                DriveStorageContent(storage.value, loading.value, null, null) { refreshed = true }
+                            }
+                        )
+                    }
+                }
+            }
+            show("이메일")
+            show("daydrift.calendar@example.com")
+            show("128 MB")
+            compose.onNodeWithText("Daydrift 사진 42장").assertIsDisplayed()
+            compose.onNodeWithText("5%").assertIsDisplayed()
+            snapshot("peach")
+            compose.runOnUiThread {
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+                storage.value = quota.copy(daydrift = DaydriftUsage(128 * mb, 37, 24 * mb))
+            }
+            show("휴지통 24 MB 포함")
+            snapshot("sage")
+            compose.runOnUiThread { storage.value = quota; loading.value = true }
+            show("계산 중…")
+            compose.onNodeWithText("0 B").assertDoesNotExist()
+            compose.runOnUiThread { loading.value = false }
+            show("다시 시도").performClick()
+            compose.runOnIdle { assertTrue(refreshed) }
+            show("14.22 GB")
+            show("다시 시도")
+            snapshot("retry")
+            compose.runOnUiThread {
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+                storage.value = DriveStorage(9 * mb, null, null, DaydriftUsage(0, 0, 0))
+            }
+            show("0 B")
+            compose.onNodeWithText("Daydrift 사진 0장").assertIsDisplayed()
+            compose.onNodeWithText("한도 정보 없음", substring = true).assertIsDisplayed()
+            snapshot("empty")
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
     }
 
     @Test fun selectedDayKeepsDateAndClockLabelsReadableWithLargeText() {

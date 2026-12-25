@@ -2,6 +2,8 @@ package com.bettertick.ui.screens.calendar.photos
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -31,7 +33,11 @@ internal data class PhotoGroup(val id: String, val date: LocalDate, val version:
     fun contains(photo: CalendarPhoto) = photo.date == date && photo.parentId == id
 }
 
-internal data class DriveStorage(val used: Long, val limit: Long?, val driveUsed: Long?) {
+internal data class DaydriftUsage(val bytes: Long, val activePhotos: Int, val trashBytes: Long)
+
+internal data class DriveStorage(
+    val used: Long, val limit: Long?, val driveUsed: Long?, val daydrift: DaydriftUsage? = null
+) {
     val fraction: Float? get() = limit?.takeIf { it > 0 }?.let {
         (used.toDouble() / it).coerceIn(0.0, 1.0).toFloat()
     }
@@ -79,6 +85,44 @@ internal class CalendarDrive(
         return DriveStorage(requireNotNull(bytes("usage")), bytes("limit"), bytes("usageInDrive"))
     }
 
+    private val ownedAlbumQuery = "'me' in owners and appProperties has { key='daydriftAlbum' and value='$album' }"
+
+    /** Drive counts trashed files towards quota. Read only usage metadata, including
+     * grouped and legacy photos, without loading the gallery or changing its state. */
+    suspend fun daydriftUsage(): DaydriftUsage {
+        var used = 0L
+        var trash = 0L
+        var count = 0
+        val seen = hashSetOf<String>()
+        val pages = hashSetOf<String>()
+        var page: String? = null
+        do {
+            currentCoroutineContext().ensureActive()
+            val url = "$API/files".toHttpUrl().newBuilder()
+                .addQueryParameter("q", "$ownedAlbumQuery and mimeType = 'image/jpeg'")
+                .addQueryParameter("spaces", "drive")
+                .addQueryParameter("pageSize", "1000")
+                .addQueryParameter("fields", "nextPageToken,incompleteSearch,files(id,trashed,quotaBytesUsed)")
+                .apply { page?.let { addQueryParameter("pageToken", it) } }.build()
+            val response = execute(Request.Builder().url(url))
+            check(response["incompleteSearch"]?.asBoolean != true)
+            for (entry in requireNotNull(response.getAsJsonArray("files"))) {
+                val file = entry.asJsonObject
+                val id = file["id"].asString
+                require(idPattern.matches(id))
+                if (!seen.add(id)) continue
+                // An unknown size must not appear to be a zero-byte file.
+                val bytes = requireNotNull(file["quotaBytesUsed"]?.asString?.toLongOrNull())
+                require(bytes >= 0L)
+                used = Math.addExact(used, bytes)
+                if (file["trashed"].asBoolean) trash += bytes else count++
+            }
+            page = response["nextPageToken"]?.takeUnless { it.isJsonNull }?.asString
+            if (!page.isNullOrBlank()) check(pages.add(page))
+        } while (!page.isNullOrBlank())
+        return DaydriftUsage(used, count, trash)
+    }
+
     fun list(): List<CalendarPhoto> {
         val discovered = mutableMapOf<Directory, String>()
         val photos = mutableListOf<CalendarPhoto>()
@@ -87,8 +131,7 @@ internal class CalendarDrive(
         var page: String? = null
         do {
             val url = "$API/files".toHttpUrl().newBuilder()
-                .addQueryParameter("q", "trashed = false and 'me' in owners and " +
-                    "appProperties has { key='daydriftAlbum' and value='$album' }")
+                .addQueryParameter("q", "trashed = false and $ownedAlbumQuery")
                 .addQueryParameter("spaces", "drive")
                 .addQueryParameter("pageSize", "1000")
                 .addQueryParameter("orderBy", "createdTime desc")
