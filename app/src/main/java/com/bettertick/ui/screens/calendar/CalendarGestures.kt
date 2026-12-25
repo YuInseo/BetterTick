@@ -54,12 +54,12 @@ internal suspend fun PointerInputScope.detectCalendarPinch(onZoom: (Float) -> Un
 internal fun Modifier.expandMonthOnDrag(reveal: MonthReveal, enabled: Boolean = true): Modifier {
     if (!enabled) return this
     val drag = remember(reveal) {
-        MonthDrag(reveal.threshold, reveal::pull, reveal::expand)
+        MonthDrag({ reveal.travel }, reveal::pull, reveal::expand)
     }
     return nestedScroll(drag).pointerInput(drag) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            drag.reset()
+            drag.reset(reveal.hold())
             try {
                 val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, overSlop ->
                     change.consume()
@@ -83,25 +83,26 @@ internal fun Modifier.expandMonthOnDrag(reveal: MonthReveal, enabled: Boolean = 
 }
 
 internal class MonthDrag(
-    private val threshold: Float,
-    private val onPull: (Float) -> Unit = {},
+    private val travel: () -> Float,
+    private val onPull: (Float) -> Unit,
     private val onExpand: () -> Unit
 ) : NestedScrollConnection {
     private var distance = 0f
     private var opened = false
 
-    fun reset() {
-        distance = 0f
+    fun reset(start: Float = 0f) {
+        distance = start
         opened = false
     }
 
     fun move(delta: Float) {
         if (opened) return
-        val next = (distance + delta).coerceIn(0f, threshold)
+        val end = travel()
+        val next = (distance + delta).coerceIn(0f, end)
         if (next == distance) return
         distance = next
         onPull(distance)
-        if (distance >= threshold) {
+        if (distance >= end) {
             opened = true
             onExpand()
         }
