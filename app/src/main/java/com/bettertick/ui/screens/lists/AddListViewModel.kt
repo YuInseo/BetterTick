@@ -19,9 +19,7 @@ class AddListViewModel @Inject constructor(
     val lists: StateFlow<List<TaskList>> = listRepository.observeLists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    suspend fun createList(list: TaskList) {
-        listRepository.addList(list)
-    }
+    suspend fun createList(list: TaskList): String = listRepository.addList(list)
 
     suspend fun updateList(list: TaskList) {
         listRepository.updateList(list)

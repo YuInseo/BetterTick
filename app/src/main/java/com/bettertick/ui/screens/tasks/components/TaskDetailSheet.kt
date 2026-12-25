@@ -413,6 +413,7 @@ fun TaskDetailSheet(
                     attachments = attachmentsList,
                     reminders = reminders,
                     listId = listId,
+                    kanbanColumn = if (listId == task.listId) task.kanbanColumn else "",
                     isPinned = isPinned,
                     isAbandoned = isAbandoned,
                     checkWholeSeries = checkWholeSeries,
@@ -1054,6 +1055,7 @@ fun TaskDetailSheet(
         MoveTaskListSheet(
             lists = lists,
             currentListId = listId,
+            hasSeries = !repeatRule.isNullOrBlank(),
             onDismiss = { showListPicker = false },
             onPick = { id -> listId = id; showListPicker = false }
         )

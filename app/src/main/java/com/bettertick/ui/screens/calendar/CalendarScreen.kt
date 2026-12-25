@@ -657,6 +657,7 @@ fun CalendarScreen(
                                     viewModel.toggleTaskCompleteOn(task, currentDate)
                                 },
                                 onTaskClick = {},
+                                lists = calLists,
                                 detailListName = { task -> viewModel.listNameFor(task.listId) },
                                 onUpdateTask = { updated -> viewModel.updateTask(updated) },
                                 onTogglePin = { occurrence ->

@@ -17,6 +17,24 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun listDestinationsHaveReadableLabelsAndFolderIcons() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            val accent = skin.accent(dark) ?: TickBlue
+            val selected = accent.readableOn(p.surface, 3.2f)
+            assertTrue(contrast(selected.swatchInk, selected) >= 3.0)
+            assertTrue(contrast(selected.readableOn(p.surfaceVariant), p.surfaceVariant) >= 4.5)
+            assertTrue(contrast(OverdueRed.readableOn(p.background), p.background) >= 4.5)
+            for (fill in listOf(p.surface, p.labelFill(accent), p.surfaceVariant)) {
+                assertTrue(contrast(accent.readableOn(fill), fill) >= 4.5)
+                assertTrue(contrast(p.textSecondary.readableOn(fill), fill) >= 4.5)
+                for (ink in listOf(Color.White, Color.Black, Color(0xFFFF8C00), fill)) {
+                    assertTrue(contrast(ink.readableOn(fill, 3.2f), fill) >= 3.0)
+                }
+            }
+        }
+    }
+
     @Test fun dateButtonsAndSelectedDayStayReadableAcrossSkins() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)
