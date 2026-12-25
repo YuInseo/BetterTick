@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.view.ViewGroup
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.descendants
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.Modifier
@@ -1354,6 +1355,55 @@ class EditorImeRegressionTest {
         compose.runOnIdle { assertEquals(1, added); assertEquals(day.value, opened) }
     }
 
+    @Test fun photoFailureCanRetryTheSameImageWithoutZoomingOrLosingThePage() {
+        val date = LocalDate.of(2026, 12, 26)
+        val photos = listOf(CalendarPhoto("offline", date, "1"), CalendarPhoto("next", date, "1"))
+        val context = instrumentation.targetContext
+        val file = java.io.File(context.cacheDir, "test-photo-" + java.util.UUID.randomUUID() + ".png")
+        val request = coil.request.ImageRequest.Builder(context).data(file).build()
+        val edits = PhotoEdits(emptyList(), null, null, { _, _, _, _ -> }, { _, _, _ -> },
+            { _, _ -> }, { _, _, _ -> })
+        fun waitFor(matcher: SemanticsMatcher) {
+            compose.waitUntil(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+        }
+        try {
+            compose.setContent {
+                BetterTickTheme {
+                    PhotoViewer(photos, 0,
+                        { if (it.id == "offline") request else com.bettertick.R.drawable.skin_garden_bear },
+                        {}, { fail("unexpected delete") }, { edits }, onRefresh = { fail("unexpected list refresh") })
+                }
+            }
+            val failure = hasText("사진을 열지 못했어요", substring = true)
+            waitFor(failure)
+            compose.onNode(failure).assertIsDisplayed()
+            capture("photo_failed")
+            compose.onNodeWithContentDescription("사진 확대").assertDoesNotExist()
+            compose.onNode(failure).performTouchInput { doubleClick() }
+            compose.onNodeWithContentDescription("원래 크기").assertDoesNotExist()
+            compose.onNode(failure).performTouchInput { swipeLeft() }
+            compose.onNodeWithText("2 / 2").assertIsDisplayed()
+            compose.onNodeWithContentDescription("사진 2").performTouchInput { swipeRight() }
+            waitFor(failure)
+            val retry = compose.onNodeWithText("다시 시도")
+            compose.onNodeWithText("사진 목록 새로고침").assertDoesNotExist()
+            retry.assertIsDisplayed().performClick()
+            waitFor(hasText("사진 목록 새로고침"))
+            capture("photo_persistent")
+            val bitmap = requireNotNull(context.getDrawable(com.bettertick.R.drawable.skin_peach_kitten)).toBitmap(400, 200)
+            file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            retry.assertIsDisplayed().performClick()
+            waitFor(hasContentDescription("사진 확대"))
+            compose.onNode(failure).assertDoesNotExist()
+            compose.onNodeWithText("1 / 2").assertIsDisplayed()
+            compose.onNodeWithContentDescription("사진 1").assertIsDisplayed().performTouchInput { doubleClick() }
+            compose.onNodeWithContentDescription("원래 크기").assertIsDisplayed()
+            capture("photo_recovered")
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun photoZoomDoesNotPageUntilResetAndEditsTheVisibleImage() {
         observeKeyboardWindows()
         val day = LocalDate.of(2026, 12, 25)
@@ -1408,6 +1458,60 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("그룹 없음").assertIsNotSelected()
         compose.onNodeWithText("저장").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(photos[1].copy(caption = "함께 먹은 소금빵", parentId = group.id), changed) }
+    }
+
+    @Test fun galleryCanRefreshAfterRepeatedFailuresAndReconnectWithLargeText() {
+        val date = LocalDate.of(2026, 12, 26)
+        val missing = CalendarPhoto("error", date, "1")
+        val album = CalendarAlbum(mapOf(date to listOf(missing)), { null }) { _, _ -> }
+        val empty = CalendarAlbum(emptyMap(), { null }) { _, _ -> }
+        val refreshes = mutableStateOf(0)
+        val message = "Google 인증 정보를 확인하지 못했어요. 공식 배포판에서 다시 시도해 주세요."
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+            }
+            compose.setContent {
+                val large = Density(LocalDensity.current.density, fontScale = 2f)
+                androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides large) {
+                    BetterTickTheme {
+                        CalendarGallery(if (refreshes.value == 0) album else empty, refreshes.value != 1, null,
+                            if (refreshes.value in 1..2) message else null,
+                            { refreshes.value++ }, { fail("unexpected gallery close") }, editsFor = {
+                                PhotoEdits(emptyList(), null, null, { _, _, _, _ -> }, { _, _, _ -> },
+                                    { _, _ -> }, { _, _, _ -> })
+                            }, onRemove = { fail("unexpected delete") })
+                    }
+                }
+            }
+            compose.onNodeWithContentDescription("사진을 불러오지 못했어요").performClick()
+            compose.onNodeWithText("다시 시도").performScrollTo().performClick()
+            compose.onNodeWithText("사진 목록 새로고침").performScrollTo().assertIsDisplayed().performClick()
+            compose.onNodeWithText("전체 사진").assertIsDisplayed()
+            compose.onNodeWithText("사진을 열지 못했어요").assertDoesNotExist()
+            compose.onNodeWithText(message).performScrollTo().assertIsDisplayed()
+            val connect = compose.onNodeWithText("Google Drive 연결").performScrollTo().assertIsDisplayed()
+            compose.waitForIdle()
+            capture("photo_connect")
+            connect.performClick()
+            compose.onNodeWithText("달력에 올린 사진이 아직 없어요").assertDoesNotExist()
+            compose.onNodeWithText("다시 시도").performScrollTo().performClick()
+            compose.onNodeWithText("달력에 올린 사진이 아직 없어요").performScrollTo().assertIsDisplayed()
+            compose.runOnIdle { assertEquals(3, refreshes.value) }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
     }
 
     @Test fun galleryOrdersCalendarDaysAndEditsOnlyTheVisibleDaysGroups() {

@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.luminance
 import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.ui.screens.calendar.components.calendarLeaveInk
 import com.bettertick.ui.screens.calendar.components.selectedDateBadgeTint
+import com.bettertick.ui.screens.calendar.photos.photoRetryAccent
 import com.bettertick.ui.screens.calendar.skinFilledChip
 import com.bettertick.ui.screens.calendar.CalendarChipStyle
 import com.bettertick.ui.screens.calendar.calendarChipColors
@@ -70,6 +71,7 @@ class StyleSkinTest {
                 val usage = accent.readableOn(card)
                 val track = p.labelFill(usage)
                 assertTrue("Daydrift usage", contrast(usage, card) >= 4.5)
+                assertTrue("Photo retry", contrast(photoRetryAccent(accent), Color.Black) >= 4.5)
                 assertTrue("Guide icons", contrast(accent.controlOn(p.surface), p.surface) >= 3.0)
                 val folder = accent.readableOn(p.surface).controlOn(p.surfaceVariant)
                 assertTrue("Drive folder", contrast(folder, p.surfaceVariant) >= 3.0)
