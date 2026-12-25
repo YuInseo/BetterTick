@@ -1,12 +1,12 @@
 package com.bettertick.ui.screens.more
 
-import com.bettertick.ui.theme.TextTertiary
-import com.bettertick.ui.theme.TickBlue
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,24 +14,27 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
@@ -48,20 +51,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bettertick.R
 import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.GroupedCard
-import com.bettertick.ui.theme.Orange
+import com.bettertick.ui.theme.StyleSkin
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.ThemeState
-import com.bettertick.ui.theme.StyleSkin
+import com.bettertick.ui.theme.TickBlue
+import com.bettertick.ui.theme.controlOn
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.skinHeader
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.testTag
 
 data class ThemeColor(
     val name: String,
@@ -86,7 +96,7 @@ data class ThemeColor(
 fun AppearanceScreen(
     onBack: () -> Unit
 ) {
-    val tabs = listOf("테마", "앱 아이콘", "표시")
+    val tabs = listOf("테마", "아이콘", "표시")
     var selectedTab by remember { mutableIntStateOf(0) }
     val themeColors = remember {
         listOf(
@@ -176,7 +186,6 @@ fun AppearanceScreen(
             )
         )
     }
-    var selectedTheme by remember { mutableStateOf(ThemeState.themeName) }
     var detailTheme by remember { mutableStateOf<ThemeColor?>(null) }
 
     // Show detail screen when a color is tapped — preview + apply.
@@ -187,7 +196,6 @@ fun AppearanceScreen(
             initialIndex = themeColors.indexOf(theme).coerceAtLeast(0),
             onBack = { detailTheme = null },
             onApply = { applied ->
-                selectedTheme = applied.name
                 ThemeState.applyTheme(
                     name = applied.name,
                     accent = applied.accentColor,
@@ -212,7 +220,7 @@ fun AppearanceScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = "뒤로",
                     tint = MaterialTheme.colorScheme.onBackground
                 )
             }
@@ -223,8 +231,9 @@ fun AppearanceScreen(
                 indicator = { tabPositions ->
                     if (selectedTab < tabPositions.size) {
                         TabRowDefaults.SecondaryIndicator(
-                            modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                            color = MaterialTheme.colorScheme.primary
+                            modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab])
+                                .padding(horizontal = 12.dp).clip(CircleShape),
+                            color = ThemeState.accentColor.controlOn(GroupedBackground)
                         )
                     }
                 },
@@ -235,14 +244,17 @@ fun AppearanceScreen(
                     Tab(
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
-                        text = {
-                            Text(
-                                text = title,
-                                fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
-                                color = if (selectedTab == index) MaterialTheme.colorScheme.onBackground else TextSecondary
-                            )
-                        }
-                    )
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selectedTab == index) MaterialTheme.colorScheme.onBackground
+                                else TextSecondary.readableOn(GroupedBackground),
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
@@ -251,7 +263,7 @@ fun AppearanceScreen(
         when (selectedTab) {
             0 -> ThemeTabContent(
                 themeColors = themeColors,
-                selectedTheme = selectedTheme,
+                selectedTheme = ThemeState.themeName,
                 onThemeSelected = { theme ->
                     detailTheme = theme
                 }
@@ -275,44 +287,16 @@ private fun ThemeTabContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Dark mode toggle
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(GroupedCard)
-                .clickable { ThemeState.updateFollowSystemDark(!ThemeState.followSystemDark) }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "시스템 어두운 모드 따르기",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.weight(1f)
-            )
-            androidx.compose.material3.Switch(
-                checked = ThemeState.followSystemDark,
-                onCheckedChange = { ThemeState.updateFollowSystemDark(it) },
-                colors = androidx.compose.material3.SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = TextTertiary,
-                    uncheckedBorderColor = Color.Transparent
-                )
-            )
-        }
-
+        FollowSystemRow()
         StyleSkinPanel()
 
-        // Color themes
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(GroupedCard)
-                .padding(16.dp)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
                 text = "색상 시리즈",
@@ -320,102 +304,168 @@ private fun ThemeTabContent(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Grid of theme colors - using rows instead of LazyVerticalGrid to avoid nested scroll
-            val rows = themeColors.chunked(4)
-            rows.forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    rowItems.forEach { theme ->
-                        ThemeColorCard(
-                            theme = theme,
-                            isSelected = theme.name == selectedTheme,
-                            onClick = { onThemeSelected(theme) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    // Fill remaining space if row is not full
-                    repeat(4 - rowItems.size) {
-                        Spacer(modifier = Modifier.weight(1f))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val fontScale = LocalDensity.current.fontScale
+                // Allow space for the longest Korean labels without shrinking the font.
+                val columns = ((maxWidth + 12.dp) / (66.dp * fontScale + 12.dp))
+                    .toInt().coerceIn(2, 4)
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    themeColors.chunked(columns).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            row.forEach { theme ->
+                                ThemeColorCard(
+                                    theme = theme,
+                                    isSelected = theme.name == selectedTheme,
+                                    onClick = { onThemeSelected(theme) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
             }
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(16.dp))
+@Composable
+private fun FollowSystemRow() {
+    val palette = ThemeState.palette
+    val enabled = ThemeState.followSystemDark
+    val track = ThemeState.accentColor.controlOn(GroupedCard)
+    val thumb = palette.textSecondary.controlOn(palette.surfaceVariant)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(GroupedCard)
+            .toggleable(enabled, role = Role.Switch, onValueChange = ThemeState::updateFollowSystemDark)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(Icons.Default.DarkMode, null, Modifier.size(20.dp), tint = track)
+        Text(
+            text = "기기 다크 모드 연동",
+            style = MaterialTheme.typography.bodyMedium.copy(lineBreak = LineBreak.Heading),
+            fontWeight = FontWeight.Medium,
+            color = palette.textPrimary,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = enabled,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = ThemeState.onAccentColor.controlOn(track),
+                checkedTrackColor = track,
+                uncheckedThumbColor = thumb,
+                uncheckedTrackColor = palette.surfaceVariant,
+                uncheckedBorderColor = thumb
+            )
+        )
     }
 }
 
 @Composable
 private fun StyleSkinPanel() {
+    val secondary = TextSecondary.readableOn(GroupedCard)
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
             .background(GroupedCard).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("스타일 스킨", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground)
-        Text("색상, 카드 모양, 일기장과 탭 디자인을 함께 꾸며요. 어두운 모드도 지원해요.",
-            style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-        StyleSkin.entries.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { skin ->
-                    StyleSkinCard(skin, Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("스타일 스킨", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground)
+            Text("카드, 탭, 일기장을 한 번에 꾸며요.",
+                style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading), color = secondary)
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
+            val compact = maxWidth < 218.dp * LocalDensity.current.fontScale
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                StyleSkin.entries.chunked(if (compact) 1 else 2).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { skin -> StyleSkinCard(skin, compact, Modifier.weight(1f)) }
+                    }
                 }
             }
         }
         if (ThemeState.styleSkin.isCozy) {
-            Text("기본 스타일로 돌아가면 이전 색상 테마가 복원돼요.",
-                style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+            Text("기본 스타일은 저장한 색상을 써요.",
+                style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading), color = secondary)
         }
     }
 }
 
 @Composable
-private fun StyleSkinCard(skin: StyleSkin, modifier: Modifier = Modifier) {
+private fun StyleSkinCard(skin: StyleSkin, compact: Boolean, modifier: Modifier = Modifier) {
     val dark = ThemeState.isDark
     val palette = skin.palette(dark)
-    val accent = skin.accent(dark) ?: ThemeState.colorThemeAccent
-    val selected = ThemeState.styleSkin == skin
+    val accent = (skin.accent(dark) ?: ThemeState.colorThemeAccent).controlOn(palette.background)
+    val active = ThemeState.styleSkin == skin
     val shape = RoundedCornerShape(16.dp)
-    Column(
+    Box(
         modifier = modifier.testTag("skin-${skin.key}").clip(shape)
             .background(palette.background)
-            .border(if (selected) 2.dp else 1.dp, if (selected) accent else palette.divider, shape)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = { ThemeState.applyStyleSkin(skin) })
-            .padding(9.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+            .border(if (active) 2.dp else 1.dp, if (active) accent else palette.divider, shape)
+            .selectable(selected = active, role = Role.RadioButton, onClick = { ThemeState.applyStyleSkin(skin) })
     ) {
-        Box(Modifier.fillMaxWidth().height(76.dp).clip(RoundedCornerShape(12.dp)).background(palette.card)) {
-            if (skin.isCozy) Box(Modifier.fillMaxWidth().height(22.dp).skinHeader(skin, dark))
-            Column(Modifier.align(Alignment.CenterStart).padding(start = 9.dp, top = if (skin.isCozy) 21.dp else 0.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(12.dp).clip(CircleShape).background(accent))
-                    Spacer(Modifier.width(5.dp))
-                    Box(Modifier.width(42.dp).height(5.dp).clip(CircleShape).background(palette.textSecondary))
-                }
-                Box(Modifier.width(60.dp).height(5.dp).clip(CircleShape).background(palette.divider))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    repeat(3) { index ->
-                        Box(Modifier.size(12.dp).clip(RoundedCornerShape(if (skin.isCozy) 5.dp else 2.dp))
-                            .background(if (index == 0) accent else palette.surfaceVariant))
-                    }
-                }
+        if (compact) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 30.dp)) {
+                SkinArtwork(skin, dark, Modifier.width(80.dp))
+                SkinCaption(skin, dark)
             }
-            if (skin.isCozy) Text(skin.mark, fontSize = 28.sp, color = accent,
-                modifier = Modifier.align(Alignment.CenterEnd).padding(top = 20.dp, end = 10.dp))
-            if (selected) {
-                Icon(Icons.Default.Check, contentDescription = "적용됨", tint = if (skin.isCozy) palette.textPrimary else accent,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 10.dp).size(16.dp))
+        } else {
+            Column {
+                SkinArtwork(skin, dark, Modifier.fillMaxWidth())
+                SkinCaption(skin, dark)
             }
         }
-        Text(skin.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, maxLines = 1)
-        Text(skin.subtitle, fontSize = 11.sp, color = palette.textSecondary, maxLines = 1)
+        if (active) {
+            SelectionBadge(accent, skin.onAccent(dark), Modifier.align(Alignment.TopEnd).padding(6.dp))
+        }
+    }
+}
+
+@Composable
+private fun SkinArtwork(skin: StyleSkin, dark: Boolean, modifier: Modifier) {
+    val sticker = skin.stickerRes
+    Box(
+        modifier.height(68.dp).then(
+            if (skin.isCozy) Modifier.skinHeader(skin, dark)
+            else Modifier.background(skin.palette(dark).card)
+        ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (sticker != null) {
+            Image(painterResource(sticker), null, Modifier.padding(horizontal = 6.dp).size(94.dp, 48.dp))
+        } else {
+            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(68.dp))
+        }
+    }
+}
+
+@Composable
+private fun SkinCaption(skin: StyleSkin, dark: Boolean) {
+    val palette = skin.palette(dark)
+    Column(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(skin.label, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+        Text(skin.subtitle, style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary.readableOn(palette.background))
+    }
+}
+
+@Composable
+private fun SelectionBadge(fill: Color, ink: Color, modifier: Modifier) {
+    Box(
+        modifier.size(22.dp).background(fill, CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = ink.controlOn(fill))
     }
 }
 
@@ -429,21 +479,23 @@ private fun ThemeColorCard(
     // Cache brush so it's not re-created on each recomposition.
     val brush = remember(theme) { Brush.linearGradient(theme.colors) }
 
+    val accent = ThemeState.accentColor.controlOn(GroupedCard)
     Column(
-        modifier = modifier,
+        modifier = modifier.clip(RoundedCornerShape(12.dp))
+            .semantics { selected = isSelected }
+            .clickable(role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
+                .aspectRatio(1.18f)
                 .clip(RoundedCornerShape(12.dp))
                 .then(
-                    if (isSelected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp))
+                    if (isSelected) Modifier.border(2.dp, accent, RoundedCornerShape(12.dp))
                     else Modifier
                 )
                 .background(brush = brush)
-                .clickable { onClick() }
         ) {
             // Vector landmark silhouette — bottom half of the card
             if (theme.cityLandmark != null) {
@@ -466,33 +518,21 @@ private fun ThemeColorCard(
                         .offset(x = 4.dp, y = 4.dp)
                 )
             }
-            // Selected check top-right
             if (isSelected) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-4).dp, y = 4.dp)
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.Check,
-                        contentDescription = "Selected",
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
+                SelectionBadge(
+                    accent, ThemeState.onAccentColor,
+                    Modifier.align(Alignment.TopEnd).padding(4.dp)
+                        .background(GroupedCard, CircleShape).padding(1.dp)
+                )
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = theme.name,
-            fontSize = 11.sp,
-            color = TextSecondary,
-            textAlign = TextAlign.Center,
-            maxLines = 1
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            color = if (isSelected) ThemeState.palette.textPrimary else TextSecondary.readableOn(GroupedCard),
+            textAlign = TextAlign.Center
         )
     }
 }

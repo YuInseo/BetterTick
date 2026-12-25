@@ -14,6 +14,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun appearanceControlsStayVisibleWithLightAndDarkSavedAccents() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val palette = skin.palette(dark)
+            val card = if (!dark && !skin.isCozy) Color.White else palette.card
+            val offThumb = palette.textSecondary.controlOn(palette.surfaceVariant)
+            assertTrue(contrast(offThumb, palette.surfaceVariant) >= 3.0)
+            assertTrue(contrast(offThumb, card) >= 3.0)
+            assertTrue(contrast(palette.textSecondary.readableOn(palette.background), palette.background) >= 4.5)
+            for (saved in listOf(Color.White, Color.Black, TickBlue, Color(0xFFD5DBDB), Color(0xFF28C76F))) {
+                for (surface in listOf(card, palette.background)) {
+                    val fill = (skin.accent(dark) ?: saved).controlOn(surface)
+                    val check = skin.onAccent(dark).controlOn(fill)
+                    assertTrue("$skin $dark border", contrast(fill, surface) >= 3.0)
+                    assertTrue("$skin $dark check", contrast(check, fill) >= 3.0)
+                }
+            }
+        }
+    }
+
     @Test fun plannerLabelsAndActionsStayReadableWithCustomColors() {
         val swatches = listOf(Color.White, Color.Black, Color.Yellow, TickBlue, PriorityMedium,
             PriorityHigh, Color(0xFF35B36A), Color(0xFF5C6BC0), Color(0xFFFFC4D6))
