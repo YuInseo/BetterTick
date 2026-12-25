@@ -14,6 +14,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun settingsOverviewKeepsProfileIconsAndActiveAppearanceReadable() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val palette = skin.palette(dark)
+            val grouped = !dark && !skin.isCozy
+            val page = if (grouped) Color(0xFFF3F4F6) else palette.background
+            val card = if (grouped) Color.White else palette.card
+            for (surface in listOf(page, card)) {
+                assertTrue(contrast(palette.textSecondary.readableOn(surface), surface) >= 4.5)
+            }
+            assertTrue(contrast(OverdueRed.readableOn(card), card) >= 4.5)
+            for (accent in listOfNotNull(skin.accent(dark), TickBlue, Color(0xFFD5DBDB), Color.White, Color.Black)) {
+                val fill = palette.labelFill(accent)
+                assertTrue("profile", contrast(accent.readableOn(fill), fill) >= 4.5)
+                assertTrue("settings icon", contrast(accent.controlOn(fill), fill) >= 3.0)
+                assertTrue("theme name", contrast(accent.readableOn(card), card) >= 4.5)
+                assertTrue("theme outline", contrast(accent.controlOn(card), card) >= 3.0)
+            }
+        }
+    }
+
     @Test fun searchTextAndControlsKeepContrastAcrossSkins() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)

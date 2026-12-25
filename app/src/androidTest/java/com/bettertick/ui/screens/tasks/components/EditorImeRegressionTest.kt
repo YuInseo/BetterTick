@@ -133,6 +133,86 @@ class EditorImeRegressionTest {
         compose.waitForIdle()
     }
 
+    @Test fun settingsOverviewKeepsAllDestinationsAndSignOutConfirmation() {
+        val oldSkin = ThemeState.styleSkin
+        val oldDark = ThemeState.darkTheme
+        val oldFollow = ThemeState.followSystemDark
+        val oldName = ThemeState.themeName
+        val oldAccent = ThemeState.colorThemeAccent
+        val displayName = mutableStateOf("서하늘")
+        var opened = ""
+        var signedOut = false
+        fun snapshot(name: String) {
+            compose.onRoot().captureToImage()
+            capture("settings_$name")
+        }
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyStyleSkin(StyleSkin.CLASSIC)
+                ThemeState.applyTheme("진주색", androidx.compose.ui.graphics.Color(0xFFD5DBDB), false)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    com.bettertick.ui.screens.more.MoreScreen(
+                        userName = displayName.value, userPhotoUrl = null,
+                        onSignOut = { signedOut = true },
+                        onNavigateToAccount = { opened = "계정" },
+                        onNavigateToGeneral = { opened = "일반" },
+                        onNavigateToAppearance = { opened = "외관" },
+                        onNavigateToTabBar = { opened = "탭 바" },
+                        onNavigateToWidgets = { opened = "위젯" },
+                        onNavigateToSmartLists = { opened = "스마트 목록" },
+                        onNavigateToDateTime = { opened = "날짜 & 시간" },
+                        onNavigateToSounds = { opened = "사운드 & 알림" }
+                    )
+                }
+            }
+            compose.onNodeWithText("진주색").assertIsDisplayed()
+            compose.onNodeWithContentDescription("일반").assertDoesNotExist()
+            snapshot("pearl")
+            compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.PEACH) }
+            compose.onNodeWithText(StyleSkin.PEACH.label).assertIsDisplayed()
+            snapshot("peach")
+            compose.runOnUiThread {
+                ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+            }
+            compose.onNodeWithText(StyleSkin.LAVENDER.label).assertIsDisplayed()
+            snapshot("lavender")
+            compose.runOnUiThread {
+                displayName.value = "하늘의 작은 정원에서 보내는 하루"
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+            }
+            snapshot("long")
+            compose.onNodeWithText(displayName.value).performClick()
+            compose.runOnIdle { assertEquals("계정", opened) }
+            for (label in listOf("일반", "외관", "탭 바", "스마트 목록", "날짜 & 시간", "사운드 & 알림", "위젯")) {
+                compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
+                compose.runOnIdle { assertEquals(label, opened) }
+            }
+            compose.onNodeWithText("업데이트 확인").performScrollTo().assertIsEnabled()
+            compose.onNodeWithText("로그아웃").performScrollTo().assertIsDisplayed()
+            snapshot("bottom")
+            compose.onNodeWithText("로그아웃").performClick()
+            compose.onNodeWithText("로그아웃할까요?").assertIsDisplayed()
+            compose.onNodeWithText("취소").performClick()
+            compose.runOnIdle {
+                assertFalse(signedOut)
+                assertEquals(StyleSkin.SAGE, ThemeState.styleSkin)
+                assertEquals(TickBlue, ThemeState.colorThemeAccent)
+                displayName.value = ""
+            }
+            compose.onNodeWithText("내 계정").performScrollTo().assertIsDisplayed()
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(oldName, oldAccent, oldDark)
+                ThemeState.updateFollowSystemDark(oldFollow)
+                ThemeState.applyStyleSkin(oldSkin)
+            }
+        }
+    }
+
     @Test fun colorPreviewReflectsSavedAccentAndKeepsChangesLocalUntilApply() {
         val oldName = ThemeState.themeName
         val oldSkin = ThemeState.styleSkin
