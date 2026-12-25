@@ -102,7 +102,8 @@ class StyleSkinTest {
             assertTrue("photo conflict", contrast(OverdueRed.readableOn(p.surface), p.surface) >= 4.5)
             for (accent in listOfNotNull(skin.accent(dark), Color.White, Color.Black, Color(0xFFD5DBDB), TickBlue)) {
                 val fill = p.labelFill(accent)
-                assertTrue(contrast(accent.readableOn(fill), fill) >= 4.5)
+                assertTrue("group draft notice", contrast(p.textPrimary.readableOn(fill), fill) >= 4.5)
+                assertTrue("save group copy", contrast(accent.readableOn(fill), fill) >= 4.5)
                 assertTrue(contrast(accent.controlOn(fill), fill) >= 3.0)
                 assertTrue(contrast(accent.readableOn(p.background), p.background) >= 4.5)
                 assertTrue(contrast(p.surface, accent.readableOn(p.surface)) >= 4.5)

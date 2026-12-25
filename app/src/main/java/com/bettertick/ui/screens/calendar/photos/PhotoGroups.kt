@@ -96,7 +96,7 @@ internal fun DayGroups(
     val p = ThemeState.palette
     val accent = ThemeState.accentColor.readableOn(p.surface)
     var create by rememberSaveable { mutableStateOf(false) }
-    var rename by rememberSaveable { mutableStateOf(false) }
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var choose by rememberSaveable { mutableStateOf(false) }
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -112,7 +112,7 @@ internal fun DayGroups(
             Text(selected.details.name, Modifier.weight(1f).padding(horizontal = 8.dp),
                 style = MaterialTheme.typography.titleMedium, color = p.textPrimary)
             Text("${photos.count(selected::contains)}장", color = accent, style = MaterialTheme.typography.labelLarge)
-            IconButton(onClick = { rename = true }) { Icon(Icons.Outlined.Edit, "그룹 편집", tint = accent) }
+            IconButton(onClick = { editingId = selected.id }) { Icon(Icons.Outlined.Edit, "그룹 편집", tint = accent) }
         }
         if (selected.details.description.isNotBlank()) Text(selected.details.description,
             Modifier.heightIn(max = 100.dp).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
@@ -125,10 +125,11 @@ internal fun DayGroups(
         if (choose) GroupPhotoPicker(edits, selected, photos, album) { choose = false }
     }
     Spacer(Modifier.height(10.dp))
-    if (create || (rename && selected != null)) {
-        GroupEditor(if (create) null else selected, edits, onDismiss = { create = false; rename = false }) {
+    // Keep the editor mounted even if a refresh removes the selected group.
+    if (create || editingId != null) {
+        GroupEditor(editingId, edits, onDismiss = { create = false; editingId = null }) {
             create = false
-            rename = false
+            editingId = null
             onSelect(it?.id)
         }
     }
@@ -137,7 +138,7 @@ internal fun DayGroups(
 @Composable
 private fun EditDialog(
     title: String, edits: PhotoEdits, canSave: Boolean, onDismiss: () -> Unit, onSave: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit
+    showConflict: Boolean = false, content: @Composable ColumnScope.() -> Unit
 ) {
     val p = ThemeState.palette
     val accent = ThemeState.accentColor.readableOn(p.surface)
@@ -158,7 +159,9 @@ private fun EditDialog(
                             else Text("저장")
                         }
                     }
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)
+                    val scroll = rememberScrollState()
+                    LaunchedEffect(showConflict) { if (showConflict) scroll.scrollTo(0) }
+                    Column(Modifier.verticalScroll(scroll).padding(horizontal = 16.dp)
                         .padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (busy) Text(edits.progress.orEmpty(), color = accent)
                         else edits.message?.let { Text(it, color = MaterialTheme.colorScheme.error.readableOn(p.surface)) }
@@ -187,17 +190,36 @@ private fun DetailField(label: String, value: String, limit: Int, onChange: (Str
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GroupEditor(
-    original: PhotoGroup?, edits: PhotoEdits, onDismiss: () -> Unit, onSaved: (PhotoGroup?) -> Unit
+    editingId: String?, edits: PhotoEdits, onDismiss: () -> Unit, onSaved: (PhotoGroup?) -> Unit
 ) {
     val p = ThemeState.palette
     val accent = ThemeState.accentColor
-    var name by rememberSaveable(original?.id) { mutableStateOf(original?.details?.name.orEmpty()) }
-    var description by rememberSaveable(original?.id) { mutableStateOf(original?.details?.description.orEmpty()) }
-    var icon by rememberSaveable(original?.id) { mutableStateOf(original?.details?.icon ?: "album") }
-    var ask by remember { mutableStateOf(false) }
-    EditDialog(if (original == null) "새 그룹" else "그룹 편집", edits,
-        name.isNotBlank() && name.length <= 60 && description.length <= 1000,
-        onDismiss, { edits.saveGroup(original, GroupDetails(name.trim(), description.trim(), icon), onSaved) }) {
+    val original = edits.groups.find { it.id == editingId }
+    // A refresh can replace the group while the draft still describes its previous version.
+    val version = rememberSaveable(editingId) { original?.version.orEmpty() }
+    val changed = editingId != null && (original == null || original.version != version)
+    var name by rememberSaveable(editingId) { mutableStateOf(original?.details?.name.orEmpty()) }
+    var description by rememberSaveable(editingId) { mutableStateOf(original?.details?.description.orEmpty()) }
+    var icon by rememberSaveable(editingId) { mutableStateOf(original?.details?.icon ?: "album") }
+    var ask by remember(original?.version) { mutableStateOf(false) }
+    val valid = name.isNotBlank() && name.length <= 60 && description.length <= 1000
+    fun details() = GroupDetails(name.trim(), description.trim(), icon)
+    EditDialog(if (editingId == null) "새 그룹" else "그룹 편집", edits, valid && !changed,
+        onDismiss, { edits.saveGroup(original, details(), onSaved) }, showConflict = changed) {
+        if (changed) {
+            val fill = p.labelFill(accent)
+            Column(Modifier.fillMaxWidth().background(fill, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp).padding(top = 12.dp)) {
+                val reason = if (original == null) "그룹이 사라졌어요." else "그룹이 바뀌었어요."
+                Text("$reason\n사진은 그대로 두고 그룹 정보만 저장해요.",
+                    color = p.textPrimary.readableOn(fill), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = { edits.saveGroup(null, details(), onSaved) },
+                    enabled = valid && edits.progress == null, modifier = Modifier.align(Alignment.End),
+                    colors = ButtonDefaults.textButtonColors(contentColor = accent.readableOn(fill))) {
+                    Text("새 그룹으로 저장")
+                }
+            }
+        }
         DetailField("그룹 이름", name, 60) { name = it }
         Text("아이콘", style = MaterialTheme.typography.titleSmall)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -212,11 +234,11 @@ private fun GroupEditor(
             }
         }
         DetailField("그룹 설명", description, 1000) { description = it }
-        if (original != null) TextButton(onClick = { ask = true }, enabled = edits.progress == null) {
+        if (original != null && !changed) TextButton(onClick = { ask = true }, enabled = edits.progress == null) {
             Text("그룹 해제", color = MaterialTheme.colorScheme.error.readableOn(p.surface))
         }
     }
-    if (original != null && ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = p.surface,
+    if (original != null && !changed && ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = p.surface,
         title = { Text("그룹을 해제할까요?") },
         text = { Text("달력에서 이 그룹만 사라져요. 날짜별 사진과 설명, Drive 폴더는 그대로 남아요.") },
         confirmButton = { TextButton(onClick = {
@@ -235,15 +257,20 @@ internal fun PhotoEditor(photo: CalendarPhoto, edits: PhotoEdits, onDismiss: () 
     var caption by rememberSaveable(photo.id) { mutableStateOf(photo.caption) }
     var groupId by rememberSaveable(photo.id) { mutableStateOf(edits.groups.find { it.contains(photo) }?.id) }
     var create by rememberSaveable { mutableStateOf(false) }
-    EditDialog("사진 정보", edits, !changed && (caption.length <= 1000 || caption == photo.caption) &&
-        (groupId == null || edits.groups.any { it.id == groupId }), onDismiss,
-        { edits.save(photo, caption, groupId, onDismiss) }) {
+    val missingGroup = groupId != null && edits.groups.none { it.id == groupId }
+    EditDialog("사진 정보", edits, !changed && !missingGroup && (caption.length <= 1000 || caption == photo.caption), onDismiss,
+        { edits.save(photo, caption, groupId, onDismiss) }, showConflict = changed) {
         if (changed) Text("다른 기기에서 사진 정보가 바뀌었어요. 작성한 설명을 복사한 뒤 사진을 다시 열어 주세요.",
             color = MaterialTheme.colorScheme.error.readableOn(ThemeState.palette.surface))
         DetailField("사진 설명", caption, 1000) { caption = it }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("그룹", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             NewGroupButton { create = true }
+        }
+        if (missingGroup && !changed) {
+            val p = ThemeState.palette
+            Text("선택한 그룹이 사라졌어요. 그룹을 다시 선택하거나 ‘그룹 없음’을 눌러 주세요.",
+                style = MaterialTheme.typography.bodyMedium, color = p.textSecondary.readableOn(p.surface))
         }
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {

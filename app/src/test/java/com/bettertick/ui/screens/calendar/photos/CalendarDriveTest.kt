@@ -303,6 +303,52 @@ class CalendarDriveTest {
         assertEquals(403, assertThrows(DriveError::class.java) { shared.upload(day, byteArrayOf(1), group) }.status)
     }
 
+    @Test fun staleGroupEditAndRemovalReloadOnceWithoutRetryingTheWrite() = runBlocking {
+        val newer = groupFile.replace("\"3\"", "\"4\"")
+        for (gone in listOf(false, true)) {
+            val requests = mutableListOf<String>()
+            val client = drive { request ->
+                assertEquals("GET", request.method)
+                val path = request.url.encodedPath
+                requests.add(path)
+                if (path.endsWith("/buns")) {
+                    if (gone) 404 to "{}" else 200 to newer
+                } else if (gone) 200 to """{"files":[$photo]}"""
+                else 200 to """{"files":[$photo,$newer]}"""
+            }
+            var refreshed = false
+            val result = client.editGroupOrRefresh(group, { photos, groups ->
+                assertEquals(listOf(item), photos)
+                assertEquals(if (gone) emptyList() else listOf(group.copy(version = "4")), groups)
+                refreshed = true
+            }) {
+                if (gone) dissolve(group) else saveGroup(day, group, groupDetails.copy(name = "새 이름"))
+            }
+            assertNull(result)
+            assertTrue(refreshed)
+            assertEquals(listOf("/drive/v3/files/buns", "/drive/v3/files"), requests)
+        }
+    }
+
+    @Test fun groupRecoveryDoesNotMaskPermissionErrorsOrUnconfirmedConflicts() = runBlocking {
+        for (status in listOf(403, 409, 503)) {
+            var reads = 0
+            val client = drive {
+                assertEquals("GET", it.method)
+                if (it.url.encodedPath.endsWith("/buns")) status to "{}"
+                else {
+                    reads++
+                    200 to """{"files":[$groupFile]}"""
+                }
+            }
+            val error = runCatching {
+                client.editGroupOrRefresh(group, { _, _ -> fail("no confirmed change") }) { dissolve(group) }
+            }.exceptionOrNull()
+            assertEquals(status, (error as DriveError).status)
+            assertEquals(if (status == 409) 1 else 0, reads)
+        }
+    }
+
     @Test fun folderEditsAndDissolveNeverTrashTheFolderOrItsImages() {
         val verbs = mutableListOf<String>()
         val client = drive { request ->

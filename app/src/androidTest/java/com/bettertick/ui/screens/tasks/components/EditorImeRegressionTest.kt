@@ -2406,6 +2406,112 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun groupDraftSurvivesDriveChangesAndSavesOnlyAsANewGroup() {
+        val day = LocalDate.of(2026, 12, 25)
+        val group = PhotoGroup("lake", day, "1", GroupDetails("산책", "겨울", "nature"))
+        val groups = mutableStateOf(listOf(group))
+        val album = CalendarAlbum(emptyMap(), { null }) { _, _ -> }
+        val guide = PhotoUploadGuide(instrumentation.targetContext.getSharedPreferences("photo-group-test", 0), "test-album")
+        val restore = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        var copy: GroupDetails? = null
+        var selected: String? = null
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            restore.setContent {
+                BetterTickTheme {
+                    val edits = PhotoEdits(groups.value, null, null, { _, _, _, _ -> },
+                        { original, details, saved ->
+                            assertNull(original)
+                            copy = details
+                            saved(PhotoGroup("new", day, "1", details))
+                        }, { _, _ -> fail("stale group") }, { _, _, _ -> })
+                    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                        DayPhotoSheet(day, emptyList(), album, "album@example.com", true, null, null,
+                            {}, {}, {}, {}, guide, edits, groups.value.firstOrNull()) { selected = it }
+                    }
+                }
+            }
+            compose.onNodeWithContentDescription("그룹 편집").performScrollTo().performClick()
+            compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("호숫가")
+            compose.onNodeWithContentDescription("하트").performScrollTo().performClick()
+            compose.onAllNodes(hasSetTextAction())[1].performScrollTo().performTextReplacement("첫눈이 내린 날")
+            restore.emulateSavedInstanceStateRestore()
+            compose.onNodeWithText("저장").assertIsEnabled()
+            compose.onNodeWithText("그룹 해제").performScrollTo().performClick()
+            compose.onNodeWithText("해제").assertIsDisplayed()
+            compose.runOnIdle {
+                groups.value = listOf(group.copy(version = "2", details = group.details.copy(name = "새 이름")))
+            }
+            compose.onNodeWithText("저장").assertIsNotEnabled()
+            compose.onNodeWithText("해제").assertDoesNotExist()
+            compose.onNodeWithText("그룹 해제").assertDoesNotExist()
+            compose.onNodeWithText("호숫가").assertExists()
+            compose.onNodeWithText("첫눈이 내린 날").assertExists()
+            val saveCopy = compose.onNodeWithText("새 그룹으로 저장")
+            compose.onNodeWithText("그룹이 바뀌었어요.", substring = true).assertIsDisplayed()
+            saveCopy.assertIsDisplayed()
+            capture("draft_dark")
+            compose.runOnIdle {
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+                groups.value = emptyList()
+            }
+            restore.emulateSavedInstanceStateRestore()
+            compose.onNodeWithText("저장").assertIsNotEnabled()
+            compose.onNodeWithContentDescription("하트").assertIsSelected()
+            compose.onNodeWithText("첫눈이 내린 날").assertExists()
+            compose.onNodeWithText("그룹이 사라졌어요.", substring = true).assertIsDisplayed()
+            saveCopy.assertIsDisplayed()
+            capture("draft_light")
+            saveCopy.performClick()
+            compose.runOnIdle {
+                assertEquals(GroupDetails("호숫가", "첫눈이 내린 날", "heart"), copy)
+                assertEquals("new", selected)
+            }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
+    }
+
+    @Test fun retiredPhotoGroupExplainsHowToSaveTheCaption() {
+        val photo = CalendarPhoto("morning", LocalDate.of(2026, 12, 25), "1", parentId = "bread")
+        val groups = mutableStateOf(listOf(PhotoGroup("bread", photo.date, "1", GroupDetails("빵집", "", "cafe"))))
+        var saved = false
+        compose.setContent {
+            BetterTickTheme {
+                val edits = PhotoEdits(groups.value, null, null, { _, text, id, done ->
+                    assertNull(id)
+                    assertEquals("아침 산책", text)
+                    saved = true
+                    done()
+                }, { _, _, _ -> }, { _, _ -> }, { _, _, _ -> })
+                PhotoViewer(listOf(photo), 0, { com.bettertick.R.drawable.skin_peach_kitten }, {}, {}, { edits })
+            }
+        }
+        compose.onNodeWithContentDescription("사진 정보 편집").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("아침 산책")
+        compose.runOnIdle { groups.value = emptyList() }
+        compose.onNodeWithText("저장").assertIsNotEnabled()
+        compose.onNodeWithText("다시 선택", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("그룹 없음").performScrollTo().performClick()
+        compose.onNodeWithText("다시 선택", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("저장").assertIsEnabled().performClick()
+        compose.runOnIdle { assertTrue(saved) }
+    }
+
     @Test fun photoGroupsSupportLargeTextAndMultipleSelections() {
         val day = LocalDate.of(2026, 12, 25)
         val photos = listOf(CalendarPhoto("first", day, "1"), CalendarPhoto("next", day, "1"))
