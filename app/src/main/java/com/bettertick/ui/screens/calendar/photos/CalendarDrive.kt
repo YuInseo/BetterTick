@@ -17,9 +17,18 @@ private const val FOLDER = "application/vnd.google-apps.folder"
 private val idPattern = Regex("[A-Za-z0-9_-]{1,256}")
 private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-internal data class CalendarPhoto(val id: String, val date: LocalDate, val version: String) {
+internal data class CalendarPhoto(
+    val id: String, val date: LocalDate, val version: String,
+    val caption: String = "", val parentId: String? = null
+) {
     init { require(idPattern.matches(id)) }
     val url get() = "https://www.googleapis.com/drive/v3/files/$id?alt=media"
+}
+
+internal data class GroupDetails(val name: String, val description: String, val icon: String)
+internal data class PhotoGroup(val id: String, val date: LocalDate, val version: String, val details: GroupDetails) {
+    init { require(idPattern.matches(id)) }
+    fun contains(photo: CalendarPhoto) = photo.date == date && photo.parentId == id
 }
 
 internal class DriveError(val status: Int) : IOException("Drive HTTP $status")
@@ -33,6 +42,8 @@ internal class CalendarDrive(
 ) {
     init { require(idPattern.matches(album)) }
     private var folderId: String? = null
+    var groups: List<PhotoGroup> = emptyList()
+        private set
 
     companion object {
         private const val API = "https://www.googleapis.com/drive/v3"
@@ -55,6 +66,7 @@ internal class CalendarDrive(
 
     fun list(): List<CalendarPhoto> {
         val photos = mutableListOf<CalendarPhoto>()
+        val folders = mutableListOf<PhotoGroup>()
         var folder: String? = null
         var page: String? = null
         do {
@@ -64,7 +76,7 @@ internal class CalendarDrive(
                 .addQueryParameter("spaces", "drive")
                 .addQueryParameter("pageSize", "1000")
                 .addQueryParameter("orderBy", "createdTime desc")
-                .addQueryParameter("fields", "nextPageToken,files(id,mimeType,appProperties,version,shared)")
+                .addQueryParameter("fields", "nextPageToken,files(id,name,description,parents,mimeType,appProperties,version,shared)")
                 .apply { page?.let { addQueryParameter("pageToken", it) } }.build()
             val result = execute(Request.Builder().url(url))
             for (entry in result.getAsJsonArray("files")) {
@@ -73,18 +85,31 @@ internal class CalendarDrive(
                 if (!idPattern.matches(id)) continue
                 val props = file.getAsJsonObject("appProperties") ?: continue
                 if (props["daydriftAlbum"]?.asString != album) continue
-                when (file["mimeType"]?.asString) {
-                    FOLDER -> if (folder == null && file["shared"]?.asBoolean == false) folder = id
+                val mime = file["mimeType"]?.asString
+                val day = props["date"]?.asString
+                if (day == null) {
+                    if (mime == FOLDER && folder == null && file["shared"]?.asBoolean == false) folder = id
+                    continue
+                }
+                val date = runCatching { LocalDate.parse(day) }.getOrNull() ?: continue
+                val version = file["version"]?.asString.orEmpty()
+                val description = file["description"]?.asString.orEmpty()
+                when (mime) {
+                    FOLDER -> if (props["daydriftGroup"]?.asString == "active") {
+                        val name = file["name"]?.asString ?: continue
+                        val icon = props["icon"]?.asString.orEmpty()
+                        folders += PhotoGroup(id, date, version, GroupDetails(name, description, icon))
+                    }
                     "image/jpeg" -> {
-                        val day = props["date"]?.asString ?: continue
-                        val date = runCatching { LocalDate.parse(day) }.getOrNull() ?: continue
-                        photos += CalendarPhoto(id, date, file["version"]?.asString.orEmpty())
+                        val parent = file.getAsJsonArray("parents")?.firstOrNull()?.asString
+                        photos += CalendarPhoto(id, date, version, description, parent)
                     }
                 }
             }
             page = result["nextPageToken"]?.asString
         } while (!page.isNullOrBlank())
         folderId = folder
+        groups = folders.distinctBy { it.id }
         return photos.distinctBy { it.id }
     }
 
@@ -113,11 +138,78 @@ internal class CalendarDrive(
         return id
     }
 
-    fun upload(date: LocalDate, jpeg: ByteArray): CalendarPhoto {
+    // Re-read the owner, album and version before changing a Drive item. Never
+    // publish a caption or move a photo into a folder that has become shared.
+    private fun verify(id: String, day: LocalDate, version: String?, group: Boolean) {
+        require(idPattern.matches(id))
+        val file = execute(Request.Builder().url(
+            "$API/files/$id?fields=shared,trashed,ownedByMe,appProperties,version,mimeType"))
+        if (file["shared"]?.asBoolean != false || file["ownedByMe"]?.asBoolean != true) throw DriveError(403)
+        val props = file.getAsJsonObject("appProperties")
+        if (file["trashed"]?.asBoolean != false || props?.get("daydriftAlbum")?.asString != album ||
+            props["date"]?.asString != day.toString() || (version != null && file["version"]?.asString != version) ||
+            file["mimeType"]?.asString != (if (group) FOLDER else "image/jpeg") ||
+            (group && props["daydriftGroup"]?.asString != "active")) throw DriveError(409)
+    }
+
+    private fun destination(date: LocalDate, group: PhotoGroup?): String {
+        if (group == null) return folder()
+        require(date == group.date)
+        verify(group.id, date, version = null, group = true)
+        return group.id
+    }
+
+    fun saveGroup(date: LocalDate, original: PhotoGroup?, details: GroupDetails): PhotoGroup {
+        require(details.name.isNotBlank() && details.name.length <= 60 && details.description.length <= 1000)
+        val body = metadata(details.name, FOLDER, date).apply {
+            if (original == null) add("parents", com.google.gson.JsonArray().apply { add(folder()) })
+            else remove("mimeType")
+            addProperty("description", details.description)
+            getAsJsonObject("appProperties").apply {
+                addProperty("daydriftGroup", "active")
+                addProperty("icon", details.icon)
+            }
+        }.toString().toRequestBody(jsonType)
+        val request = if (original == null) Request.Builder().url("$API/files?fields=id,version").post(body)
+        else {
+            require(date == original.date)
+            verify(original.id, date, original.version, group = true)
+            Request.Builder().url("$API/files/${original.id}?fields=id,version").patch(body)
+        }
+        val result = execute(request)
+        return PhotoGroup(result["id"].asString, date, result["version"].asString, details)
+    }
+
+    fun dissolve(group: PhotoGroup) {
+        verify(group.id, group.date, group.version, group = true)
+        // The Drive folder may also contain personal files we cannot see.
+        // Only retire the calendar grouping, never trash or walk that folder.
+        val body = """{"appProperties":{"daydriftGroup":"inactive"}}""".toRequestBody(jsonType)
+        execute(Request.Builder().url("$API/files/${group.id}?fields=id").patch(body))
+    }
+
+    fun updatePhoto(photo: CalendarPhoto, caption: String, group: PhotoGroup?, move: Boolean): CalendarPhoto {
+        require(caption.length <= 1000 || caption == photo.caption)
+        verify(photo.id, photo.date, photo.version, group = false)
+        val url = "$API/files/${photo.id}?fields=id,version".toHttpUrl().newBuilder()
+        val parent = if (move) destination(photo.date, group) else photo.parentId
+        if (parent != photo.parentId) {
+            url.addQueryParameter("addParents", requireNotNull(parent))
+            photo.parentId?.let { url.addQueryParameter("removeParents", it) }
+        }
+        val body = JsonObject().apply {
+            if (caption != photo.caption) addProperty("description", caption)
+        }.toString().toRequestBody(jsonType)
+        val result = execute(Request.Builder().url(url.build()).patch(body))
+        return photo.copy(caption = caption, parentId = parent, version = result["version"].asString)
+    }
+
+    fun upload(date: LocalDate, jpeg: ByteArray, group: PhotoGroup? = null): CalendarPhoto {
+        val parent = destination(date, group)
         val mime = "image/jpeg"
         val name = "Daydrift-$date-${java.util.UUID.randomUUID().toString().take(8)}.jpg"
         val info = metadata(name, mime, date).apply {
-            add("parents", com.google.gson.JsonArray().apply { add(folder()) })
+            add("parents", com.google.gson.JsonArray().apply { add(parent) })
         }
         val body = MultipartBody.Builder().setType("multipart/related".toMediaType())
             .addPart(info.toString().toRequestBody(jsonType))
@@ -125,7 +217,7 @@ internal class CalendarDrive(
         val file = execute(Request.Builder()
             .url("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,version")
             .post(body))
-        return CalendarPhoto(file["id"].asString, date, file["version"]?.asString.orEmpty())
+        return CalendarPhoto(file["id"].asString, date, file["version"]?.asString.orEmpty(), parentId = parent)
     }
 
     fun trash(photo: CalendarPhoto) {

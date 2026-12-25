@@ -14,6 +14,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun photoGroupLabelsAndEditorControlsKeepContrast() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            assertTrue(contrast(p.textSecondary.readableOn(p.surfaceVariant), p.surfaceVariant) >= 4.5)
+            assertTrue(contrast(p.textSecondary.controlOn(p.surfaceVariant), p.surfaceVariant) >= 3.0)
+            assertTrue(contrast(p.textTertiary.controlOn(p.surface), p.surface) >= 3.0)
+            for (accent in listOfNotNull(skin.accent(dark), Color.White, Color.Black, Color(0xFFD5DBDB), TickBlue)) {
+                val fill = p.labelFill(accent)
+                assertTrue(contrast(accent.readableOn(fill), fill) >= 4.5)
+                assertTrue(contrast(accent.controlOn(fill), fill) >= 3.0)
+                assertTrue(contrast(accent.readableOn(p.background), p.background) >= 4.5)
+                assertTrue(contrast(p.surface, accent.readableOn(p.surface)) >= 4.5)
+            }
+        }
+    }
+
     @Test fun calendarPhotoMarkersActionsAndDriveSheetStayLegible() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)
