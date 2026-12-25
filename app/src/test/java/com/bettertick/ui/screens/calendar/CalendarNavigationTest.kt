@@ -1,5 +1,7 @@
 package com.bettertick.ui.screens.calendar
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import com.bettertick.ui.screens.calendar.components.MonthCalendarGrid
 import java.time.LocalDate
 import org.junit.Assert.*
@@ -18,10 +20,37 @@ class CalendarNavigationTest {
         assertEquals(-1, MonthCalendarGrid(emptyList()).weekIndexFor(start))
     }
 
-    @Test fun shortPullResetsAndStrongPullOrFlingOpensMonth() {
-        assertFalse(shouldOpenMonthFromPull(0f, 1500f, 72f, 900f))
-        assertFalse(shouldOpenMonthFromPull(25f, 500f, 72f, 900f))
-        assertTrue(shouldOpenMonthFromPull(90f, 0f, 72f, 900f))
-        assertTrue(shouldOpenMonthFromPull(25f, 1200f, 72f, 900f))
+    @Test fun monthOpensOnceWhileMovingAndShortDragsDoNotAccumulate() {
+        var opens = 0
+        val drag = MonthDrag(32f) { opens++ }
+        drag.move(24f)
+        drag.reset()
+        drag.move(21f)
+        drag.move(-5f)
+        drag.move(15f)
+        assertEquals(0, opens)
+        drag.move(1f)
+        assertEquals(1, opens)
+        drag.move(80f)
+        assertEquals(1, opens)
+        drag.reset()
+        drag.move(40f)
+        assertEquals(2, opens)
+    }
+
+    @Test fun onlyUnusedDownwardFingerMovementAtTopCounts() {
+        var opens = 0
+        val drag = MonthDrag(32f) { opens++ }
+        fun scroll(used: Float, rest: Float) = drag.onPostScroll(
+            Offset(0f, used), Offset(10f, rest), NestedScrollSource.Drag
+        )
+        assertEquals(Offset.Zero, scroll(100f, 0f))
+        assertEquals(Offset.Zero, drag.onPostScroll(Offset.Zero, Offset(0f, 200f), NestedScrollSource.Fling))
+        assertEquals(Offset(0f, 19f), scroll(15f, 19f))
+        assertEquals(Offset.Zero, scroll(-4f, 0f))
+        scroll(4f, 20f)
+        assertEquals(0, opens)
+        scroll(0f, 12f)
+        assertEquals(1, opens)
     }
 }

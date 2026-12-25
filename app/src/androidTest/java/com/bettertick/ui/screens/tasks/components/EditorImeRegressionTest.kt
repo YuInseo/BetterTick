@@ -7,6 +7,8 @@ import android.view.ViewGroup
 import androidx.core.view.descendants
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -16,6 +18,9 @@ import com.bettertick.widget.calendar.ReminderWidget
 import com.bettertick.widget.theme.WidgetPalette
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -30,6 +35,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
+import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
+import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
+import com.bettertick.ui.screens.calendar.expandMonthOnDrag
 import com.bettertick.ui.screens.calendar.components.WeekRow
 import com.bettertick.ui.screens.calendar.components.calendarLeaveInk
 import androidx.compose.ui.test.*
@@ -660,6 +668,63 @@ class EditorImeRegressionTest {
             assertEquals("배스", notes.first().grid?.rows?.single()?.values?.get("name"))
         }
         compose.onAllNodesWithText("연결할 데이터베이스").assertCountEquals(0)
+    }
+
+    @Test fun monthOpensBeforeFingerLiftsOnWeekAndAgenda() {
+        val first = LocalDate.of(2026, 12, 13)
+        val week = (0L..6L).map(first::plusDays)
+        val month = java.time.YearMonth.from(first)
+        val tasks = List(32) { Task(id = "pull-$it", title = "일정 $it") }
+        val lookup = TaskDateLookup(mapOf(first to tasks.take(2)))
+        val count = mutableStateOf(tasks.size)
+        val expanded = mutableStateOf(false)
+        compose.setContent {
+            BetterTickTheme {
+                if (expanded.value) {
+                    ScrollableMonthCalendar(
+                        listOf(month), null, lookup, month, {}, {}, Modifier.fillMaxSize().testTag("month-grid"),
+                        initialDate = first
+                    )
+                } else {
+                    Column(Modifier.fillMaxSize().expandMonthOnDrag { expanded.value = true }) {
+                        WeekRow(week, 0, listOf(week), first, first, lookup, {})
+                        SelectedDatePanel(tasks.take(count.value), first, {}, {},
+                            Modifier.fillMaxWidth().weight(1f).testTag("agenda"),
+                            onShowMonth = { expanded.value = true })
+                    }
+                }
+            }
+        }
+        val root = compose.onRoot()
+        val panel = compose.onNodeWithTag("agenda")
+        val unit = compose.activity.resources.displayMetrics.density
+        fun pullFrom(start: Offset) {
+            root.performTouchInput {
+                down(start)
+                repeat(6) { moveBy(Offset(0f, 12f * unit)) }
+            }
+            try {
+                // Keep the pointer down while asserting that the actual month grid replaced the panel.
+                compose.onNodeWithTag("month-grid").assertIsDisplayed()
+                panel.assertDoesNotExist()
+            } finally {
+                root.performTouchInput { up() }
+            }
+            compose.onNodeWithTag("month-grid").assertIsDisplayed()
+            compose.runOnIdle { expanded.value = false }
+        }
+        val center = panel.fetchSemanticsNode().boundsInRoot.center
+        root.performTouchInput { down(center); moveBy(Offset(0f, 18f * unit)); up() }
+        panel.assertIsDisplayed()
+        pullFrom(center)
+        // A scrollable day still has to scroll back to the top first.
+        panel.performTouchInput { swipeUp() }
+        root.performTouchInput { down(center); moveBy(Offset(0f, 64f * unit)); up() }
+        panel.assertIsDisplayed()
+        compose.runOnIdle { count.value = 0 }
+        pullFrom(panel.fetchSemanticsNode().boundsInRoot.center)
+        pullFrom(compose.onNodeWithText("월 보기").fetchSemanticsNode().boundsInRoot.center)
+        pullFrom(compose.onNodeWithText("16", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center)
     }
 
     @Test fun monthWeekRowKeepsLeaveColorOnSelectedDateAndClearsItWhenLeaveIsRemoved() {
