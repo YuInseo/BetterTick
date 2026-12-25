@@ -103,6 +103,7 @@ import kotlinx.coroutines.withTimeout
 import com.bettertick.data.model.NoteRecord
 import com.bettertick.data.model.TaskMemo
 import com.bettertick.data.model.noteGrid
+import com.bettertick.data.model.occursOn
 import com.bettertick.ui.theme.BetterTickTheme
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.TickBlue
@@ -740,6 +741,204 @@ class EditorImeRegressionTest {
             assertNotNull("날짜 변경이 저장되지 않았어요", changed)
             val expected = day.withDayOfMonth(18).atTime(15, 30).atZone(zone).toInstant()
             assertEquals(task.copy(dueDate = com.google.firebase.Timestamp(java.util.Date.from(expected))), changed)
+        }
+    }
+
+    private val seriesDay = LocalDate.of(2027, 1, 14)
+    private val seriesStart = seriesDay.minusDays(4)
+    private fun openSeries(rule: String = "DAILY"): Task {
+        val start = seriesStart.atTime(15, 30).atZone(ZoneId.systemDefault()).toInstant()
+        val task = Task("series", title = "저녁 산책", repeatRule = rule, repeatEnd = "COUNT:5",
+            dueDate = Timestamp(Date.from(start)), durationMinutes = 90, reminders = listOf(15, 30),
+            completedDates = listOf(seriesStart.toString()), exceptions = listOf("2027-01-12"))
+        val open = mutableStateOf(true)
+        compose.setContent {
+            BetterTickTheme {
+                if (open.value) TaskDetailSheet(task, "기본함", { open.value = false }, { saved = it }, {},
+                    occurrenceDate = seriesDay)
+            }
+        }
+        compose.onNodeWithText("1월 14일 (목)").performClick()
+        return task
+    }
+
+    private fun closeSeries() {
+        compose.onNodeWithTag("task-detail-header").performTouchInput {
+            swipe(center, androidx.compose.ui.geometry.Offset(center.x, center.y + 950f), durationMillis = 250L)
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("task-detail-surface").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test fun confirmingALaterDayDoesNotRestartTheSeries() {
+        val original = openSeries()
+        compose.onNodeWithText("확인").performScrollTo().performClick()
+        closeSeries()
+        val after = saved ?: original
+        assertEquals(original.dueDate, after.dueDate)
+        assertEquals(original.reminders, after.reminders)
+        assertEquals(original.completedDates, after.completedDates)
+        assertEquals(original.exceptions, after.exceptions)
+        assertEquals(90, after.durationMinutes)
+        assertTrue(after.occursOn(seriesStart))
+        assertFalse(after.occursOn(seriesStart.plusDays(2)))
+        assertTrue(after.occursOn(seriesDay))
+        assertFalse(after.occursOn(seriesDay.plusDays(1)))
+    }
+
+    @Test fun editingTimeKeepsTheSelectedDayAndShiftCycle() {
+        val original = openSeries("CUSTOM|ByDueDate|4|Day||")
+        compose.onNodeWithContentDescription("시간 지우기").performScrollTo().performClick()
+        compose.onNodeWithText("확인").performScrollTo().performClick()
+        compose.onNodeWithText("1월 14일 (목)").assertIsDisplayed().performClick()
+        compose.onNodeWithText("확인").performScrollTo().performClick()
+        closeSeries()
+        val after = requireNotNull(saved)
+        assertEquals(Timestamp(Date.from(seriesStart.atStartOfDay(ZoneId.systemDefault()).toInstant())), after.dueDate)
+        assertTrue(after.reminders.isEmpty())
+        assertEquals(original.repeatRule, after.repeatRule)
+        assertEquals(original.repeatEnd, after.repeatEnd)
+        assertTrue(after.occursOn(seriesStart))
+        assertTrue(after.occursOn(seriesDay))
+        assertFalse(after.occursOn(seriesDay.plusDays(1)))
+    }
+
+    @Test fun seriesCannotStartPastItsEndAndClearingOnlyRunsAfterConfirmation() {
+        var clears = 0
+        compose.setContent {
+            BetterTickTheme {
+                TaskDatePickerSheet(
+                    initialDate = seriesDay, seriesStart = seriesStart, initialRepeat = RepeatChoice.Daily,
+                    initialRepeatEnd = RepeatEnd.ByDate(seriesDay.plusDays(1)),
+                    onDismiss = {}, onDelete = { clears++ }, onConfirm = { _, _, _, _, _ -> fail("invalid range") }
+                )
+            }
+        }
+        compose.onNodeWithText("18").performScrollTo().performClick()
+        compose.onNodeWithText("확인").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("시작일보다", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("14").performScrollTo().performClick()
+        compose.onNodeWithText("확인").performScrollTo().assertIsEnabled()
+        compose.onNodeWithText("날짜 지우기").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(0, clears) }
+        compose.onNodeWithText("지우기").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, clears) }
+    }
+
+    @Test fun stoppingRepeatKeepsOnlyTheDisplayedDayAndDropsTheEndCondition() {
+        val original = openSeries()
+        compose.onNodeWithContentDescription("반복 지우기").performScrollTo().performClick()
+        compose.onNodeWithText("확인").performScrollTo().performClick()
+        compose.onNodeWithText("반복 해제").assertIsDisplayed().performClick()
+        closeSeries()
+        val after = requireNotNull(saved)
+        assertNull(after.repeatRule)
+        assertNull(after.repeatEnd)
+        assertEquals(original.reminders, after.reminders)
+        assertFalse(after.occursOn(seriesStart))
+        assertTrue(after.occursOn(seriesDay))
+    }
+
+    @Test fun durationShowsTheActualMinutesAndAllDayKeepsTheSeries() {
+        val original = openSeries()
+        compose.onNodeWithText("지속 시간").performScrollTo().performClick()
+        compose.onNodeWithText("하루 종일").assertIsDisplayed()
+        capture("anchor_duration")
+        compose.onNodeWithText("1시간 30분").assertIsDisplayed()
+        compose.onNodeWithText("하루 종일").performClick()
+        compose.onNodeWithText("매일").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("5회").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("날짜").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("시간 지우기").assertDoesNotExist()
+        compose.onNodeWithText("확인").performScrollTo().performClick()
+        closeSeries()
+        val after = requireNotNull(saved)
+        assertEquals(original.reminders, after.reminders)
+        assertEquals(original.repeatRule, after.repeatRule)
+        assertEquals(original.repeatEnd, after.repeatEnd)
+        assertEquals(Timestamp(Date.from(seriesStart.atStartOfDay(ZoneId.systemDefault()).toInstant())), after.dueDate)
+    }
+
+    @Test fun allDaySeriesDoesNotGainAnAfternoonTimeInDurationTab() {
+        var confirmed = false
+        compose.setContent {
+            BetterTickTheme {
+                TaskDatePickerSheet(
+                    initialDate = seriesDay, seriesStart = seriesStart, initialRepeat = RepeatChoice.Daily,
+                    initialReminders = listOf(15, 60), onDismiss = {}, onDelete = {},
+                    onRemindersChosen = { assertEquals(listOf(15, 60), it) },
+                    onConfirm = { day, time, _, rule, _ ->
+                        assertEquals(seriesStart, day)
+                        assertNull(time)
+                        assertEquals(RepeatChoice.Daily, rule)
+                        confirmed = true
+                    }
+                )
+            }
+        }
+        compose.onNodeWithText("지속 시간").performScrollTo().performClick()
+        compose.onNodeWithText("확인").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(confirmed) }
+    }
+
+    @Test fun seriesChangesNeedConfirmationBeforeApplyingReminders() {
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            val original = openSeries()
+            compose.onNodeWithText("반복 전체", substring = true).performScrollTo().assertIsDisplayed()
+            capture("anchor_dark")
+            fun press(label: String) = compose.onNodeWithText(label).performScrollTo().performClick()
+            press("지속 시간")
+            compose.onNodeWithText("1시간 30분").assertIsDisplayed()
+            capture("anchor_timed")
+            press("날짜")
+            press("날짜 지우기")
+            compose.onNodeWithText("반복 일정을 지울까요?").assertIsDisplayed()
+            compose.onNodeWithText("돌아가기").performClick()
+            compose.onNodeWithContentDescription("반복 지우기").performScrollTo().performClick()
+            press("확인")
+            compose.onNodeWithText("반복을 해제할까요?").assertIsDisplayed()
+            compose.onNodeWithText("돌아가기").performClick()
+            press("취소")
+            compose.onNodeWithText("1월 14일 (목)").performClick()
+            compose.onNodeWithContentDescription("알림 지우기").performScrollTo().performClick()
+            press("18")
+            press("확인")
+            compose.onNodeWithText("반복 시작일을 바꿀까요?").assertIsDisplayed()
+            compose.onNodeWithText("돌아가기").performClick()
+            press("취소")
+            compose.onNodeWithContentDescription("알림 설정됨").assertExists()
+            compose.runOnUiThread {
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+            }
+            compose.onNodeWithText("1월 14일 (목)").performClick()
+            press("18")
+            press("확인")
+            compose.onNodeWithText("반복 시작일을 바꿀까요?").assertIsDisplayed()
+            capture("anchor_light")
+            compose.onNodeWithText("시작일 변경").assertIsDisplayed().performClick()
+            closeSeries()
+            val after = requireNotNull(saved)
+            assertEquals(original.reminders, after.reminders)
+            assertEquals(original.repeatEnd, after.repeatEnd)
+            assertEquals(original.completedDates, after.completedDates)
+            assertEquals(Timestamp(Date.from(seriesDay.plusDays(4).atTime(15, 30)
+                .atZone(ZoneId.systemDefault()).toInstant())), after.dueDate)
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
         }
     }
 

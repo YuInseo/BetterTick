@@ -88,8 +88,7 @@ fun dayOfWeekKo(dow: DayOfWeek): String = when (dow) {
  *   "MONTHLY:15"
  *   "YEARLY:4:20"
  *   "WEEKDAYS"
- * Custom repeats aren't modeled here yet; they serialize to null so the
- * widget treats them as single-occurrence.
+ *   "CUSTOM|ByDueDate|4|Day||" (older data may use uppercase units)
  */
 fun RepeatChoice.toRule(): String? = when (this) {
     RepeatChoice.None -> null
@@ -116,7 +115,7 @@ fun parseRepeatRule(rule: String?): RepeatChoice {
             // parts: ["CUSTOM", type, freqNum, unit, dows, dates]
             val type = CustomRepeatType.valueOf(parts[1])
             val freqNum = parts[2].toInt()
-            val unit = CustomRepeatUnit.valueOf(parts[3])
+            val unit = CustomRepeatUnit.entries.first { it.name.equals(parts[3], ignoreCase = true) }
             val dows = parts.getOrNull(4)?.takeIf { it.isNotBlank() }
                 ?.split(",")?.map { DayOfWeek.valueOf(it) }?.toSet()
                 ?: emptySet()

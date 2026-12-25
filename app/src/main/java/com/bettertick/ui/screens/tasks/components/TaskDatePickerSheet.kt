@@ -34,7 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import com.bettertick.ui.theme.AppPrefs
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,10 +93,11 @@ fun TaskDatePickerSheet(
     openTimePicker: Boolean = false,
     openRepeatPicker: Boolean = false,
     // 반복 > 근무 패턴 반복. 이 블록의 날짜를 기준으로 근무 패턴 설정을 연다.
-    onShiftPatternRequested: ((LocalDate) -> Unit)? = null
+    onShiftPatternRequested: ((LocalDate) -> Unit)? = null,
+    /** Actual first day when editing a series from a later calendar occurrence. */
+    seriesStart: LocalDate? = null
 ) {
     var selectedTab by remember { mutableStateOf(DateTab.Date) }
-    var selectedDate by remember { mutableStateOf(initialDate) }
     var visibleMonth by remember { mutableStateOf(YearMonth.from(initialDate)) }
     // Time / alarm / repeat state — seeded from the task's persisted values
     // so reopening the picker shows what's already saved. Selecting a time
@@ -135,31 +136,38 @@ fun TaskDatePickerSheet(
     var durationEnd by remember {
         mutableStateOf(LocalDateTime.of(initialDate, seedTime).plusMinutes(seedDuration.toLong()))
     }
-    var durationAllDay by remember { mutableStateOf(false) }
+    var durationAllDay by remember { mutableStateOf(initialTime == null && seriesStart != null) }
     // Lifted from DurationContent so the TabRow + Footer below can
     // collapse while the wheel-picker (시작/끝) view is active. Otherwise
     // 날짜/지속시간 tabs + 삭제/취소/확인 bleed through the advanced UI.
     var durationAdvanced by remember { mutableStateOf(false) }
 
-    // When the user picks a specific 시간 (on the 날짜 tab, or changes the
-    // date while a time is set), seed the 지속 시간 tab from it: start at that
-    // moment and end 30 minutes later. Without this, switching to 지속 시간
-    // after choosing a time still showed the original seed (initialTime ?:
-    // 오후 2시) and a 60-min span, ignoring the time the user just set.
-    //
-    // The first run is skipped so an existing task's saved time + duration
-    // (passed in via initialTime/initialDurationMinutes when editing) isn't
-    // clobbered with a 30-min default on open.
-    var durationSeeded by remember { mutableStateOf(false) }
-    LaunchedEffect(selectedTime, selectedDate) {
-        if (!durationSeeded) {
-            durationSeeded = true
-            return@LaunchedEffect
-        }
-        val time = selectedTime ?: return@LaunchedEffect
-        val newStart = LocalDateTime.of(selectedDate, time)
-        durationStart = newStart
-        durationEnd = newStart.plusMinutes(if (time == initialTime) seedDuration.toLong() else 30L)
+    // Both tabs edit the same local day and range. Switching tabs must not seed a
+    // fresh time or discard a duration that was already adjusted in the timeline.
+    var durationEdited by remember { mutableStateOf(false) }
+    val selectedDate = durationStart.toLocalDate()
+    fun moveStart(value: LocalDateTime) {
+        val length = java.time.Duration.between(durationStart, durationEnd)
+        durationStart = value
+        durationEnd = value.plus(length)
+    }
+    val removingRepeat = initialRepeat != RepeatChoice.None && repeatChoice == RepeatChoice.None
+    val start = scheduleStart(seriesStart, initialDate, selectedDate, removingRepeat)
+    val endTooEarly = seriesStart != null && repeatChoice != RepeatChoice.None &&
+        (repeatEnd as? RepeatEnd.ByDate)?.date?.isBefore(start) == true
+    var pending by remember { mutableStateOf<SeriesChange?>(null) }
+
+    fun applySelection() {
+        // Only commit reminders after the user accepts any series-wide change.
+        onRemindersChosen(
+            if (initialReminders != null && initialAlarm == alarmChoice) initialReminders
+            else alarmChoice.toMinutes()
+        )
+        val dateTab = selectedTab == DateTab.Date
+        val time = if (dateTab) selectedTime else if (durationAllDay) null else durationStart.toLocalTime()
+        val minutes = if ((dateTab && !durationEdited) || durationAllDay) initialDurationMinutes else java.time.Duration
+            .between(durationStart, durationEnd).toMinutes().toInt().coerceAtLeast(1)
+        onConfirm(start, time, minutes, repeatChoice, if (removingRepeat) RepeatEnd.Never else repeatEnd)
     }
 
     Dialog(
@@ -181,7 +189,16 @@ fun TaskDatePickerSheet(
                     selected = selectedTab,
                     onSelect = { selectedTab = it }
                 )
-
+                if (seriesStart != null) {
+                    val scope = when {
+                        removingRepeat -> "반복 해제 · ${selectedDate.koreanDate()}만 유지"
+                        start != seriesStart -> "반복 전체 · 새 시작일 ${start.koreanDate()}"
+                        else -> "반복 전체 · ${seriesStart.koreanDate()} 시작"
+                    }
+                    Text(scope, Modifier.fillMaxWidth().padding(top = 12.dp),
+                        color = TextSecondary.readableOn(DarkSurface), textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium)
+                }
                 Spacer(Modifier.height(16.dp))
             }
 
@@ -201,13 +218,13 @@ fun TaskDatePickerSheet(
                 DateGrid(
                     month = visibleMonth,
                     selected = selectedDate,
-                    onSelect = { selectedDate = it }
+                    onSelect = { moveStart(it.atTime(durationStart.toLocalTime())) }
                 )
 
                 Spacer(Modifier.height(20.dp))
 
-                OptionRows(
-                    timeLabel = selectedTime?.let { formatKoreanTime(it) },
+                ScheduleOptions(
+                    timeLabel = selectedTime?.let(AppPrefs::formatTime),
                     alarmLabel = if (alarmChoice is AlarmChoice.None) null else alarmChoice.displayLabel(),
                     repeatLabel = if (repeatChoice is RepeatChoice.None) null else repeatChoice.displayLabel(selectedDate),
                     repeatEndLabel = if (repeatEnd is RepeatEnd.Never) null else repeatEnd.displayLabel(),
@@ -217,6 +234,7 @@ fun TaskDatePickerSheet(
                     onRepeatEndClick = { showRepeatEndPicker = true },
                     onTimeClear = {
                         selectedTime = null
+                        durationAllDay = true
                         alarmChoice = AlarmChoice.None
                         persistentAlarm = false
                     },
@@ -235,9 +253,17 @@ fun TaskDatePickerSheet(
                     startDateTime = durationStart,
                     endDateTime = durationEnd,
                     isAllDay = durationAllDay,
-                    onStartChange = { durationStart = it },
-                    onEndChange = { durationEnd = it },
-                    onAllDayChange = { durationAllDay = it },
+                    onStartChange = {
+                        durationStart = it
+                        selectedTime = it.toLocalTime()
+                        visibleMonth = YearMonth.from(it)
+                        durationEdited = true
+                    },
+                    onEndChange = { durationEnd = it; durationEdited = true },
+                    onAllDayChange = {
+                        durationAllDay = it
+                        selectedTime = if (it) null else durationStart.toLocalTime()
+                    },
                     alarmChoice = alarmChoice,
                     repeatChoice = repeatChoice,
                     repeatEnd = repeatEnd,
@@ -274,40 +300,33 @@ fun TaskDatePickerSheet(
                 Spacer(Modifier.height(16.dp))
             }
 
+            if (!durationAdvanced && endTooEarly) {
+                Text("시작일보다 종료일이 빨라요. 반복 종료일을 다시 선택해 주세요.",
+                    color = MaterialTheme.colorScheme.error.readableOn(DarkSurface),
+                    style = MaterialTheme.typography.bodyMedium)
+            }
             if (!durationAdvanced) Footer(
-                onDelete = onDelete,
+                onDelete = { if (seriesStart == null) onDelete() else pending = SeriesChange.CLEAR },
                 onCancel = onDismiss,
+                canConfirm = !endTooEarly,
                 onConfirm = {
-                    // The Duration tab is the source of truth when it's the
-                    // active tab — its start/end round-trip as (time,
-                    // durationMinutes). The Date tab only owns a single
-                    // point in time, so duration falls back to the initial
-                    // value (or 60 min) to avoid silently zeroing it out.
-                    onRemindersChosen(
-                        if (initialReminders != null && initialAlarm == alarmChoice) initialReminders
-                        else alarmChoice.toMinutes()
-                    )
-                    if (selectedTab == DateTab.Date) {
-                        onConfirm(selectedDate, selectedTime, seedDuration, repeatChoice, repeatEnd)
-                    } else {
-                        val duration = java.time.Duration
-                            .between(durationStart, durationEnd)
-                            .toMinutes()
-                            .toInt()
-                            .coerceAtLeast(1)
-                        val time = if (durationAllDay) null else durationStart.toLocalTime()
-                        onConfirm(
-                            durationStart.toLocalDate(),
-                            time,
-                            duration,
-                            repeatChoice,
-                            repeatEnd
-                        )
+                    when {
+                        seriesStart == null -> applySelection()
+                        removingRepeat -> pending = SeriesChange.STOP
+                        start != seriesStart -> pending = SeriesChange.START
+                        else -> applySelection()
                     }
                 }
             )
 
             Spacer(Modifier.height(8.dp))
+        }
+    }
+
+    pending?.let { change ->
+        SeriesChangeDialog(change, start, seriesStart, onBack = { pending = null }) {
+            pending = null
+            if (change == SeriesChange.CLEAR) onDelete() else applySelection()
         }
     }
 
@@ -317,7 +336,13 @@ fun TaskDatePickerSheet(
             initialMinute = selectedTime?.minute ?: 0,
             onDismiss = { showTimePicker = false },
             onConfirm = { h, m ->
-                selectedTime = LocalTime.of(h, m)
+                val time = LocalTime.of(h, m)
+                selectedTime = time
+                durationAllDay = false
+                moveStart(selectedDate.atTime(time))
+                if (initialTime == null && seriesStart == null && !durationEdited) {
+                    durationEnd = durationStart.plusMinutes(30)
+                }
                 // Default to 15분 전 when the user hasn't explicitly set an
                 // alarm. This matches the reference app's default: most
                 // users want a short heads-up rather than a fire-at-time
@@ -380,7 +405,7 @@ fun TaskDatePickerSheet(
             onShiftPatternRequested = onShiftPatternRequested?.let { request ->
                 {
                     showRepeatPicker = false
-                    request(if (selectedTab == DateTab.Date) selectedDate else durationStart.toLocalDate())
+                    request(selectedDate)
                 }
             }
         )
@@ -401,7 +426,7 @@ fun TaskDatePickerSheet(
     if (showRepeatEndPicker) {
         RepeatEndDialog(
             initial = repeatEnd,
-            referenceDate = if (selectedTab == DateTab.Date) selectedDate else durationStart.toLocalDate(),
+            referenceDate = selectedDate,
             onDismiss = { showRepeatEndPicker = false },
             onConfirm = {
                 repeatEnd = it
@@ -506,7 +531,7 @@ private fun TabRow(
                     text = tab.label,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else TextSecondary
+                    color = (if (isSelected) MaterialTheme.colorScheme.primary else TextSecondary).readableOn(DarkSurface)
                 )
                 Spacer(Modifier.height(4.dp))
                 Box(
@@ -645,16 +670,16 @@ private fun DateCell(
 }
 
 @Composable
-private fun OptionRows(
-    timeLabel: String?,
+internal fun ScheduleOptions(
+    timeLabel: String? = null,
     alarmLabel: String?,
     repeatLabel: String?,
     repeatEndLabel: String?,
-    onTimeClick: () -> Unit,
+    onTimeClick: (() -> Unit)? = null,
     onAlarmClick: () -> Unit,
     onRepeatClick: () -> Unit,
     onRepeatEndClick: () -> Unit,
-    onTimeClear: () -> Unit,
+    onTimeClear: () -> Unit = {},
     onAlarmClear: () -> Unit,
     onRepeatClear: () -> Unit,
     onRepeatEndClear: () -> Unit
@@ -665,7 +690,7 @@ private fun OptionRows(
             .clip(RoundedCornerShape(14.dp))
             .background(DarkSurfaceVariant)
     ) {
-        OptionRow(
+        if (onTimeClick != null) OptionRow(
             icon = Icons.Outlined.AccessTime,
             label = "시간",
             value = timeLabel ?: "없음",
@@ -724,7 +749,7 @@ private fun OptionRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = TextSecondary,
+            tint = TextSecondary.readableOn(DarkSurfaceVariant, 3f),
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(12.dp))
@@ -760,28 +785,63 @@ private fun OptionRow(
             Icon(
                 Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
-                tint = TextTertiary,
+                tint = TextTertiary.readableOn(DarkSurfaceVariant, 3f),
                 modifier = Modifier.size(18.dp)
             )
         }
     }
 }
 
-/** "오후 3:00" — 12-hour Korean formatter used in the date-picker's 시간 row. */
-private fun formatKoreanTime(time: LocalTime): String {
-    val ampm = if (time.hour < 12) "오전" else "오후"
-    val hour12 = when {
-        time.hour == 0 -> 12
-        time.hour > 12 -> time.hour - 12
-        else -> time.hour
+// The highlighted occurrence is a display date. It only becomes a new start if
+// the user picks another day, or the date of a single task if repetition ends.
+internal fun scheduleStart(
+    seriesStart: LocalDate?, displayed: LocalDate, picked: LocalDate, removingRepeat: Boolean
+): LocalDate = if (seriesStart != null && picked == displayed && !removingRepeat) seriesStart else picked
+
+private fun LocalDate.koreanDate() = "${year}년 ${monthValue}월 ${dayOfMonth}일"
+
+private enum class SeriesChange(val title: String, val action: String) {
+    START("반복 시작일을 바꿀까요?", "시작일 변경"),
+    STOP("반복을 해제할까요?", "반복 해제"),
+    CLEAR("반복 일정을 지울까요?", "지우기")
+}
+
+@Composable
+private fun SeriesChangeDialog(
+    change: SeriesChange, start: LocalDate, previous: LocalDate?, onBack: () -> Unit, onApply: () -> Unit
+) {
+    val message = when (change) {
+        SeriesChange.START -> if (previous != null && start.isBefore(previous)) {
+            "시작일을 ${start.koreanDate()}로 앞당겨요. 반복 횟수가 정해져 있으면 마지막 날짜도 바뀔 수 있어요."
+        } else {
+            "${start.koreanDate()}부터 반복해요. 그전 일정은 달력에서 사라져요."
+        }
+        SeriesChange.STOP -> "${start.koreanDate()} 일정만 남고 다른 날짜에는 표시되지 않아요."
+        SeriesChange.CLEAR -> "할 일은 남고 모든 날짜에서 반복 일정과 알림이 사라져요."
     }
-    return "%s %d:%02d".format(ampm, hour12, time.minute)
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onBack, containerColor = DarkSurface, tonalElevation = 0.dp,
+        title = { Text(change.title, color = TextPrimary) },
+        text = { Text(message, Modifier.verticalScroll(rememberScrollState()),
+            color = TextSecondary.readableOn(DarkSurface)) },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onBack) {
+                Text("돌아가기", color = TextSecondary.readableOn(DarkSurface))
+            }
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton(onClick = onApply) {
+                Text(change.action, color = ThemeState.accentColor.readableOn(DarkSurface))
+            }
+        }
+    )
 }
 
 @Composable
 private fun Footer(
     onDelete: () -> Unit,
     onCancel: () -> Unit,
+    canConfirm: Boolean,
     onConfirm: () -> Unit
 ) {
     val accent = ThemeState.accentColor.readableOn(DarkSurface)
@@ -796,8 +856,8 @@ private fun Footer(
         if (!large) clear()
         Spacer(Modifier.weight(1f))
         androidx.compose.material3.TextButton(onClick = onCancel) { Text("취소", color = accent) }
-        androidx.compose.material3.TextButton(onClick = onConfirm) {
-            Text("확인", color = accent, fontWeight = FontWeight.Bold)
+        androidx.compose.material3.TextButton(onClick = onConfirm, enabled = canConfirm) {
+            Text("확인", color = if (canConfirm) accent else Color.Unspecified, fontWeight = FontWeight.Bold)
         }
     }
 }

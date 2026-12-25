@@ -10,6 +10,10 @@ import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,11 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.EventBusy
-import androidx.compose.material.icons.outlined.NotificationsNone
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -46,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -55,11 +53,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.bettertick.ui.theme.AppPrefs
 import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.DarkSurfaceVariant
 import com.bettertick.ui.theme.OverdueRed
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
+import com.bettertick.ui.theme.controlOn
+import com.bettertick.ui.theme.readableOn
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -72,9 +73,8 @@ private val DurationAccent: Color get() = com.bettertick.ui.theme.ThemeState.acc
 /**
  * 지속 시간 tab content inside the task date/duration picker. Handles four
  * visual modes from one state:
- *  - Simple + timed: date card and time card with "지속 시간: N hrs" label.
- *  - Simple + all-day: two date cards with "N 일" badge; time/alarm/repeat
- *    rows collapse because an all-day event has no sub-day alarms.
+ *  - Timed events display their actual duration in hours and minutes.
+ *  - All-day tasks keep their reminders and recurrence, just like the date tab.
  *  - Advanced: 시작/끝 sub-tabs with wheel pickers for date + 오전/오후 + hour
  *    + minute. Mirrors the reference app's fine-grained control path.
  *  - Timeline sheet: opens from the time card. A draggable blue block
@@ -124,28 +124,18 @@ fun DurationContent(
             startDateTime = startDateTime,
             endDateTime = endDateTime,
             isAllDay = isAllDay,
-            onAllDayChange = {
-                onAllDayChange(it)
-                if (it) {
-                    // All-day events have no sub-day alarm/repeat meaning;
-                    // reference app resets both to 없음 when the user opts in.
-                    if (alarmChoice !is AlarmChoice.None) onAlarmClear()
-                    if (repeatChoice !is RepeatChoice.None) onRepeatClear()
-                    if (repeatEnd !is RepeatEnd.Never) onRepeatEndClear()
-                }
-            },
+            onAllDayChange = onAllDayChange,
             alarmChoice = alarmChoice,
             repeatChoice = repeatChoice,
             repeatEnd = repeatEnd,
             onDateCardClick = { showDateCalendar = true },
-            onTimeCardClick = { if (!isAllDay) showTimeline = true },
+            onTimeCardClick = { showTimeline = true },
             onAlarmClick = onAlarmClick,
             onRepeatClick = onRepeatClick,
             onRepeatEndClick = onRepeatEndClick,
             onAlarmClear = onAlarmClear,
             onRepeatClear = onRepeatClear,
-            onRepeatEndClear = onRepeatEndClear,
-            onSwitchToAdvanced = { onAdvancedChange(true) }
+            onRepeatEndClear = onRepeatEndClear
         )
     }
 
@@ -200,8 +190,7 @@ private fun SimpleDurationView(
     onRepeatEndClick: () -> Unit,
     onAlarmClear: () -> Unit,
     onRepeatClear: () -> Unit,
-    onRepeatEndClear: () -> Unit,
-    onSwitchToAdvanced: () -> Unit
+    onRepeatEndClear: () -> Unit
 ) {
     Column {
         if (isAllDay) {
@@ -228,43 +217,14 @@ private fun SimpleDurationView(
 
         Spacer(Modifier.height(12.dp))
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(DarkSurfaceVariant)
-        ) {
-            DurationOptionRow(
-                icon = Icons.Outlined.NotificationsNone,
-                label = "알림",
-                value = if (isAllDay || alarmChoice is AlarmChoice.None) "없음" else alarmChoice.displayLabel(),
-                clearable = !isAllDay && alarmChoice !is AlarmChoice.None,
-                onClick = { if (!isAllDay) onAlarmClick() },
-                onClear = onAlarmClear
-            )
-            DurationOptionRow(
-                icon = Icons.Outlined.Refresh,
-                label = "반복",
-                value = if (isAllDay || repeatChoice is RepeatChoice.None) "없음" else repeatChoice.displayLabel(startDateTime.toLocalDate()),
-                clearable = !isAllDay && repeatChoice !is RepeatChoice.None,
-                onClick = { if (!isAllDay) onRepeatClick() },
-                onClear = onRepeatClear
-            )
-            // Only surface 반복 종료 when a 반복 is active — matches the
-            // date-tab's behavior and avoids showing an end condition with
-            // no recurrence to terminate.
-            if (!isAllDay && repeatChoice !is RepeatChoice.None) {
-                DurationOptionRow(
-                    icon = Icons.Outlined.EventBusy,
-                    label = "반복 종료",
-                    value = if (repeatEnd is RepeatEnd.Never) "없음" else repeatEnd.displayLabel(),
-                    clearable = repeatEnd !is RepeatEnd.Never,
-                    onClick = onRepeatEndClick,
-                    onClear = onRepeatEndClear
-                )
-            }
-        }
-
+        ScheduleOptions(
+            alarmLabel = alarmChoice.takeUnless { it is AlarmChoice.None }?.displayLabel(),
+            repeatLabel = repeatChoice.takeUnless { it is RepeatChoice.None }?.displayLabel(startDateTime.toLocalDate()),
+            repeatEndLabel = repeatEnd.takeUnless { it is RepeatEnd.Never }?.displayLabel(),
+            onAlarmClick = onAlarmClick, onAlarmClear = onAlarmClear,
+            onRepeatClick = onRepeatClick, onRepeatClear = onRepeatClear,
+            onRepeatEndClick = onRepeatEndClick, onRepeatEndClear = onRepeatEndClear
+        )
     }
 }
 
@@ -276,51 +236,43 @@ private fun DateTimeCardsRow(
     onDateCardClick: () -> Unit,
     onTimeCardClick: () -> Unit
 ) {
-    val hours = java.time.Duration.between(startDateTime, endDateTime).toHours()
-    val safeHours = if (hours <= 0) 1 else hours
-    Row(modifier = Modifier.fillMaxWidth()) {
-        DurationCard(
-            primary = formatKoreanDateWithDay(startDateTime.toLocalDate()),
-            secondary = repeatUntil?.let { "~ ${formatKoreanDateWithDay(it)}까지 반복" },
-            onClick = onDateCardClick,
-            modifier = Modifier
-                .weight(1f)
-                .height(92.dp)
-        )
-        Spacer(Modifier.width(10.dp))
-        DurationCard(
-            primary = "${formatKoreanTime(startDateTime.toLocalTime())} - ${formatKoreanTime(endDateTime.toLocalTime())}",
-            secondary = "지속 시간: ${safeHours} hrs",
-            onClick = onTimeCardClick,
-            modifier = Modifier
-                .weight(1.4f)
-                .height(92.dp)
-        )
+    val minutes = java.time.Duration.between(startDateTime, endDateTime).toMinutes().coerceAtLeast(1)
+    val day = formatKoreanDateWithDay(startDateTime.toLocalDate())
+    val until = repeatUntil?.let { "${formatKoreanDateWithDay(it)}까지 반복" }
+    val start = AppPrefs.formatTime(startDateTime.toLocalTime())
+    val end = AppPrefs.formatTime(endDateTime.toLocalTime())
+    val summary = durationLabel(minutes)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 280.dp || LocalDensity.current.fontScale > 1.25f) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DurationCard(day, until, Modifier.fillMaxWidth(), onDateCardClick)
+                val range = if (!AppPrefs.is24h && LocalDensity.current.fontScale > 1.25f) "$start –\n$end"
+                    else "$start – $end"
+                DurationCard(range, summary, Modifier.fillMaxWidth(), onTimeCardClick)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DurationCard(day, until, Modifier.weight(1f).fillMaxHeight(), onDateCardClick)
+                DurationCard("$start – $end", summary, Modifier.weight(1.4f).fillMaxHeight(), onTimeCardClick)
+            }
+        }
     }
 }
 
+internal fun durationLabel(minutes: Long): String = when {
+    minutes < 60 -> "${minutes}분"
+    minutes % 60 == 0L -> "${minutes / 60}시간"
+    else -> "${minutes / 60}시간 ${minutes % 60}분"
+}
+
 @Composable
-private fun AllDayCardsRow(
-    startDate: LocalDate,
-    endDate: LocalDate
-) {
-    val days = (java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1).coerceAtLeast(1)
-    Row(modifier = Modifier.fillMaxWidth()) {
-        DurationCard(
-            primary = formatKoreanDateWithDay(startDate),
-            modifier = Modifier
-                .weight(1f)
-                .height(78.dp)
-        )
-        Spacer(Modifier.width(10.dp))
-        DurationCard(
-            primary = formatKoreanDateWithDay(endDate),
-            secondary = "${days} 일",
-            modifier = Modifier
-                .weight(1f)
-                .height(78.dp)
-        )
-    }
+private fun AllDayCardsRow(startDate: LocalDate, endDate: LocalDate) {
+    val days = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1
+    DurationCard(
+        primary = formatKoreanDateWithDay(startDate),
+        secondary = if (days > 1) "${formatKoreanDateWithDay(endDate)}까지 · ${days}일" else null,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
@@ -330,18 +282,18 @@ private fun DurationCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null
 ) {
-    val base = modifier
+    val base = modifier.heightIn(min = 62.dp)
         .clip(RoundedCornerShape(14.dp))
         .background(DarkSurfaceVariant)
     Column(
-        modifier = if (onClick != null) base.clickable { onClick() } else base,
+        modifier = (if (onClick != null) base.clickable { onClick() } else base).padding(vertical = 12.dp),
         verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = primary,
             fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
-            color = TextPrimary,
+            color = TextPrimary.readableOn(DarkSurfaceVariant),
             modifier = Modifier.padding(horizontal = 14.dp)
         )
         if (secondary != null) {
@@ -349,7 +301,7 @@ private fun DurationCard(
             Text(
                 text = secondary,
                 fontSize = 12.sp,
-                color = TextSecondary,
+                color = TextSecondary.readableOn(DarkSurfaceVariant),
                 modifier = Modifier.padding(horizontal = 14.dp)
             )
         }
@@ -373,67 +325,20 @@ private fun AllDayToggleRow(
         Text(
             text = "하루 종일",
             fontSize = 15.sp,
-            color = TextPrimary,
+            color = TextPrimary.readableOn(DarkSurfaceVariant),
             modifier = Modifier.weight(1f)
         )
         Switch(
             checked = isAllDay,
             onCheckedChange = onChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = DurationAccent,
-                uncheckedThumbColor = Color.White,
+                checkedThumbColor = DarkSurfaceVariant,
+                checkedTrackColor = DurationAccent.controlOn(DarkSurfaceVariant),
+                uncheckedThumbColor = TextSecondary.controlOn(DarkSurfaceVariant),
+                uncheckedBorderColor = TextTertiary.controlOn(DarkSurfaceVariant),
                 uncheckedTrackColor = DarkSurfaceVariant
             )
         )
-    }
-}
-
-@Composable
-private fun DurationOptionRow(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    clearable: Boolean,
-    onClick: () -> Unit,
-    onClear: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = TextSecondary,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = label,
-            fontSize = 15.sp,
-            color = TextPrimary,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = value,
-            fontSize = 14.sp,
-            color = TextSecondary
-        )
-        if (clearable) {
-            Spacer(Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clickable { onClear() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(text = "×", fontSize = 18.sp, color = TextTertiary)
-            }
-        }
     }
 }
 
