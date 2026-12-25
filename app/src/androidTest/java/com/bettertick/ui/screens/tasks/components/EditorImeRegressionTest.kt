@@ -44,6 +44,10 @@ import com.bettertick.ui.screens.calendar.photos.CalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.CalendarPhoto
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoViewer
+import com.bettertick.ui.screens.calendar.photos.PhotoEdits
+import com.bettertick.ui.screens.calendar.photos.GroupDetails
+import com.bettertick.ui.screens.calendar.photos.PhotoGroup
+import com.bettertick.ui.screens.calendar.photos.DayPhotoSheet
 import com.bettertick.ui.screens.calendar.photos.calendarJpeg
 import com.bettertick.ui.screens.calendar.DragAwareWeekStrip
 import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
@@ -899,6 +903,87 @@ class EditorImeRegressionTest {
         thumb.assertDoesNotExist()
         compose.onNodeWithContentDescription("사진 추가 및 관리").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(day.value, opened) }
+    }
+
+    @Test fun photoZoomDoesNotPageUntilResetAndEditsTheVisibleImage() {
+        val day = LocalDate.of(2026, 12, 25)
+        val photos = listOf(CalendarPhoto("first", day, "1"), CalendarPhoto("next", day, "1"))
+        val group = PhotoGroup("cafe", day, "2", GroupDetails("오후", "함께 간 빵집", "cafe"))
+        var changed: CalendarPhoto? = null
+        val edits = PhotoEdits(listOf(group), null, null, { photo, caption, groupId, done ->
+            changed = photo.copy(caption = caption, parentId = groupId)
+            done()
+        }, { _, _, _ -> }, { _, _ -> }, { _, _, _ -> })
+        compose.setContent {
+            BetterTickTheme {
+                PhotoViewer(photos, 0, { com.bettertick.R.drawable.skin_peach_kitten }, {}, {}, edits)
+            }
+        }
+        val image = compose.onNodeWithContentDescription("사진 1")
+        image.assertIsDisplayed().performTouchInput { doubleClick() }
+        compose.onNodeWithContentDescription("원래 크기").assertIsDisplayed()
+        image.performTouchInput { swipeLeft() }
+        compose.onNodeWithText("1 / 2").assertIsDisplayed()
+        compose.onNodeWithContentDescription("원래 크기").performClick()
+        compose.waitForIdle()
+        image.performTouchInput {
+            down(0, center - Offset(30f, 0f))
+            down(1, center + Offset(30f, 0f))
+            moveTo(0, center - Offset(80f, 0f))
+            moveTo(1, center + Offset(80f, 0f))
+            up(0)
+            up(1)
+        }
+        compose.onNodeWithContentDescription("원래 크기").assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        image.performTouchInput { swipeLeft() }
+        compose.onNodeWithText("2 / 2").assertIsDisplayed()
+        compose.onNodeWithContentDescription("사진 정보 편집").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("함께 먹은 소금빵")
+        compose.onNodeWithText("오후").performScrollTo().performClick()
+        compose.onNodeWithText("저장").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(photos[1].copy(caption = "함께 먹은 소금빵", parentId = group.id), changed) }
+    }
+
+    @Test fun photoGroupsSupportLargeTextAndMultipleSelections() {
+        val day = LocalDate.of(2026, 12, 25)
+        val photos = listOf(CalendarPhoto("first", day, "1"), CalendarPhoto("next", day, "1"))
+        val album = CalendarAlbum(mapOf(day to photos), { com.bettertick.R.drawable.skin_peach_kitten }) { _, _ -> }
+        val groups = mutableStateOf(emptyList<PhotoGroup>())
+        val selected = mutableStateOf<String?>(null)
+        var moved = emptySet<String>()
+        compose.setContent {
+            val large = Density(LocalDensity.current.density, fontScale = 2f)
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides large) {
+                BetterTickTheme {
+                    val edits = PhotoEdits(groups.value, null, null, { _, _, _, _ -> },
+                        { _, details, saved ->
+                            val group = PhotoGroup("cafe", day, "1", details)
+                            groups.value = listOf(group)
+                            saved(group)
+                        }, { _, _ -> }, { _, ids, saved -> moved = ids; saved() })
+                    Box(Modifier.widthIn(max = 320.dp).fillMaxSize()) {
+                        DayPhotoSheet(day, photos, album, "daydrift@example.com", true, null, null,
+                            {}, {}, {}, {}, edits, groups.value.find { it.id == selected.value }) { selected.value = it }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("새 그룹").performClick()
+        compose.onNodeWithText("저장").assertIsNotEnabled()
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("카페 산책")
+        compose.onNodeWithContentDescription("카페").performScrollTo().performClick().assertIsSelected()
+        compose.onAllNodes(hasSetTextAction())[1].performScrollTo().performTextReplacement("빵이 맛있는 곳")
+        compose.onNodeWithText("저장").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(GroupDetails("카페 산책", "빵이 맛있는 곳", "cafe"), groups.value.single().details)
+            assertEquals("cafe", selected.value)
+        }
+        compose.onNodeWithText("이 날짜의 사진 묶기").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("사진 1").performClick()
+        compose.onNodeWithContentDescription("사진 2").performClick()
+        compose.onNodeWithText("저장").performClick()
+        compose.runOnIdle { assertEquals(setOf("first", "next"), moved) }
     }
 
     @Test fun calendarPhotoImportKeepsTheSourceAndBoundsTheJpeg() {

@@ -92,6 +92,8 @@ internal class CalendarPhotoViewModel @Inject constructor(
         private set
     var photos by mutableStateOf<List<CalendarPhoto>>(emptyList())
         private set
+    var groups by mutableStateOf<List<PhotoGroup>>(emptyList())
+        private set
     var progress by mutableStateOf<String?>(null)
         private set
     var message by mutableStateOf<String?>(null)
@@ -113,12 +115,14 @@ internal class CalendarPhotoViewModel @Inject constructor(
                     drive = null
                     token = null
                     photos = emptyList()
+                    groups = emptyList()
                 }
                 message = when {
                     e is ApiException && e.statusCode == 16 -> "Drive 연결을 취소했어요."
                     e is ApiException && e.statusCode == 10 -> "Google 인증 정보를 확인하지 못했어요. 공식 배포판에서 다시 시도해 주세요."
                     e is ApiException || e is DriveError && e.status == 401 -> "Google Drive를 다시 연결해 주세요."
-                    e is DriveError && e.status == 403 -> "Drive 접근 권한과 남은 용량을 확인해 주세요."
+                    e is DriveError && e.status == 403 -> "Drive의 공유 설정과 접근 권한, 남은 용량을 확인해 주세요."
+                    e is DriveError && e.status == 409 -> "Drive에서 내용이 바뀌었어요. 새로고침한 다음 다시 편집해 주세요."
                     e is DriveError && e.status == 404 -> "Drive에서 사진이나 폴더가 변경됐어요. 새로고침해 주세요."
                     else -> "처리하지 못했어요. 네트워크와 사진을 확인한 뒤 새로고침해 주세요."
                 }
@@ -139,6 +143,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
                 token = null
                 drive = null
                 photos = emptyList()
+                groups = emptyList()
                 if (interactive) {
                     val intent = requireNotNull(result.pendingIntent)
                     saved["authorizing"] = album
@@ -168,6 +173,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
             drive = null
             token = null
             photos = emptyList()
+            groups = emptyList()
             message = "기존 연결을 해제한 뒤 다른 계정을 선택해 주세요."
             return
         }
@@ -177,6 +183,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
         drive = api
         email = address
         token = access
+        groups = api.groups
         photos = list
         lastSync = SystemClock.elapsedRealtime()
     }
@@ -188,6 +195,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
         drive = null
         token = null
         photos = emptyList()
+        groups = emptyList()
         email = null
         message = null
     }
@@ -200,7 +208,8 @@ internal class CalendarPhotoViewModel @Inject constructor(
             .diskCacheKey(key).build()
     }
 
-    fun picking(date: LocalDate) {
+    fun picking(date: LocalDate, groupId: String?) {
+        saved["pickGroup"] = groupId
         saved["pickDay"] = date.toString()
         saved["pickAlbum"] = album
         saved["pickAccount"] = email
@@ -212,8 +221,22 @@ internal class CalendarPhotoViewModel @Inject constructor(
         message = "사진 선택 화면을 열 수 없어요. 기기의 사진 앱을 확인해 주세요."
     }
 
+    private suspend fun driveForWrite(): CalendarDrive {
+        val account = email ?: throw DriveError(401)
+        if (!connected || SystemClock.elapsedRealtime() - lastSync > 45 * 60_000L) {
+            val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(PHOTO_SCOPE)))
+                .setAccount(Account(account, "com.google")).build()
+            val result = identity.authorize(request).await()
+            if (result.hasResolution()) throw DriveError(401)
+            attach(result)
+        }
+        check(sameUser() && account == email)
+        return drive ?: throw DriveError(401)
+    }
+
     fun picked(uris: List<Uri>) {
         val day = saved.remove<String>("pickDay") ?: return
+        val groupId = saved.remove<String>("pickGroup")
         val target = saved.remove<String>("pickAlbum")
         val account = saved.remove<String>("pickAccount")
         if (uris.isEmpty() || target != album || account != email || account == null) return
@@ -222,19 +245,9 @@ internal class CalendarPhotoViewModel @Inject constructor(
             return
         }
         runAction("사진 준비 중") {
-            if (!connected || SystemClock.elapsedRealtime() - lastSync > 45 * 60_000L) {
-                val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(PHOTO_SCOPE)))
-                    .setAccount(Account(account, "com.google")).build()
-                val result = identity.authorize(request).await()
-                if (result.hasResolution()) {
-                    message = "Drive를 다시 연결한 뒤 사진을 선택해 주세요."
-                    return@runAction
-                }
-                attach(result)
-                if (!connected || email != account) return@runAction
-            }
-            val api = requireNotNull(drive)
+            val api = driveForWrite()
             val date = LocalDate.parse(day)
+            val group = groupId?.let { id -> groups.find { it.id == id && it.date == date } ?: throw DriveError(409) }
             var failed = 0
             for ((index, uri) in uris.withIndex()) {
                 progress = "사진 올리는 중  ${index + 1} / ${uris.size}"
@@ -242,7 +255,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
                     withContext(Dispatchers.IO) {
                         val jpeg = calendarJpeg(app.contentResolver, uri)
                         check(sameUser())
-                        api.upload(date, jpeg)
+                        api.upload(date, jpeg, group)
                     }
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (error: DriveError) { throw error }
@@ -253,10 +266,65 @@ internal class CalendarPhotoViewModel @Inject constructor(
         }
     }
 
+    fun saveGroup(date: LocalDate, original: PhotoGroup?, details: GroupDetails, onSaved: (PhotoGroup) -> Unit) {
+        runAction("그룹 저장 중") {
+            val api = driveForWrite()
+            if (original != null && original !in groups) throw DriveError(409)
+            val savedGroup = withContext(Dispatchers.IO) { api.saveGroup(date, original, details) }
+            check(sameUser())
+            groups = if (original == null) listOf(savedGroup) + groups
+                else groups.map { if (it.id == savedGroup.id) savedGroup else it }
+            onSaved(savedGroup)
+        }
+    }
+
+    fun dissolve(group: PhotoGroup, onSaved: () -> Unit) {
+        runAction("그룹 해제 중") {
+            val api = driveForWrite()
+            if (group !in groups) throw DriveError(409)
+            withContext(Dispatchers.IO) { api.dissolve(group) }
+            groups = groups - group
+            onSaved()
+        }
+    }
+
+    fun savePhoto(photo: CalendarPhoto, caption: String, groupId: String?, onSaved: () -> Unit) {
+        runAction("사진 정보 저장 중") {
+            val api = driveForWrite()
+            if (photo !in photos) throw DriveError(409)
+            val current = groups.find { it.contains(photo) }
+            val target = groupId?.let { id ->
+                groups.find { it.id == id && it.date == photo.date } ?: throw DriveError(409)
+            }
+            val updated = withContext(Dispatchers.IO) {
+                api.updatePhoto(photo, caption, target, move = current?.id != groupId)
+            }
+            check(sameUser())
+            photos = photos.map { if (it.id == updated.id) updated else it }
+            onSaved()
+        }
+    }
+
+    fun collect(group: PhotoGroup, ids: Set<String>, onSaved: () -> Unit) {
+        runAction("사진 묶는 중") {
+            val api = driveForWrite()
+            if (group !in groups) throw DriveError(409)
+            val selected = photos.filter { it.id in ids && it.date == group.date && !group.contains(it) }
+            if (selected.size != ids.size) throw DriveError(409)
+            selected.forEachIndexed { index, photo ->
+                progress = "사진 묶는 중  ${index + 1} / ${selected.size}"
+                check(sameUser())
+                val updated = withContext(Dispatchers.IO) { api.updatePhoto(photo, photo.caption, group, move = true) }
+                photos = photos.map { if (it.id == photo.id) updated else it }
+            }
+            onSaved()
+        }
+    }
+
     fun remove(photo: CalendarPhoto) {
-        val api = drive ?: return
-        if (photo !in photos) return
         runAction("휴지통으로 옮기는 중") {
+            val api = driveForWrite()
+            if (photo !in photos) throw DriveError(409)
             withContext(Dispatchers.IO) { api.trash(photo) }
             photos = photos - photo
         }

@@ -23,6 +23,10 @@ import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ZoomOut
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,6 +52,7 @@ import java.time.LocalDate
 internal class CalendarAlbum(
     val byDay: Map<LocalDate, List<CalendarPhoto>>,
     val image: (CalendarPhoto) -> Any?,
+    val groups: Map<String, PhotoGroup> = emptyMap(),
     val open: (LocalDate, String?) -> Unit
 )
 
@@ -57,6 +62,7 @@ internal val LocalCalendarAlbum = compositionLocalOf<CalendarAlbum?> { null }
 @Composable
 internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel()): CalendarAlbum {
     var openDay by rememberSaveable { mutableStateOf<String?>(null) }
+    var activeGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
     val authorization = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
         model.authorized(if (it.resultCode == Activity.RESULT_OK) it.data else null)
@@ -79,8 +85,9 @@ internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer) }
     }
-    val album = remember(model, model.photos) {
-        CalendarAlbum(model.photos.groupBy { it.date }, model::image) { date, id ->
+    val album = remember(model, model.photos, model.groups) {
+        CalendarAlbum(model.photos.groupBy { it.date }, model::image, model.groups.associateBy { it.id }) { date, id ->
+            if (openDay != date.toString()) activeGroupId = null
             openDay = date.toString()
             preview = id
         }
@@ -88,10 +95,18 @@ internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel
     val date = openDay?.let(LocalDate::parse)
     if (date != null) {
         val photos = album.byDay[date].orEmpty()
-        val selected = photos.indexOfFirst { it.id == preview }
+        val edits = PhotoEdits(
+            model.groups.filter { it.date == date }, model.progress, model.message, model::savePhoto,
+            { original, details, done -> model.saveGroup(date, original, details, done) },
+            model::dissolve, model::collect
+        )
+        val group = edits.groups.find { it.id == activeGroupId }
+        val visible = if (group == null) photos else photos.filter(group::contains)
+        val selected = visible.indexOfFirst { it.id == preview }
         if (selected >= 0) {
-            PhotoViewer(photos, selected, album.image, onClose = { preview = null },
-                onRemove = { preview = null; model.remove(it) })
+            PhotoViewer(visible, selected, album.image, onClose = { preview = null },
+                onRemove = { preview = null; model.remove(it) }, edits = edits,
+                onCurrent = { preview = it })
         } else {
             ModalBottomSheet(
                 onDismissRequest = { openDay = null; preview = null },
@@ -103,12 +118,13 @@ internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel
                     onConnect = { model.refresh(interactive = true) },
                     onDisconnect = model::disconnect,
                     onPick = {
-                        model.picking(date)
+                        model.picking(date, group?.id)
                         try {
                             picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         } catch (_: android.content.ActivityNotFoundException) { model.pickerUnavailable() }
                     },
-                    onClose = { openDay = null; preview = null }
+                    onClose = { openDay = null; preview = null },
+                    edits = edits, group = group, onGroup = { activeGroupId = it; preview = null }
                 )
             }
         }
@@ -122,16 +138,25 @@ internal fun PhotoStrip(photos: List<CalendarPhoto>, album: CalendarAlbum) {
     val size = if (LocalDensity.current.fontScale > 1.5f) 62.dp else 86.dp
     LazyRow(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
-            SubcomposeAsyncImage(
-                model = album.image(photo),
-                contentDescription = "${photo.date.monthValue}월 ${photo.date.dayOfMonth}일 사진 ${index + 1} 크게 보기",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.size(size).clip(RoundedCornerShape(14.dp))
-                    .background(palette.surfaceVariant).clickable { album.open(photo.date, photo.id) },
-                error = { Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.BrokenImage, "사진을 불러오지 못했어요", Modifier.size(22.dp), tint = palette.textSecondary.readableOn(palette.surfaceVariant))
-                } }
-            )
+            val group = album.groups[photo.parentId]?.takeIf { it.contains(photo) }
+            Box(Modifier.size(size).clip(RoundedCornerShape(14.dp))
+                .background(palette.surfaceVariant).clickable { album.open(photo.date, photo.id) }) {
+                SubcomposeAsyncImage(
+                    model = album.image(photo),
+                    contentDescription = "${photo.date.monthValue}월 ${photo.date.dayOfMonth}일 사진 ${index + 1} 크게 보기",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    error = { Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.BrokenImage, "사진을 불러오지 못했어요", Modifier.size(22.dp),
+                            tint = palette.textSecondary.readableOn(palette.surfaceVariant))
+                    } }
+                )
+                if (group != null) {
+                    Icon(group.details.symbol(), group.details.name, tint = ThemeState.accentColor.readableOn(palette.surface),
+                        modifier = Modifier.align(Alignment.BottomStart).padding(4.dp)
+                            .background(palette.surface, RoundedCornerShape(8.dp)).padding(4.dp).size(14.dp))
+                }
+            }
         }
     }
 }
@@ -140,7 +165,8 @@ internal fun PhotoStrip(photos: List<CalendarPhoto>, album: CalendarAlbum) {
 internal fun DayPhotoSheet(
     date: LocalDate, photos: List<CalendarPhoto>, album: CalendarAlbum,
     email: String?, connected: Boolean, progress: String?, message: String?,
-    onConnect: () -> Unit, onDisconnect: () -> Unit, onPick: () -> Unit, onClose: () -> Unit
+    onConnect: () -> Unit, onDisconnect: () -> Unit, onPick: () -> Unit, onClose: () -> Unit,
+    edits: PhotoEdits? = null, group: PhotoGroup? = null, onGroup: (String?) -> Unit = {}
 ) {
     val p = ThemeState.palette
     val ink = p.textSecondary.readableOn(p.surface)
@@ -162,7 +188,9 @@ internal fun DayPhotoSheet(
         Text(email ?: "Google Drive에 연결하면 다른 기기에서도 같은 날짜에 사진을 볼 수 있어요.",
             style = MaterialTheme.typography.bodyMedium, color = ink)
         Spacer(Modifier.height(16.dp))
-        if (photos.isNotEmpty()) PhotoStrip(photos, album)
+        if (connected && edits != null) DayGroups(edits, group, photos, album, onGroup)
+        val visible = if (group == null) photos else photos.filter(group::contains)
+        if (visible.isNotEmpty()) key(group?.id) { PhotoStrip(visible, album) }
         else ThemeState.styleSkin.stickerRes?.let {
             Image(painterResource(it), null, Modifier.align(Alignment.CenterHorizontally)
                 .padding(bottom = 16.dp).size(120.dp, 60.dp))
@@ -179,6 +207,7 @@ internal fun DayPhotoSheet(
             else Icon(Icons.Outlined.AddPhotoAlternate, null, Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
             Text(progress ?: when {
+                connected && group != null && !compact -> "그룹에 사진 추가"
                 connected -> "사진 추가"
                 compact -> "Drive 연결"
                 else -> "Google Drive 연결"
@@ -204,32 +233,68 @@ internal fun DayPhotoSheet(
 @Composable
 internal fun PhotoViewer(
     photos: List<CalendarPhoto>, index: Int, image: (CalendarPhoto) -> Any?,
-    onClose: () -> Unit, onRemove: (CalendarPhoto) -> Unit
+    onClose: () -> Unit, onRemove: (CalendarPhoto) -> Unit,
+    edits: PhotoEdits? = null, onCurrent: (String) -> Unit = {}
 ) {
     val p = ThemeState.palette
     val pager = rememberPagerState(initialPage = index) { photos.size }
     var removing by remember { mutableStateOf<CalendarPhoto?>(null) }
+    var editing by remember { mutableStateOf<CalendarPhoto?>(null) }
+    val current = pager.currentPage.coerceIn(photos.indices)
+    val photo = photos[current]
+    val zoom = remember(photo.id) { PhotoZoom() }
+    val scope = rememberCoroutineScope()
+    val group = edits?.groups?.find { it.contains(photo) }
+    LaunchedEffect(pager.settledPage, photos) {
+        onCurrent(photos[pager.settledPage.coerceIn(photos.indices)].id)
+    }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(p.background).safeDrawingPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, "닫기", tint = p.textPrimary) }
-                val current = pager.currentPage.coerceIn(photos.indices)
+                Spacer(Modifier.width(48.dp))
                 Text("${current + 1} / ${photos.size}", color = p.textPrimary,
+                    maxLines = 1, style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f), textAlign = TextAlign.Center)
-                IconButton(onClick = { removing = photos[current] }) {
+                IconButton(onClick = { zoom.toggle(scope) }) {
+                    if (zoom.scale > 1f) Icon(Icons.Outlined.ZoomOut, "원래 크기", tint = p.textPrimary)
+                    else Icon(Icons.Outlined.ZoomIn, "사진 확대", tint = p.textPrimary)
+                }
+                IconButton(onClick = { removing = photo }, enabled = edits?.progress == null) {
                     Icon(Icons.Outlined.Delete, "사진 삭제", tint = p.textPrimary)
                 }
             }
-            HorizontalPager(state = pager, key = { photos[it].id }, modifier = Modifier.fillMaxWidth().weight(1f)) { i ->
-                SubcomposeAsyncImage(model = image(photos[i]), contentDescription = "사진 ${i + 1}",
-                    modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit,
-                    loading = { Box(contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.textPrimary) } },
-                    error = { Box(contentAlignment = Alignment.Center) {
-                        Text("사진을 열지 못했어요. Drive를 새로고침해 주세요.", color = p.textPrimary, modifier = Modifier.padding(24.dp))
-                    } })
+            HorizontalPager(state = pager, userScrollEnabled = zoom.scale == 1f, key = { photos[it].id },
+                modifier = Modifier.fillMaxWidth().weight(1f)) { i ->
+                val item = photos[i]
+                val state = if (i == current) zoom else remember(item.id) { PhotoZoom() }
+                ZoomablePhoto(image(item), item.caption.ifBlank { "사진 ${i + 1}" }, state)
+            }
+            if (edits != null) {
+                val accent = ThemeState.accentColor.readableOn(p.background)
+                Row(Modifier.fillMaxWidth().clickable(enabled = edits.progress == null,
+                    onClickLabel = "사진 설명과 그룹 편집") { editing = photo }
+                    .padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 48.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (group != null) {
+                                Icon(group.details.symbol(), null, Modifier.size(17.dp), tint = accent)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(group?.details?.name ?: "그룹 선택", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleSmall, color = accent)
+                        }
+                        Text(photo.caption.ifBlank { "사진 설명 추가" },
+                            color = if (photo.caption.isBlank()) p.textSecondary.readableOn(p.background) else p.textPrimary,
+                            style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Icon(Icons.Outlined.Edit, "사진 정보 편집", tint = accent)
+                }
             }
         }
     }
+    if (edits != null) editing?.let { PhotoEditor(it, edits) { editing = null } }
     removing?.let { photo ->
         AlertDialog(onDismissRequest = { removing = null }, containerColor = p.surface,
             title = { Text("이 사진을 삭제할까요?") },
