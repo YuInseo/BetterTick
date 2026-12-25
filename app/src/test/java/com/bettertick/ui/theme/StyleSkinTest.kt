@@ -14,6 +14,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun searchTextAndControlsKeepContrastAcrossSkins() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            val accents = listOfNotNull(skin.accent(dark), TickBlue, Color(0xFFD5DBDB), Color(0xFF262222))
+            for (surface in listOf(p.background, p.card)) {
+                assertTrue(contrast(p.textPrimary, surface) >= 4.5)
+                assertTrue(contrast(p.textSecondary.readableOn(surface), surface) >= 4.5)
+                for (tint in accents) {
+                    assertTrue(contrast(tint.readableOn(surface), surface) >= 4.5)
+                    assertTrue(contrast(tint.controlOn(surface), surface) >= 3.0)
+                }
+            }
+            for (tint in accents) {
+                val fill = p.labelFill(tint)
+                assertTrue(contrast(tint.readableOn(fill), fill) >= 4.5)
+            }
+        }
+    }
+
     @Test fun previewTextAndSelectionsStayLegibleOnSavedAndPresetColors() {
         val grays = (0..255).map { Color(it, it, it) }
         val swatches = grays + listOf(TickBlue, Color(0xFFD5DBDB), Color(0xFF3FB7A0), Color(0xFFF0B27A))

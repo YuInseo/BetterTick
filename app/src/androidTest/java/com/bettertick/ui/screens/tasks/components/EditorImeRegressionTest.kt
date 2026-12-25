@@ -986,4 +986,102 @@ class EditorImeRegressionTest {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
         }.onFailure { println("UI_CAPTURE_ERROR: $it") }
     }
+
+    @Test fun taskSearchKeepsRecentQueriesAndResultsReachableWithKeyboard() {
+        val oldSkin = ThemeState.styleSkin
+        val oldDark = ThemeState.darkTheme
+        val oldFollow = ThemeState.followSystemDark
+        val name = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        val recent = mutableStateOf(listOf("전시", "도서관", "#여행", "운동", "정기 검진", "회의", "장보기", "사진 정리"))
+        val tasks = listOf(
+            Task(id = "a", title = "전시회 예매하기", listId = "p", priority = 2),
+            Task(id = "b", title = "주말 전시 일정 확인", listId = "p", isCompleted = true),
+            Task(id = "c", title = "전시 도록 반납", notes = "도서관", listId = "p"),
+            Task(id = "d", title = "기차표 확인", tagIds = listOf("travel"))
+        )
+        var opened = ""
+        var savedQuery = ""
+        val field = compose.onNode(hasSetTextAction())
+        observeKeyboardWindows()
+        try {
+            compose.runOnUiThread {
+                compose.activity.enableEdgeToEdge()
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(name, TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                        com.bettertick.ui.screens.tasks.TaskSearchContent(
+                            tasks, listOf(com.bettertick.data.model.TaskList(id = "p", name = "개인")),
+                            listOf(com.bettertick.data.model.Tag(id = "travel", name = "여행")), recent.value,
+                            saveRecent = { savedQuery = it }, clearRecent = { recent.value = emptyList() },
+                            toggleComplete = {}, openTask = { opened = it.id }, onBack = {}
+                        )
+                    }
+                }
+            }
+            val deadline = System.currentTimeMillis() + 20_000
+            while (imeBounds() == null && System.currentTimeMillis() < deadline) {
+                field.performTouchInput { click() }
+                runCatching { compose.waitUntil(4_000) { imeBounds() != null } }
+            }
+            assertNotNull("Keyboard did not open", imeBounds())
+            fun snapshot(label: String) {
+                compose.waitForIdle()
+                compose.onRoot().captureToImage()
+                capture("search_$label")
+            }
+            snapshot("recent")
+            val last = compose.onNodeWithText("사진 정리").performScrollTo().assertIsDisplayed()
+            val bounds = last.fetchSemanticsNode().boundsInWindow
+            val keyboard = requireNotNull(imeBounds())
+            assertTrue("Last search overlaps keyboard: $bounds, $keyboard", bounds.bottom <= keyboard.top + 1f)
+            last.performClick()
+            field.assertTextContains("사진 정리")
+            compose.onNodeWithContentDescription("검색어 지우기").performClick()
+            compose.onNodeWithText("전시").performScrollTo().performClick()
+            compose.onNodeWithText("3개").assertIsDisplayed()
+            snapshot("results")
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("주말 전시 일정 확인"))
+            compose.onNodeWithText("주말 전시 일정 확인").assertIsDisplayed()
+            field.performTextReplacement("도서관")
+            compose.onNodeWithText("전시 도록 반납").assertExists()
+            field.performTextReplacement("#여행")
+            compose.onNodeWithText("기차표 확인").performClick()
+            compose.runOnIdle {
+                assertEquals("d", opened)
+                assertEquals("#여행", savedQuery)
+                ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+                ThemeState.applyTheme(name, TickBlue, true)
+            }
+            field.performTextReplacement("찾을 수 없는 검색어")
+            compose.onNodeWithText("검색 결과가 없어요").assertIsDisplayed()
+            snapshot("none")
+            compose.onNodeWithContentDescription("검색어 지우기").performClick()
+            snapshot("dark")
+            compose.onNodeWithText("전체 지우기").performClick()
+            compose.onNodeWithText("최근 검색").assertDoesNotExist()
+            compose.onNodeWithText("무엇을 찾고 있나요?").assertIsDisplayed()
+            snapshot("empty")
+            compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.SAGE) }
+            field.performTextReplacement("전시")
+            field.performImeAction()
+            compose.runOnIdle { assertEquals("전시", savedQuery) }
+            snapshot("sage")
+            compose.runOnUiThread {
+                ThemeState.applyStyleSkin(StyleSkin.CLASSIC)
+                ThemeState.applyTheme(name, androidx.compose.ui.graphics.Color(0xFFD5DBDB), false)
+            }
+            snapshot("classic")
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(name, accent, oldDark)
+                ThemeState.updateFollowSystemDark(oldFollow)
+                ThemeState.applyStyleSkin(oldSkin)
+            }
+        }
+    }
 }
