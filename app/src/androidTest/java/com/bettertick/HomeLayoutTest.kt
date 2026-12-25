@@ -222,7 +222,8 @@ class HomeLayoutTest {
         val day = week[1]
         val selected = androidx.compose.runtime.mutableStateOf<LocalDate?>(null)
         val showDarkSelectedWeek = androidx.compose.runtime.mutableStateOf(false)
-        val testedMonthButton = androidx.compose.runtime.mutableStateOf(false)
+        val showMonth = androidx.compose.runtime.mutableStateOf(false)
+        val fullDay = androidx.compose.runtime.mutableStateOf(false)
         val shifts = listOf("비", "주간", "야간", "주간", "야간", "휴", "일근")
         val plans = listOf("산책", "독서", "요가", "장보기", "수영", "도서관", "청소")
         val lookup = TaskDateLookup(weeks.flatten().associateWith { date ->
@@ -249,7 +250,7 @@ class HomeLayoutTest {
                                     PlannerTitle("12월", year = 2026)
                                 }
                                 CalendarWeekdays()
-                                if (testedMonthButton.value || (ThemeState.isDark && !showDarkSelectedWeek.value)) {
+                                if (showMonth.value || (ThemeState.isDark && !showDarkSelectedWeek.value)) {
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
                                         Column(Modifier.padding(horizontal = 8.dp)) {
                                             weeks.forEachIndexed { i, days ->
@@ -264,7 +265,7 @@ class HomeLayoutTest {
                                     }
                                 } else {
                                     val activeDay = selected.value ?: day
-                                    Box(Modifier.padding(horizontal = 8.dp)) {
+                                    if (!fullDay.value) Box(Modifier.padding(horizontal = 8.dp)) {
                                         CompositionLocalProvider(LocalChipShowTime provides false) {
                                             WeekRow(week, 0, listOf(week), day, activeDay, lookup,
                                                 { selected.value = it }, height = weekStripHeight())
@@ -272,7 +273,9 @@ class HomeLayoutTest {
                                     }
                                     Spacer(Modifier.height(6.dp))
                                     SelectedDatePanel(lookup.tasksOn(activeDay), activeDay, {}, {}, Modifier.weight(1f),
-                                        onShowMonth = { testedMonthButton.value = true })
+                                        onShowDay = { fullDay.value = true },
+                                        onShowWeek = if (fullDay.value) ({ fullDay.value = false }) else null,
+                                        onShowMonth = { showMonth.value = true })
                                 }
                                 Row(Modifier.fillMaxWidth().background(DarkSurface)) {
                                     tabs.forEach { (tab, label) ->
@@ -314,7 +317,7 @@ class HomeLayoutTest {
                     capture(label)
                 }
                 checkFrame(false, "calendar_peach")
-                scenario.onActivity { testedMonthButton.value = true }
+                scenario.onActivity { showMonth.value = true }
                 bounds("full month in day mode") { it.text?.toString() == "30" }
                 checkFrame(false, "calendar_peach_month")
                 fun inspectLeaveSheet(label: String) {
@@ -328,8 +331,8 @@ class HomeLayoutTest {
                     }
                 }
                 inspectLeaveSheet("leave_peach")
-                scenario.onActivity { testedMonthButton.value = false }
-                bounds("back in selected week") { it.text?.toString() == "월 보기" }
+                scenario.onActivity { showMonth.value = false }
+                bounds("back in selected week") { it.contentDescription?.toString() == "하루 일정 펼치기" }
                 tap(bounds("December 24 in the selected week") { it.text?.toString() == "24" })
                 bounds("Selected panel follows calendar tap") { it.text?.toString() == "12월 24일 목요일" }
                 bounds("Selected day's subtask is visible") { it.text?.toString() == "수영" }
@@ -338,10 +341,11 @@ class HomeLayoutTest {
                     ThemeState.applyTheme(name, accent, true)
                 }
                 checkFrame(true, "calendar_peach_dark_selected_week")
-                tap(bounds("Show month action") { it.text?.toString() == "월 보기" })
-                awaitCondition("month action returns to month") { testedMonthButton.value }
+                tap(bounds("expand day") { it.contentDescription?.toString() == "하루 일정 펼치기" })
+                tap(bounds("return to week") { it.text?.contains("주 보기") == true })
+                awaitCondition("week restored") { !fullDay.value }
                 scenario.onActivity {
-                    testedMonthButton.value = false
+                    showMonth.value = false
                     showDarkSelectedWeek.value = false
                     selected.value = null
                 }

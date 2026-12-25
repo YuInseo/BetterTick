@@ -3,7 +3,6 @@ package com.bettertick.ui.navigation
 import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.plannerSecondary
-import com.bettertick.ui.theme.labelFill
 import com.bettertick.ui.theme.readableOn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.heightIn
@@ -113,6 +112,20 @@ import com.bettertick.ui.theme.TextTertiary
 import kotlinx.coroutines.launch
 
 @Composable
+internal fun CalendarAddButton(
+    date: java.time.LocalDate?,
+    onAdd: () -> Unit,
+    onPhotos: (java.time.LocalDate) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    TickFab(
+        onClick = onAdd, modifier = modifier, size = 48.dp,
+        onLongClickLabel = "사진 추가 및 관리",
+        onLongClick = { onPhotos(date ?: java.time.LocalDate.now()) }
+    )
+}
+
+@Composable
 internal fun BottomNavTab(
     modifier: Modifier = Modifier,
     icon: ImageVector,
@@ -123,18 +136,17 @@ internal fun BottomNavTab(
 ) {
     val palette = ThemeState.palette
     val cozy = ThemeState.styleSkin.isCozy
-    val colors = MaterialTheme.colorScheme
-    val selection = if (cozy) colors.secondaryContainer else palette.labelFill(accent)
+    val bar = if (cozy) palette.surface else palette.background
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
     val focused by interactions.collectIsFocusedAsState()
-    val activeTint = accent.readableOn(if (cozy) palette.surface else palette.background)
+    val activeTint = accent.readableOn(bar)
     val tint = when {
         !selected && (hovered || pressed || focused) -> activeTint
         !selected -> palette.plannerSecondary
-        cozy -> colors.onSecondaryContainer
-        else -> accent.readableOn(selection, 3f)
+        cozy -> (palette.focusAccent ?: accent).readableOn(bar)
+        else -> activeTint
     }
     val name = if (label == "아이젠하워 매트릭스") "매트릭스" else label
     Column(
@@ -150,7 +162,6 @@ internal fun BottomNavTab(
     ) {
         Box(
             Modifier.size(width = 48.dp, height = if (cozy) 28.dp else 34.dp)
-                .background(if (selected) selection else Color.Transparent, CircleShape)
                 .then(if (focused) Modifier.border(1.5.dp, tint, CircleShape) else Modifier),
             contentAlignment = Alignment.Center
         ) {
@@ -271,6 +282,9 @@ private fun MainContent(
     var showTaskInput by remember { mutableStateOf(false) }
     var showOverflowSheet by remember { mutableStateOf(false) }
     var calendarSelectedDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
+    val calendarPhotoRequests = remember {
+        kotlinx.coroutines.flow.MutableSharedFlow<java.time.LocalDate>(extraBufferCapacity = 1)
+    }
     val accent = MaterialTheme.colorScheme.primary
 
     LaunchedEffect(openQuickAdd.value) {
@@ -507,6 +521,7 @@ private fun MainContent(
                 composable(BottomNavItem.Calendar.route) {
                     CalendarScreen(
                         onSelectedDateChanged = { calendarSelectedDate = it },
+                        photoRequests = calendarPhotoRequests,
                         onOpenViewOptions = { navController.navigate("calendar_options") }
                     )
                 }
@@ -793,10 +808,13 @@ private fun MainContent(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TickFab(
-                            onClick = { showTaskInput = true },
-                            size = 48.dp
-                        )
+                        if (currentRoute == BottomNavItem.Calendar.route) {
+                            CalendarAddButton(
+                                date = calendarSelectedDate,
+                                onAdd = { showTaskInput = true },
+                                onPhotos = { calendarPhotoRequests.tryEmit(it) }
+                            )
+                        } else TickFab(onClick = { showTaskInput = true }, size = 48.dp)
                     }
                 }
             }

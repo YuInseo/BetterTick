@@ -63,14 +63,14 @@ val TickLightPalette = TickPalette(
 
 val TickDarkPalette = TickPalette(
     isDark = true,
-    background = Color(0xFF0F1012),
-    surface = Color(0xFF191A1D),
-    surfaceVariant = Color(0xFF27282C),
-    card = Color(0xFF191A1D),
-    textPrimary = Color(0xFFEDEDEF),
-    textSecondary = Color(0xFF9A9BA2),
-    textTertiary = Color(0xFF5E5F66),
-    divider = Color(0xFF26272B),
+    background = Color(0xFF10131B),
+    surface = Color(0xFF191E29),
+    surfaceVariant = Color(0xFF2A3143),
+    card = Color(0xFF222A39),
+    textPrimary = Color(0xFFF0F3FC),
+    textSecondary = Color(0xFFB8C3DA),
+    textTertiary = Color(0xFF99A5BD),
+    divider = Color(0xFF353D50),
 )
 
 // Legacy accent names (still referenced by the theme picker).

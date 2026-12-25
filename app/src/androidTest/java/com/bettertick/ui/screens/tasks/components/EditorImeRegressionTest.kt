@@ -876,6 +876,7 @@ class EditorImeRegressionTest {
         val day = mutableStateOf(date)
         val preview = mutableStateOf(false)
         var opened: LocalDate? = null
+        var added = 0
         var removed: CalendarPhoto? = null
         val album = CalendarAlbum(mapOf(date to listOf(photo)), { com.bettertick.R.drawable.skin_peach_kitten }) { selected, id ->
             opened = selected
@@ -885,8 +886,12 @@ class EditorImeRegressionTest {
             val large = Density(LocalDensity.current.density, fontScale = 2f)
             androidx.compose.runtime.CompositionLocalProvider(LocalCalendarAlbum provides album, LocalDensity provides large) {
                 BetterTickTheme {
-                    SelectedDatePanel(emptyList(), day.value, {}, {},
-                        Modifier.widthIn(max = 320.dp).fillMaxSize(), onShowMonth = {}, onShowDay = {}, today = date)
+                    Box(Modifier.widthIn(max = 320.dp).fillMaxSize()) {
+                        SelectedDatePanel(emptyList(), day.value, {}, {}, Modifier.fillMaxSize(),
+                            onShowMonth = {}, onShowDay = {}, today = date)
+                        com.bettertick.ui.navigation.CalendarAddButton(day.value, { added++ },
+                            { album.open(it, null) }, Modifier.align(androidx.compose.ui.Alignment.BottomEnd).testTag("add"))
+                    }
                     if (preview.value) PhotoViewer(listOf(photo), 0, album.image,
                         onClose = { preview.value = false }, onRemove = { removed = it; preview.value = false })
                 }
@@ -908,8 +913,12 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("휴지통으로 이동").performClick()
         compose.runOnIdle { assertEquals(photo, removed); day.value = date.plusDays(1) }
         thumb.assertDoesNotExist()
-        compose.onNodeWithContentDescription("사진 추가 및 관리").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(day.value, opened) }
+        compose.onNodeWithContentDescription("사진 추가 및 관리").assertDoesNotExist()
+        val add = compose.onNodeWithTag("add")
+        add.performTouchInput { click() }
+        compose.runOnIdle { assertEquals(1, added); assertEquals(date, opened) }
+        add.performTouchInput { longClick() }
+        compose.runOnIdle { assertEquals(1, added); assertEquals(day.value, opened) }
     }
 
     @Test fun photoZoomDoesNotPageUntilResetAndEditsTheVisibleImage() {
@@ -1027,7 +1036,7 @@ class EditorImeRegressionTest {
             androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides large) {
                 BetterTickTheme {
                     SelectedDatePanel(listOf(task), selected.value, {}, {},
-                        Modifier.widthIn(max = 320.dp).fillMaxSize(), onShowMonth = { opened = true })
+                        Modifier.widthIn(max = 320.dp).fillMaxSize(), onShowMonth = {}, onShowDay = { opened = true })
                 }
             }
         }
@@ -1060,8 +1069,8 @@ class EditorImeRegressionTest {
         assertEquals(1, layout(label.substringBeforeLast(' ')).lineCount)
         assertEquals(1, layout(label.substringAfterLast(' ')).lineCount)
         layout("오늘")
-        layout("월 보기")
-        compose.onNodeWithText("월 보기").performClick()
+        compose.onNodeWithText("월 보기").assertDoesNotExist()
+        compose.onNodeWithContentDescription("하루 일정 펼치기").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(opened) }
     }
 
@@ -1105,16 +1114,21 @@ class EditorImeRegressionTest {
         weekButton().assertIsDisplayed().performClick()
         arrow.assertIsDisplayed().performClick()
         weekButton().assertIsDisplayed()
-        val panel = compose.onNodeWithTag("day")
         val photoY = first.fetchSemanticsNode().boundsInRoot.center.y
         compose.onRoot().performTouchInput { swipe(Offset(width * .8f, photoY), Offset(width * .2f, photoY)) }
         compose.runOnIdle { assertEquals(start, selected.value) }
         val taskY = compose.onNodeWithText("계획 31").fetchSemanticsNode().boundsInRoot.center.y
         compose.onRoot().performTouchInput { swipe(Offset(width * .8f, taskY), Offset(width * .2f, taskY)) }
+        compose.onNodeWithContentDescription("삭제").assertIsDisplayed()
+        compose.onRoot().performTouchInput { swipe(Offset(width * .06f, taskY), Offset(width * .96f, taskY)) }
+        compose.onNodeWithContentDescription("완료").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(start, selected.value) }
+        val dateY = compose.onNodeWithText("12월 31일 목요일").fetchSemanticsNode().boundsInRoot.center.y
+        compose.onRoot().performTouchInput { swipe(Offset(width * .65f, dateY), Offset(width * .05f, dateY)) }
         compose.onNodeWithText("1월 1일 금요일").assertIsDisplayed()
         compose.onNodeWithText("계획 1").assertIsDisplayed()
         weekButton().assertIsDisplayed()
-        panel.performTouchInput { swipeRight() }
+        compose.onRoot().performTouchInput { swipe(Offset(width * .05f, dateY), Offset(width * .65f, dateY)) }
         compose.onNodeWithText("12월 31일 목요일").assertIsDisplayed()
         weekButton().assertIsDisplayed().performClick()
         arrow.assertIsDisplayed()
@@ -1167,7 +1181,7 @@ class EditorImeRegressionTest {
                             Modifier.fillMaxWidth().weight(1f).then(with(reveal) { Modifier.agendaLayer() }).testTag("agenda"),
                             today = today.value, headingModifier = Modifier.expandDayOnDrag(reveal),
                             onShowWeek = if (reveal.day.full) reveal.day::showWeek else null,
-                            onShowMonth = reveal::expand)
+                            onShowDay = reveal.day::showDay, onShowMonth = reveal::expand)
                     }
                 }
             }
@@ -1180,7 +1194,8 @@ class EditorImeRegressionTest {
         val shortHeight = panel.fetchSemanticsNode().boundsInRoot.height
         for ((offset, label) in listOf("그제", "어제", "오늘", "내일", "모레").withIndex()) {
             compose.runOnIdle { today.value = friday.plusDays(2L - offset) }
-            compose.onNodeWithText(label).assertIsDisplayed()
+            // At large font scales the badge sits inside the single TalkBack date heading.
+            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
         }
         compose.runOnIdle { today.value = friday }
         fun drag(y: Float) = root.performTouchInput { moveBy(Offset(0f, y * unit)) }
@@ -1212,7 +1227,7 @@ class EditorImeRegressionTest {
         assertTrue(heading().top in full + 44f * unit..full + 65f * unit)
         drag(140f)
         lift()
-        compose.onNodeWithText("월 보기").assertIsDisplayed()
+        compose.onNodeWithContentDescription("하루 일정 펼치기").assertIsDisplayed()
         assertEquals(resting.top, heading().top, 2f)
         start()
         drag(-88f)
@@ -1220,7 +1235,9 @@ class EditorImeRegressionTest {
         panel.performTouchInput { swipeUp() }
         compose.onNodeWithText("주 보기").performClick()
         assertEquals(resting.top, heading().top, 2f)
-        compose.onNodeWithText("월 보기").performClick()
+        start()
+        drag(92f)
+        lift()
         panel.assertDoesNotExist()
     }
 
@@ -1249,7 +1266,7 @@ class EditorImeRegressionTest {
                                 Modifier.fillMaxWidth().weight(1f).then(with(reveal) { Modifier.agendaLayer() }).testTag("agenda"),
                                 headingModifier = Modifier.expandDayOnDrag(reveal),
                                 onShowWeek = if (reveal.day.full) reveal.day::showWeek else null,
-                                onShowMonth = reveal::expand)
+                                onShowDay = reveal.day::showDay, onShowMonth = reveal::expand)
                         }
                     }
                 }
@@ -1258,7 +1275,7 @@ class EditorImeRegressionTest {
         val root = compose.onRoot()
         val panel = compose.onNodeWithTag("agenda")
         val unit = compose.activity.resources.displayMetrics.density
-        fun headingTop() = compose.onNodeWithText("월 보기").fetchSemanticsNode().boundsInRoot.top
+        fun headingTop() = compose.onNodeWithText("12월 13일 일요일").fetchSemanticsNode().boundsInRoot.top
         val resting = headingTop()
         val center = panel.fetchSemanticsNode().boundsInRoot.center
         fun pullFrom(start: Offset, full: Boolean = false) {
@@ -1312,9 +1329,11 @@ class EditorImeRegressionTest {
         panel.assertIsDisplayed()
         compose.runOnIdle { count.value = 0 }
         pullFrom(panel.fetchSemanticsNode().boundsInRoot.center)
-        pullFrom(compose.onNodeWithText("월 보기").fetchSemanticsNode().boundsInRoot.center)
+        pullFrom(compose.onNodeWithText("12월 13일 일요일").fetchSemanticsNode().boundsInRoot.center)
         pullFrom(compose.onNodeWithText("16", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.center, full = true)
-        compose.onNodeWithText("월 보기").performClick()
+        val actions = compose.onNodeWithText("12월 13일 일요일")
+            .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        compose.runOnIdle { assertTrue(actions.single { it.label == "월 보기" }.action()) }
         panel.assertDoesNotExist()
         compose.onNode(hasScrollToIndexAction()).assertIsDisplayed()
     }

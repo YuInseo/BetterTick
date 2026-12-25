@@ -4,17 +4,12 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.drop
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -32,6 +27,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import com.bettertick.ui.screens.calendar.components.CalendarPages
 import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
 import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
@@ -144,11 +140,11 @@ internal fun MonthWithAgenda(
             DayExpansion(scope, with(density) { 38.dp.toPx() }) { (weekdayHeight + stripHeight).toFloat() }
         }
     }
-    val reveal = key(date, day) {
+    val reveal = key(if (day.full) null else date, day) {
         val scope = rememberCoroutineScope()
         remember { MonthReveal(with(density) { 56.dp.toPx() }, scope, { height - stripHeight }, day) { latestExpand() } }
     }
-    val weekTop = if (date != null) grid.weekTopPx(date, lookup) else 0f
+    val weekTop = if (date != null && !day.folded) grid.weekTopPx(date, lookup) else 0f
     BackHandler(enabled = day.full) { day.showWeek() }
     val hidden = if (day.full) Modifier.clearAndSetSemantics {} else Modifier
     Column(with(day) { modifier.dayViewport() }) {
@@ -173,7 +169,7 @@ internal fun MonthWithAgenda(
             }
             if (date != null) {
                 SideEffect { lastDate = date }
-                AgendaPages(date, grid.weeks, day.full, onDaySwiped) { pageDate ->
+                AgendaPages(date, grid.weeks, day, onDaySwiped) { pageDate ->
                     dayContent(pageDate, reveal, with(reveal) { Modifier.weekLayer(weekTop).then(hidden) })
                 }
             }
@@ -182,40 +178,28 @@ internal fun MonthWithAgenda(
 }
 
 
-/** Keep the current list mounted when folding the week; load neighbouring days only on demand. */
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+/** Keep the current list mounted when folding the week; prepare adjacent agendas only in full-day view. */
 @Composable
 private fun AgendaPages(
     date: LocalDate,
     weeks: List<List<LocalDate>>,
-    full: Boolean,
+    day: DayExpansion,
     onDaySwiped: (LocalDate) -> Unit,
     content: @Composable (LocalDate) -> Unit
 ) {
     val start = weeks.firstOrNull()?.firstOrNull() ?: date
-    val count = (weeks.size * 7).coerceAtLeast(1)
-    val index = (date.toEpochDay() - start.toEpochDay()).toInt()
-    if (index !in 0 until count) {
-        content(date)
-        return
-    }
-    val pager = rememberPagerState(initialPage = index) { count }
-    val latestSwipe by rememberUpdatedState(onDaySwiped)
-    val latestDate by rememberUpdatedState(date)
-    val enabled by rememberUpdatedState(full)
-    // External date taps and the Today button are not swipes. Never feed them back as taps.
-    LaunchedEffect(index) {
-        if (pager.settledPage != index) pager.scrollToPage(index)
-    }
-    LaunchedEffect(pager, start) {
-        snapshotFlow { pager.settledPage }.drop(1).collect { page ->
-            val target = start.plusDays(page.toLong())
-            if (enabled && target != latestDate) latestSwipe(target)
-        }
-    }
-    HorizontalPager(state = pager, userScrollEnabled = full, modifier = Modifier.fillMaxSize()) { page ->
-        // A prefetched neighbour must not expose duplicate actions to accessibility services.
-        val semantics = if (page == index) Modifier else Modifier.clearAndSetSemantics {}
-        Box(Modifier.fillMaxSize().then(semantics)) { content(start.plusDays(page.toLong())) }
+    val end = weeks.lastOrNull()?.lastOrNull() ?: date
+    CalendarPages(
+        current = date,
+        previous = if (date > start) date.minusDays(1) else null,
+        next = if (date < end) date.plusDays(1) else null,
+        page = date,
+        enabled = day.full,
+        preloadDelayMillis = if (day.folded) 0L else null,
+        createPage = { it },
+        onLanding = { target, _ -> onDaySwiped(target) },
+        modifier = Modifier.fillMaxSize()
+    ) { page, _, layer ->
+        Box(layer) { content(page) }
     }
 }
