@@ -94,6 +94,7 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+import com.bettertick.data.model.NoteRecord
 import com.bettertick.data.model.TaskMemo
 import com.bettertick.data.model.noteGrid
 import com.bettertick.ui.theme.BetterTickTheme
@@ -1358,13 +1359,51 @@ class EditorImeRegressionTest {
         compose.onNode(hasSetTextAction() and hasText("이름")).performTextReplacement("전직")
         compose.onNodeWithText("저장").performClick()
         compose.waitUntil(5_000) { notes.first().grid?.columns?.firstOrNull()?.name == "전직" }
-        compose.onNodeWithText("+ 행").performClick()
+        // Do not tap through the closing column dialog or its keyboard animation.
+        val activity = compose.activity
+        compose.waitUntil(5_000) { activity.hasWindowFocus() }
+        compose.onNodeWithText("저장").assertDoesNotExist()
+        compose.onNodeWithText("+ 행").performScrollTo().assertIsDisplayed().performTouchInput { click() }
         compose.runOnIdle {
             val table = notes.first().grid!!
             assertEquals("전직", table.columns.first().name)
             assertEquals("0차\n(0렙)", table.rows.first().values["a"])
             assertEquals(3, table.rows.size)
         }
+    }
+
+    @Test fun newTableRowsStayInReachAcrossPages() {
+        val table = TaskMemo(id = "multi", kind = "table")
+        val rows = List(30) { NoteRecord("row$it", mapOf("a" to "항목 ${it + 1}")) }
+        val notes = androidx.compose.runtime.mutableStateListOf(table.copy(grid = table.noteGrid().copy(rows = rows)))
+        compose.setContent {
+            BetterTickTheme {
+                androidx.compose.foundation.layout.Column(
+                    Modifier.widthIn(max = 320.dp).fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    TaskNoteEditor(notes, null, null, false, onAdd = { _, _ -> }, onAttach = {}, onFocusBlock = {})
+                }
+            }
+        }
+        val add = compose.onNodeWithText("+ 행")
+        add.performScrollTo().assertIsDisplayed().performTouchInput { click() }
+        val id = compose.runOnIdle {
+            val updated = notes.single().grid!!.rows
+            assertEquals(31, updated.size)
+            assertEquals(rows, updated.take(30))
+            updated.last().id
+        }
+        compose.onNodeWithText("2/2").assertIsDisplayed()
+        compose.onNodeWithTag("cell-multi-$id-a").assertIsDisplayed().performTextInput("새 항목")
+        compose.onNodeWithContentDescription("표 이전 페이지").performScrollTo().performClick()
+        compose.onNodeWithText("항목 1").assertExists()
+        compose.onNodeWithContentDescription("표 다음 페이지").performScrollTo().performClick()
+        compose.onNodeWithText("새 항목").assertIsDisplayed()
+        compose.onNodeWithText("+ 열").assertIsDisplayed()
+        compose.onNodeWithContentDescription("표 다음 페이지").assertIsNotEnabled()
+        capture("table_next")
+        compose.runOnIdle { assertEquals("새 항목", notes.single().grid!!.rows.last().values["a"]) }
     }
 
     @Test fun databaseRowFeedsTheLinkedChartAndSurvivesReopening() {
