@@ -256,6 +256,8 @@ class StyleSkinTest {
             val p = skin.palette(dark)
             val card = if (!skin.isCozy && !dark) Color.White else p.card
             val page = if (!skin.isCozy && !dark) Color(0xFFF3F4F6) else p.background
+            val header = if (skin.isCozy) p.surfaceVariant else p.background
+            assertTrue("$skin day number and calendar actions", contrast(p.textPrimary, header) >= 4.5)
             assertTrue(contrast(p.textSecondary.readableOn(page), page) >= 4.5)
             skin.accent(dark)?.let { accent ->
                 for (surface in listOf(p.background, p.surface, p.surfaceVariant)) {

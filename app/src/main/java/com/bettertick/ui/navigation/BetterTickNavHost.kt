@@ -205,12 +205,16 @@ private fun androidx.navigation.NavBackStackEntry?.shows(route: String): Boolean
     return entry.destination.hierarchy.any { it.route == route }
 }
 
-/** Jump to the Tasks tab without re-adding it to the backstack. Used from
- *  the drawer so selecting a list always lands on the list view, even when
- *  the user is currently on Calendar/Focus/etc. */
-private fun jumpToTasksTab(navController: androidx.navigation.NavHostController) {
-    navController.navigate(BottomNavItem.Tasks.route) {
-        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+internal fun androidx.navigation.NavHostController.openMainTab(route: String) {
+    if (currentBackStackEntry.shows(route)) return
+    // Tasks is the graph root. Restoring it after saveState can restore the tab
+    // just popped (e.g. Settings) instead of revealing the existing Tasks entry.
+    if (route == BottomNavItem.Tasks.route) {
+        popBackStack(route, inclusive = false, saveState = true)
+        return
+    }
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
     }
@@ -365,7 +369,7 @@ private fun MainContent(
                     selectedFilter = selectedFilterId,
                     onSmartListClick = { sl ->
                         tasksViewModel.setFilter(com.bettertick.ui.screens.tasks.toFilterOf(sl))
-                        jumpToTasksTab(navController)
+                        navController.openMainTab(BottomNavItem.Tasks.route)
                         scope.launch { drawerState.close() }
                     },
                     onAccountClick = {
@@ -382,16 +386,16 @@ private fun MainContent(
                     },
                     onSettingsClick = {
                         scope.launch { drawerState.close() }
-                        navController.navigate(BottomNavItem.More.route)
+                        navController.openMainTab(BottomNavItem.More.route)
                     },
                     onListClick = { list ->
                         tasksViewModel.setFilter(TaskFilter.ByList(list.id, list.name))
-                        jumpToTasksTab(navController)
+                        navController.openMainTab(BottomNavItem.Tasks.route)
                         scope.launch { drawerState.close() }
                     },
                     onTagClick = { tag ->
                         tasksViewModel.setFilter(TaskFilter.ByTag(tag.id, tag.name))
-                        jumpToTasksTab(navController)
+                        navController.openMainTab(BottomNavItem.Tasks.route)
                         scope.launch { drawerState.close() }
                     },
                     onAddListClick = {
@@ -488,11 +492,7 @@ private fun MainContent(
                                         selected = selected,
                                         accent = accent,
                                         onClick = {
-                                            navController.navigate(route) {
-                                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                                launchSingleTop = true
-                                                restoreState = true
-                                            }
+                                            navController.openMainTab(route)
                                         }
                                     )
                                 }
@@ -650,13 +650,9 @@ private fun MainContent(
                         tabId = entry.arguments?.getString("id").orEmpty(),
                         onNavigate = { target ->
                             val route = tabRouteFor(target) ?: return@CustomTabScreen
-                            navController.navigate(route) {
-                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
+                            navController.openMainTab(route)
                         },
-                        onDeleted = { jumpToTasksTab(navController) }
+                        onDeleted = { navController.openMainTab(BottomNavItem.Tasks.route) }
                     )
                 }
                 composable(BottomNavItem.Money.route) {
@@ -922,13 +918,7 @@ private fun MainContent(
                             .fillMaxWidth()
                             .clickable {
                                 showOverflowSheet = false
-                                navController.navigate(route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
+                                navController.openMainTab(route)
                             }
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,

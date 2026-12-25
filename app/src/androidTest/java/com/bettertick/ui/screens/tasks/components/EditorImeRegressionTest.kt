@@ -34,6 +34,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.mutableStateOf
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.bettertick.ui.navigation.BottomNavItem
+import com.bettertick.ui.navigation.BottomNavTab
+import com.bettertick.ui.navigation.openMainTab
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -1337,6 +1344,7 @@ class EditorImeRegressionTest {
     }
 
     @Test fun photoZoomDoesNotPageUntilResetAndEditsTheVisibleImage() {
+        observeKeyboardWindows()
         val day = LocalDate.of(2026, 12, 25)
         val photos = listOf(CalendarPhoto("first", day, "1"), CalendarPhoto("next", day, "1"))
         val group = PhotoGroup("cafe", day, "2", GroupDetails("오후", "함께 간 빵집", "cafe"))
@@ -1375,8 +1383,18 @@ class EditorImeRegressionTest {
         image.performTouchInput { swipeLeft() }
         compose.onNodeWithText("2 / 2").assertIsDisplayed()
         compose.onNodeWithContentDescription("사진 정보 편집").performClick()
-        compose.onNode(hasSetTextAction()).performTextReplacement("함께 먹은 소금빵")
-        compose.onNodeWithText("오후").performScrollTo().performClick()
+        val caption = compose.onNode(hasSetTextAction())
+        caption.performClick()
+        compose.waitUntil(10_000) { imeBounds() != null }
+        caption.performTextReplacement("함께 먹은 소금빵")
+        // The dialog recenters when the keyboard changes its available height.
+        // Finish typing before calculating the touch position of the group.
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(10_000) { imeBounds() == null }
+        caption.assertTextContains("함께 먹은 소금빵")
+        compose.onNodeWithText("오후").performScrollTo().assertIsDisplayed().assertIsNotSelected()
+            .performClick().assertIsSelected()
+        compose.onNodeWithText("그룹 없음").assertIsNotSelected()
         compose.onNodeWithText("저장").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(photos[1].copy(caption = "함께 먹은 소금빵", parentId = group.id), changed) }
     }
@@ -2061,6 +2079,54 @@ class EditorImeRegressionTest {
     }
 
     @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test fun tasksTabReturnsFromSettingsWithoutReopeningThePreviousTab() {
+        val tasks = BottomNavItem.Tasks
+        val settings = BottomNavItem.More
+        val calendar = BottomNavItem.Calendar
+        compose.setContent {
+            BetterTickTheme {
+                val nav = rememberNavController()
+                val active = nav.currentBackStackEntryAsState().value?.destination?.route
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    NavHost(nav, startDestination = tasks.route, modifier = Modifier.weight(1f)) {
+                        composable(tasks.route) {
+                            androidx.compose.material3.TextButton(
+                                onClick = { nav.openMainTab(settings.route) }
+                            ) { androidx.compose.material3.Text("메뉴에서 설정 열기") }
+                        }
+                        composable(settings.route) { androidx.compose.material3.Text("설정 화면") }
+                        composable(calendar.route) { androidx.compose.material3.Text("달력 화면") }
+                    }
+                    androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth()) {
+                        for (item in listOf(tasks, calendar, settings)) {
+                            BottomNavTab(Modifier.weight(1f).testTag(item.route), item.icon, item.label,
+                                active == item.route, TickBlue) { nav.openMainTab(item.route) }
+                        }
+                    }
+                }
+            }
+        }
+        val menu = compose.onNodeWithText("메뉴에서 설정 열기")
+        fun go(item: BottomNavItem) {
+            compose.onNodeWithTag(item.route).performClick().assertIsSelected()
+        }
+        menu.performClick()
+        compose.onNodeWithText("설정 화면").assertIsDisplayed()
+        go(tasks)
+        menu.assertIsDisplayed()
+        go(settings)
+        go(tasks)
+        go(settings)
+        go(calendar)
+        go(tasks)
+        go(tasks)
+        menu.assertIsDisplayed().performClick()
+        compose.onNodeWithText("설정 화면").assertIsDisplayed()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithTag(tasks.route).assertIsSelected()
+        menu.assertIsDisplayed()
+    }
+
     @Test fun taskDrawerShortcutsScrollAndManagePinnedLists() {
         val skin = ThemeState.styleSkin
         val dark = ThemeState.darkTheme

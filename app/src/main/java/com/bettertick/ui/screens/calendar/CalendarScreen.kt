@@ -73,6 +73,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -151,6 +153,41 @@ private data class CreatePreset(
     val startTime: LocalTime,
     val durationMinutes: Int
 )
+
+@Composable
+internal fun CalendarHeaderActions(
+    today: java.time.LocalDate,
+    onToday: () -> Unit,
+    onViews: () -> Unit,
+    onMore: () -> Unit,
+    viewsMenu: @Composable () -> Unit = {},
+    moreMenu: @Composable () -> Unit = {}
+) {
+    val ink = SkinHeaderInk
+    IconButton(onClick = onToday) {
+        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+            Icon(androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_cal_today),
+                contentDescription = "오늘로 이동", tint = ink)
+            // The numeral is part of the glyph. Keep the tap target at 48 dp at all font scales.
+            val size = with(LocalDensity.current) { 10.dp.toSp() }
+            Text(today.dayOfMonth.toString(), Modifier.padding(top = 6.dp).clearAndSetSemantics { },
+                color = ink, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold)
+        }
+    }
+    Box {
+        IconButton(onClick = onViews) {
+            Icon(androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_cal_layers),
+                contentDescription = "보기 방식", tint = ink)
+        }
+        viewsMenu()
+    }
+    Box {
+        IconButton(onClick = onMore) {
+            Icon(Icons.Outlined.MoreHoriz, contentDescription = "더보기", tint = ink)
+        }
+        moreMenu()
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -348,119 +385,101 @@ fun CalendarScreen(
                 }
             },
             actions = {
-                IconButton(onClick = goToday) {
-                    Icon(
-                        androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_cal_today),
-                        contentDescription = "오늘로 이동",
-                        tint = SkinHeaderInk
-                    )
-                }
-
-                Box {
-                    IconButton(onClick = { showViewModeMenu = true }) {
-                        Icon(
-                            androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_cal_grid),
-                            contentDescription = "보기 방식",
-                            tint = SkinHeaderInk
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showViewModeMenu,
-                        onDismissRequest = { showViewModeMenu = false }
-                    ) {
-                        CalendarViewMode.entries.forEach { mode ->
-                            DropdownMenuItem(
-                                text = { Text(mode.label) },
-                                onClick = {
-                                    viewMode = mode
-                                    showViewModeMenu = false
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        mode.icon,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (mode == viewMode) {
+                CalendarHeaderActions(
+                    today = todayDate, onToday = goToday,
+                    onViews = { showViewModeMenu = true },
+                    onMore = { showMoreMenu = true },
+                    viewsMenu = {
+                        DropdownMenu(
+                            expanded = showViewModeMenu,
+                            onDismissRequest = { showViewModeMenu = false }
+                        ) {
+                            CalendarViewMode.entries.forEach { mode ->
+                                DropdownMenuItem(
+                                    text = { Text(mode.label) },
+                                    onClick = {
+                                        viewMode = mode
+                                        showViewModeMenu = false
+                                    },
+                                    leadingIcon = {
                                         Icon(
-                                            Icons.Default.Check,
+                                            mode.icon,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
+                                    },
+                                    trailingIcon = {
+                                        if (mode == viewMode) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
                                     }
+                                )
+                            }
+                        }
+                    },
+                    moreMenu = {
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("주·야·비·휴만 보기") },
+                                onClick = {
+                                    CalendarPrefs.updateRotationOnly(!CalendarPrefs.rotationOnly)
+                                    showMoreMenu = false
+                                },
+                                leadingIcon = { Icon(Icons.Outlined.FilterList, null, modifier = Modifier.size(20.dp)) },
+                                trailingIcon = {
+                                    if (CalendarPrefs.rotationOnly) Icon(Icons.Default.Check, contentDescription = "켜짐")
                                 }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("전체 사진") },
+                                onClick = { showMoreMenu = false; album.openGallery() },
+                                leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(20.dp)) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("필터 보기 범위") },
+                                onClick = { showMoreMenu = false; showFilterSheet = true },
+                                leadingIcon = { Icon(Icons.Outlined.FilterList, null, modifier = Modifier.size(20.dp)) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("옵션 보기") },
+                                onClick = { showMoreMenu = false; onOpenViewOptions() },
+                                leadingIcon = { Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(20.dp)) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("할 일 배정하기") },
+                                onClick = { showMoreMenu = false; showArrange = true; arrangeTask = null },
+                                leadingIcon = { Icon(Icons.Outlined.TaskAlt, null, modifier = Modifier.size(20.dp)) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("공유") },
+                                onClick = {
+                                    showMoreMenu = false
+                                    val anchor = selectedDate ?: java.time.LocalDate.now()
+                                    val selectedMonth = viewModel.selectedMonth.value
+                                    val (title, dates) = when (viewMode) {
+                                        CalendarViewMode.WEEK -> "${anchor.year}년 ${anchor.monthValue}월 주간 일정" to weekContaining(anchor)
+                                        CalendarViewMode.THREE_DAY -> "3일 일정" to listOf(anchor.minusDays(1), anchor, anchor.plusDays(1))
+                                        CalendarViewMode.DAY -> "${anchor.monthValue}월 ${anchor.dayOfMonth}일 일정" to listOf(anchor)
+                                        CalendarViewMode.LIST -> "다가오는 일정" to (0L until 30L).map { java.time.LocalDate.now().plusDays(it) }
+                                        else -> "${selectedMonth.year}년 ${selectedMonth.monthValue}월 일정" to
+                                            (1..selectedMonth.lengthOfMonth()).map { selectedMonth.atDay(it) }
+                                    }
+                                    val shareTasks = viewModel.allTasks.value.filter { CalendarPrefs.passesFilter(it) }
+                                    shareCalendarText(context, buildCalendarShareText(title, dates, shareTasks))
+                                },
+                                leadingIcon = { Icon(Icons.Outlined.Share, null, modifier = Modifier.size(20.dp)) }
                             )
                         }
                     }
-                }
-
-                Box {
-                    IconButton(onClick = { showMoreMenu = true }) {
-                        Icon(
-                            androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_widget_more),
-                            contentDescription = "더보기",
-                            tint = SkinHeaderInk
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = showMoreMenu,
-                        onDismissRequest = { showMoreMenu = false }
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("주·야·비·휴만 보기") },
-                            onClick = {
-                                CalendarPrefs.updateRotationOnly(!CalendarPrefs.rotationOnly)
-                                showMoreMenu = false
-                            },
-                            leadingIcon = { Icon(Icons.Outlined.FilterList, null, modifier = Modifier.size(20.dp)) },
-                            trailingIcon = {
-                                if (CalendarPrefs.rotationOnly) Icon(Icons.Default.Check, contentDescription = "켜짐")
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("전체 사진") },
-                            onClick = { showMoreMenu = false; album.openGallery() },
-                            leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(20.dp)) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("필터 보기 범위") },
-                            onClick = { showMoreMenu = false; showFilterSheet = true },
-                            leadingIcon = { Icon(Icons.Outlined.FilterList, null, modifier = Modifier.size(20.dp)) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("옵션 보기") },
-                            onClick = { showMoreMenu = false; onOpenViewOptions() },
-                            leadingIcon = { Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(20.dp)) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("할 일 배정하기") },
-                            onClick = { showMoreMenu = false; showArrange = true; arrangeTask = null },
-                            leadingIcon = { Icon(Icons.Outlined.TaskAlt, null, modifier = Modifier.size(20.dp)) }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("공유") },
-                            onClick = {
-                                showMoreMenu = false
-                                val anchor = selectedDate ?: java.time.LocalDate.now()
-                                val selectedMonth = viewModel.selectedMonth.value
-                                val (title, dates) = when (viewMode) {
-                                    CalendarViewMode.WEEK -> "${anchor.year}년 ${anchor.monthValue}월 주간 일정" to weekContaining(anchor)
-                                    CalendarViewMode.THREE_DAY -> "3일 일정" to listOf(anchor.minusDays(1), anchor, anchor.plusDays(1))
-                                    CalendarViewMode.DAY -> "${anchor.monthValue}월 ${anchor.dayOfMonth}일 일정" to listOf(anchor)
-                                    CalendarViewMode.LIST -> "다가오는 일정" to (0L until 30L).map { java.time.LocalDate.now().plusDays(it) }
-                                    else -> "${selectedMonth.year}년 ${selectedMonth.monthValue}월 일정" to
-                                        (1..selectedMonth.lengthOfMonth()).map { selectedMonth.atDay(it) }
-                                }
-                                val shareTasks = viewModel.allTasks.value.filter { CalendarPrefs.passesFilter(it) }
-                                shareCalendarText(context, buildCalendarShareText(title, dates, shareTasks))
-                            },
-                            leadingIcon = { Icon(Icons.Outlined.Share, null, modifier = Modifier.size(20.dp)) }
-                        )
-                    }
-                }
+                )
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = if (ThemeState.styleSkin.isCozy) Color.Transparent else DarkBackground)
         )
