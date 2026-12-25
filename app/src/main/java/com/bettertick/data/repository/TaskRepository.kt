@@ -9,6 +9,8 @@ import androidx.glance.appwidget.updateAll
 import com.bettertick.data.firebase.FirestoreProvider
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.noteBlocks
+import com.bettertick.data.model.commonNoteText
+import com.bettertick.data.model.noteAttachments
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import kotlinx.coroutines.sync.Mutex
@@ -613,56 +615,54 @@ class TaskRepository @Inject constructor(
         refreshWidget()
     }
 
-    /**
-     * Move a single occurrence of a recurring task to [newDate]. The source
-     * date is added to `exceptions`, and a standalone (non-recurring) copy
-     * is created at the target date so the moved instance renders there
-     * without dragging the whole series with it.
-     */
+    private val occurrenceMoves = Mutex()
+
     suspend fun moveOccurrence(taskId: String, sourceDate: LocalDate, newDate: LocalDate) {
-        val doc = firestoreProvider.tasksCollection().document(taskId)
-        val snapshot = doc.get(Source.CACHE).await()
-        val original = snapshot.toTask() ?: return
-
-        // Preserve the original time-of-day when shifting the occurrence so
-        // the moved copy keeps its alarm/start time.
-        val time = original.dueDate?.toDate()?.toInstant()
-            ?.atZone(ZoneId.systemDefault())?.toLocalTime()
-            ?: java.time.LocalTime.MIDNIGHT
-        val movedDue = Timestamp(
-            Date.from(newDate.atTime(time).atZone(ZoneId.systemDefault()).toInstant())
-        )
-
-        // Skip the source occurrence on the series.
-        val iso = sourceDate.toString()
-        if (iso !in original.exceptions) {
-            doc.update(
-                mapOf(
-                    "exceptions" to original.exceptions + iso,
-                    "updatedAt" to Timestamp.now()
-                )
-            )
+        if (sourceDate == newDate) return
+        occurrenceMoves.withLock {
+            val root = cachedTask(taskId) ?: return
+            val tasks = firestoreProvider.tasksCollection()
+            if (tasks.moveScheduledDay(root, sourceDate, newDate, ::cachedSubtasks)) refreshWidget()
         }
-
-        // Drop a detached copy at the target date — no repeat, no exceptions.
-        val newDoc = firestoreProvider.tasksCollection().document()
-        val detached = original.copy(
-            id = newDoc.id,
-            dueDate = movedDue,
-            repeatRule = null,
-            repeatEnd = null,
-            exceptions = emptyList(),
-            parentId = "",
-            createdAt = Timestamp.now(),
-            updatedAt = Timestamp.now()
-        )
-        newDoc.set(detached)
-        // Moving a parent's day moves that day of each subtask (and theirs) along with it.
-        cachedSubtasks(taskId).filter { it.occursOn(sourceDate) }.forEach { child ->
-            moveOccurrence(child.id, sourceDate, newDate)
-        }
-        refreshWidget()
     }
+}
+
+/** Queue the exceptions and the corresponding one-off tasks in a single offline-capable write. */
+internal suspend fun CollectionReference.moveScheduledDay(
+    root: Task,
+    from: LocalDate,
+    to: LocalDate,
+    children: suspend (String) -> List<Task>
+): Boolean {
+    if (from == to || root.repeatRule.isNullOrBlank() || !root.occursOn(from)) return false
+    val batch = firestore.batch()
+    val seen = mutableSetOf<String>()
+    val now = Timestamp.now()
+    val source = from.toString()
+    suspend fun move(task: Task, parent: String) {
+        if (!seen.add(task.id)) return
+        val copy = document()
+        val blocks = task.noteBlocks().filter { it.day.isBlank() || it.day == source }
+            .map { if (it.day.isBlank()) it else it.copy(day = "") }
+        val detached = task.unlinkedOn(to).copy(
+            id = copy.id, parentId = parent, createdAt = now, updatedAt = now,
+            isCompleted = task.completedOn(from), isAbandoned = task.abandonedOn(from),
+            completedDates = emptyList(), checkWholeSeries = false,
+            leaves = task.leaves[source]?.let { mapOf(to.toString() to it) }.orEmpty(),
+            dayShifts = task.dayShifts[source]?.let { mapOf(to.toString() to it) }.orEmpty(),
+            memos = blocks, notes = blocks.commonNoteText(), attachments = blocks.noteAttachments(),
+            dayNotes = emptyMap()
+        )
+        batch.update(document(task.id), mapOf(
+            "exceptions" to com.google.firebase.firestore.FieldValue.arrayUnion(source),
+            "updatedAt" to now
+        ))
+        batch.set(copy, detached)
+        children(task.id).filter { it.occursOn(from) }.forEach { move(it, copy.id) }
+    }
+    move(root, "")
+    batch.commit()
+    return true
 }
 
 /** Append just this exception. A stale copy must not erase other skipped dates or completion history. */

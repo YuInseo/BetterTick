@@ -670,6 +670,7 @@ fun CalendarScreen(
                                 onUnabandon = { task -> viewModel.applyStatus(task, com.bettertick.data.model.TaskStatusAction.REOPEN, currentDate) },
                                 onDelete = { task -> viewModel.deleteTask(task.id) },
                                 onSkipOccurrence = { task, d -> viewModel.skipTaskOccurrence(task.id, d) },
+                                onMoveOccurrence = { task, from, to -> viewModel.moveTaskOccurrence(task.id, from, to) },
                                 tags = viewModel.tags.collectAsState().value,
                                 onCreateTag = { viewModel.createTag(it) },
                                 onDragTaskUpdate = { drag -> activeDrag = drag },

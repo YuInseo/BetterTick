@@ -77,7 +77,6 @@ import kotlin.math.roundToInt
 import com.bettertick.ui.screens.calendar.components.WeekTimelineView
 import com.bettertick.ui.screens.tasks.components.KanbanView
 import com.bettertick.ui.screens.tasks.components.MoveTaskListSheet
-import com.bettertick.ui.screens.tasks.components.QuickDateSettingsDialog
 import com.bettertick.ui.screens.tasks.components.RecurringDeleteDialog
 import com.bettertick.ui.screens.tasks.components.RescheduleQuickPickSheet
 import com.bettertick.ui.screens.tasks.components.SwipeableTaskItem
@@ -213,9 +212,7 @@ fun TasksScreen(
     var showSectionSettings by remember { mutableStateOf(false) }
     var detailFor by remember { mutableStateOf<TaskListEntry?>(null) }
     var moveFor by remember { mutableStateOf<Task?>(null) }
-    var rescheduleFor by remember { mutableStateOf<Task?>(null) }
-    var datePickerFor by remember { mutableStateOf<Task?>(null) }
-    var showQuickDateSettings by remember { mutableStateOf(false) }
+    var rescheduleFor by remember { mutableStateOf<TaskListEntry?>(null) }
     var recurringDeleteFor by remember { mutableStateOf<TaskListEntry?>(null) }
 
     // 목록 ⋮ menu state
@@ -452,7 +449,7 @@ fun TasksScreen(
                                     if (task.repeatRule.isNullOrBlank()) viewModel.deleteTask(task.id)
                                     else recurringDeleteFor = entry
                                 },
-                                onReschedule = { rescheduleFor = source },
+                                onReschedule = { rescheduleFor = entry },
                                 onClick = { detailFor = entry },
                                 listName = listName,
                                 resolvedTags = taskTags,
@@ -617,46 +614,13 @@ fun TasksScreen(
         )
     }
 
-    rescheduleFor?.let { task ->
-        val scheduleToday = LocalDate.now()
+    rescheduleFor?.let { entry ->
         RescheduleQuickPickSheet(
+            task = entry.source, occurrence = entry.day,
             onDismiss = { rescheduleFor = null },
-            onToday = {
-                viewModel.updateTask(task.copy(dueDate = rescheduleTo(task, scheduleToday)))
-                rescheduleFor = null
-            },
-            onTomorrow = {
-                viewModel.updateTask(task.copy(dueDate = rescheduleTo(task, scheduleToday.plusDays(1))))
-                rescheduleFor = null
-            },
-            onNextMonday = {
-                viewModel.updateTask(task.copy(dueDate = rescheduleTo(task, nextMondayFrom(scheduleToday))))
-                rescheduleFor = null
-            },
-            onPickDate = {
-                rescheduleFor = null
-                datePickerFor = task
-            },
-            onSkipRecurrence = { rescheduleFor = null },
-            onDelete = { rescheduleFor = null },
-            onCustomize = {
-                rescheduleFor = null
-                showQuickDateSettings = true
-            }
-        )
-    }
-
-    if (showQuickDateSettings) {
-        QuickDateSettingsDialog(onDismiss = { showQuickDateSettings = false })
-    }
-
-    datePickerFor?.let { task ->
-        val initial = remember(task.id) { LocalDate.now() }
-        TaskDatePickerSheet(
-            initialDate = initial,
-            onDismiss = { datePickerFor = null },
-            onDelete = { datePickerFor = null },
-            onConfirm = { _, _, _, _, _ -> datePickerFor = null }
+            onUpdateTask = viewModel::updateTask,
+            onSkipOccurrence = viewModel::skipOccurrence,
+            onMoveOccurrence = viewModel::moveOccurrence
         )
     }
 
@@ -1003,12 +967,6 @@ private fun SectionSettingsDialog(
             }
         }
     }
-}
-
-private fun nextMondayFrom(from: LocalDate): LocalDate {
-    val daysAhead = ((java.time.DayOfWeek.MONDAY.value - from.dayOfWeek.value + 7) % 7)
-        .let { if (it == 0) 7 else it }
-    return from.plusDays(daysAhead.toLong())
 }
 
 /** Groups finished tasks by completion day: 오늘 / 어제 / 최근 7일 / 이전. */

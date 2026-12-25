@@ -1,6 +1,12 @@
 package com.bettertick.ui.screens.tasks.components
 
 import com.bettertick.ui.theme.TextPrimary
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.readableOn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -84,6 +90,8 @@ fun TaskDatePickerSheet(
     initialReminders: List<Int>? = null,
     /** Called with the chosen 알림 offsets right before [onConfirm]. */
     onRemindersChosen: (List<Int>) -> Unit = {},
+    openTimePicker: Boolean = false,
+    openRepeatPicker: Boolean = false,
     // 반복 > 근무 패턴 반복. 이 블록의 날짜를 기준으로 근무 패턴 설정을 연다.
     onShiftPatternRequested: ((LocalDate) -> Unit)? = null
 ) {
@@ -104,13 +112,15 @@ fun TaskDatePickerSheet(
             }
         )
     }
+    // A date-only change must not replace several saved reminders with just the first.
+    val initialAlarm = remember { alarmChoice }
     var persistentAlarm by remember { mutableStateOf(false) }
     var repeatChoice by remember { mutableStateOf(initialRepeat) }
     var repeatEnd by remember { mutableStateOf(initialRepeatEnd) }
-    var showTimePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(openTimePicker) }
     var showAlarmPicker by remember { mutableStateOf(false) }
     var showCustomAlarmPicker by remember { mutableStateOf(false) }
-    var showRepeatPicker by remember { mutableStateOf(false) }
+    var showRepeatPicker by remember { mutableStateOf(openRepeatPicker) }
     var showCustomRepeat by remember { mutableStateOf(false) }
     var showRepeatEndPicker by remember { mutableStateOf(false) }
 
@@ -149,7 +159,7 @@ fun TaskDatePickerSheet(
         val time = selectedTime ?: return@LaunchedEffect
         val newStart = LocalDateTime.of(selectedDate, time)
         durationStart = newStart
-        durationEnd = newStart.plusMinutes(30)
+        durationEnd = newStart.plusMinutes(if (time == initialTime) seedDuration.toLong() else 30L)
     }
 
     Dialog(
@@ -158,11 +168,13 @@ fun TaskDatePickerSheet(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .widthIn(max = 440.dp).fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(22.dp))
                 .background(DarkSurface)
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+                .then(if (durationAdvanced) Modifier else
+                     Modifier.verticalScroll(rememberScrollState()))
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
             if (!durationAdvanced) {
                 TabRow(
@@ -271,7 +283,10 @@ fun TaskDatePickerSheet(
                     // durationMinutes). The Date tab only owns a single
                     // point in time, so duration falls back to the initial
                     // value (or 60 min) to avoid silently zeroing it out.
-                    onRemindersChosen(alarmChoice.toMinutes())
+                    onRemindersChosen(
+                        if (initialReminders != null && initialAlarm == alarmChoice) initialReminders
+                        else alarmChoice.toMinutes()
+                    )
                     if (selectedTab == DateTab.Date) {
                         onConfirm(selectedDate, selectedTime, seedDuration, repeatChoice, repeatEnd)
                     } else {
@@ -417,11 +432,12 @@ internal fun DateOnlyCalendarDialog(
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .widthIn(max = 440.dp).fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clip(RoundedCornerShape(22.dp))
                 .background(DarkSurface)
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
             MonthNav(
                 month = visibleMonth,
@@ -524,7 +540,7 @@ private fun MonthNav(
         IconButton(onClick = onPrev) {
             Icon(
                 Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                contentDescription = "Previous month",
+                contentDescription = "이전 달",
                 tint = TextSecondary
             )
         }
@@ -532,7 +548,7 @@ private fun MonthNav(
         IconButton(onClick = onNext) {
             Icon(
                 Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                contentDescription = "Next month",
+                contentDescription = "다음 달",
                 tint = TextSecondary
             )
         }
@@ -546,7 +562,7 @@ private fun DayOfWeekHeader() {
             Text(
                 text = label,
                 fontSize = 12.sp,
-                color = TextTertiary,
+                color = TextTertiary.readableOn(DarkSurface),
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f)
             )
@@ -615,11 +631,13 @@ private fun DateCell(
     ) {
         Text(
             text = day.toString(),
-            fontSize = 16.sp,
+            maxLines = 1,
+            fontSize = with(LocalDensity.current) { minOf(16.sp.toDp(), 23.dp).toSp() },
+            lineHeight = with(LocalDensity.current) { minOf(20.sp.toDp(), 27.dp).toSp() },
             color = when {
-                selected -> Color.White
+                selected -> ThemeState.onAccentColor.readableOn(MaterialTheme.colorScheme.primary)
                 enabled -> TextPrimary
-                else -> TextTertiary
+                else -> TextTertiary.readableOn(DarkSurface, 3f)
             },
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
         )
@@ -710,17 +728,17 @@ private fun OptionRow(
             modifier = Modifier.size(20.dp)
         )
         Spacer(Modifier.width(12.dp))
-        Text(
-            text = label,
-            fontSize = 15.sp,
-            color = TextPrimary,
-            modifier = Modifier.weight(1f)
-        )
-        Text(
-            text = value,
-            fontSize = 14.sp,
-            color = TextSecondary
-        )
+        val secondary = TextSecondary.readableOn(DarkSurfaceVariant)
+        if (LocalDensity.current.fontScale > 1.25f) {
+            Column(Modifier.weight(1f)) {
+                Text(label, fontSize = 15.sp, color = TextPrimary)
+                Text(value, fontSize = 14.sp, color = secondary)
+            }
+        } else {
+            Text(label, fontSize = 15.sp, color = TextPrimary)
+            Spacer(Modifier.width(8.dp))
+            Text(value, fontSize = 14.sp, color = secondary, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+        }
         Spacer(Modifier.width(6.dp))
         if (clearable) {
             // Tap target is a separate Box so clearing doesn't also fire
@@ -733,8 +751,8 @@ private fun OptionRow(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Close,
-                    contentDescription = "Clear",
-                    tint = TextTertiary,
+                    contentDescription = "$label 지우기",
+                    tint = TextTertiary.readableOn(DarkSurfaceVariant, 3f),
                     modifier = Modifier.size(16.dp)
                 )
             }
@@ -766,39 +784,21 @@ private fun Footer(
     onCancel: () -> Unit,
     onConfirm: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "삭제",
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .clickable { onDelete() }
-                .padding(vertical = 8.dp)
-        )
+    val accent = ThemeState.accentColor.readableOn(DarkSurface)
+    val large = LocalDensity.current.fontScale > 1.25f
+    val clear: @Composable () -> Unit = {
+        androidx.compose.material3.TextButton(onClick = onDelete) {
+            Text("날짜 지우기", color = TextSecondary.readableOn(DarkSurface))
+        }
+    }
+    if (large) clear()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (!large) clear()
         Spacer(Modifier.weight(1f))
-        Text(
-            text = "취소",
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .clickable { onCancel() }
-                .padding(vertical = 8.dp, horizontal = 12.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = "확인",
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier
-                .clickable { onConfirm() }
-                .padding(vertical = 8.dp, horizontal = 12.dp)
-        )
+        androidx.compose.material3.TextButton(onClick = onCancel) { Text("취소", color = accent) }
+        androidx.compose.material3.TextButton(onClick = onConfirm) {
+            Text("확인", color = accent, fontWeight = FontWeight.Bold)
+        }
     }
 }
 

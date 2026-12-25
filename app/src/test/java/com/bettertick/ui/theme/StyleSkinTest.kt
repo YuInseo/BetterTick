@@ -17,6 +17,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun dateButtonsAndSelectedDayStayReadableAcrossSkins() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            val primary = skin.accent(dark) ?: TickBlue
+            val accent = primary.readableOn(p.surface)
+            val fill = p.labelFill(accent)
+            assertTrue(contrast(accent.readableOn(fill), fill) >= 4.5)
+            assertTrue(contrast(p.textSecondary.readableOn(p.surface).readableOn(fill), fill) >= 4.5)
+            assertTrue(contrast(skin.onAccent(dark).readableOn(primary), primary) >= 4.5)
+        }
+    }
+
     @Test fun recurringDeleteChoicesReadOnEverySurface() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)

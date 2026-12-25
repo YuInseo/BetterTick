@@ -88,6 +88,7 @@ import com.bettertick.data.model.Tag
 import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.repository.putOverlayTask
 import com.bettertick.data.repository.skipScheduledDay
+import com.bettertick.data.repository.moveScheduledDay
 import com.bettertick.ui.screens.tasks.toTask
 import com.bettertick.ui.theme.StyleSkin
 import com.google.firebase.FirebaseApp
@@ -527,6 +528,132 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun calendarSwipeSavesTheChosenDateWithoutChangingTimeOrNotes() {
+        val day = LocalDate.of(2027, 1, 14)
+        val zone = ZoneId.systemDefault()
+        val start = day.atTime(15, 30).atZone(zone).toInstant()
+        val task = Task("walk", title = "산책하고 새해 계획 정리하기", notes = "준비물 확인",
+            dueDate = com.google.firebase.Timestamp(java.util.Date.from(start)),
+            durationMinutes = 75, reminders = listOf(15, 30))
+        var changed: Task? = null
+        compose.setContent {
+            BetterTickTheme {
+                SelectedDatePanel(listOf(task), day, {}, {}, Modifier.fillMaxSize(),
+                    onUpdateTask = { changed = it }, onShowWeek = {}, today = day)
+            }
+        }
+        compose.onNodeWithText(task.title).performTouchInput { swipeLeft() }
+        compose.onNodeWithContentDescription("날짜").assertIsDisplayed().performClick()
+        compose.onNodeWithText("날짜 선택").performScrollTo().performClick()
+        compose.onNodeWithText("18").performScrollTo().performClick()
+        compose.waitForIdle()
+        capture("swdate_picker")
+        compose.onNodeWithText("확인").performScrollTo().assertIsDisplayed()
+        capture("swdate_footer")
+        compose.onNodeWithText("확인").performClick()
+        compose.runOnIdle {
+            assertNotNull("날짜 변경이 저장되지 않았어요", changed)
+            val expected = day.withDayOfMonth(18).atTime(15, 30).atZone(zone).toInstant()
+            assertEquals(task.copy(dueDate = com.google.firebase.Timestamp(java.util.Date.from(expected))), changed)
+        }
+    }
+
+    @Test fun repeatingSwipeTargetsOnlyTheCalendarDay() {
+        val day = LocalDate.of(2027, 1, 14)
+        val start = day.minusDays(4).atTime(15, 30).atZone(ZoneId.systemDefault()).toInstant()
+        val task = Task("walk", title = "산책하고 새해 계획 정리하기", repeatRule = "DAILY",
+            dueDate = com.google.firebase.Timestamp(java.util.Date.from(start)))
+        val skipped = mutableListOf<LocalDate>()
+        val moved = mutableListOf<Pair<LocalDate, LocalDate>>()
+        compose.setContent {
+            BetterTickTheme {
+                SelectedDatePanel(listOf(task), day, {}, {}, Modifier.fillMaxSize(),
+                    onUpdateTask = { fail("시리즈 전체 수정") }, onDelete = { fail("시리즈 삭제") },
+                    onSkipOccurrence = { _, from -> skipped.add(from) },
+                    onMoveOccurrence = { _, from, to -> moved.add(from to to) }, onShowWeek = {}, today = day)
+            }
+        }
+        fun open() {
+            compose.onNodeWithText(task.title).performTouchInput { swipeLeft() }
+            compose.onNodeWithContentDescription("날짜").assertIsDisplayed().performClick()
+            compose.onNodeWithText("날짜 지우기").assertDoesNotExist()
+            compose.onNodeWithText("이 날짜의 일정만 옮겨요.").assertIsDisplayed()
+        }
+        open()
+        compose.onNodeWithText("날짜 선택").performScrollTo().performClick()
+        compose.onNodeWithText("18").performScrollTo().performClick()
+        compose.onNodeWithText("확인").performScrollTo().performClick()
+        compose.onNodeWithText("같은 일정이 이미 있어요").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(moved.isEmpty()) }
+        compose.onNodeWithText("취소").performClick()
+        compose.onNodeWithText("확인").performScrollTo().performClick()
+        compose.onNodeWithText("옮기기").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf(day to day.plusDays(4)), moved) }
+        open()
+        compose.onNodeWithText("하루만 건너뛰기").performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(day), skipped)
+            assertEquals(1, moved.size)
+        }
+    }
+
+    @Test fun quickDatesRespectSavedButtonsAndClearOnlyTheSchedule() {
+        val prefs = compose.activity.getSharedPreferences(QUICK_DATE_PREFS, 0)
+        val previous = prefs.getString("slot_0_action", null)
+        val day = LocalDate.of(2027, 1, 14)
+        val start = day.atTime(15, 30).atZone(ZoneId.systemDefault()).toInstant()
+        val task = Task("walk", title = "산책", dueDate = com.google.firebase.Timestamp(java.util.Date.from(start)),
+            reminders = listOf(30), notes = "한강 공원")
+        var changed: Task? = null
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        try {
+            prefs.saveDateSlot(0, DateAction.TODAY)
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    RescheduleQuickPickSheet(task, day, {}, { changed = it }, { _, _ -> fail() }, { _, _, _ -> fail() })
+                }
+            }
+            compose.onNodeWithText("하루만 건너뛰기").assertDoesNotExist()
+            compose.onNodeWithText("날짜 선택").assertIsDisplayed()
+            capture("swdate_dark")
+            compose.onNodeWithContentDescription("빠른 날짜 설정").performClick()
+            compose.onNodeWithText("오늘").performClick()
+            compose.onNodeWithText("1주 뒤").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("닫기").performClick()
+            compose.onNodeWithText("1주 뒤").performClick()
+            compose.runOnIdle {
+                assertEquals(DateAction.WEEK_1, prefs.dateSlot(0))
+                assertEquals(day.plusWeeks(1), changed!!.quickDay(null, day))
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+            }
+            compose.onNodeWithText("날짜 지우기").assertExists()
+            compose.waitForIdle()
+            capture("swdate_light")
+            compose.onNodeWithText("날짜 지우기").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(task.copy(dueDate = null, reminders = emptyList()), changed)
+                assertSame(task, changed!!.editorOriginal)
+            }
+        } finally {
+            prefs.edit().putString("slot_0_action", previous).apply()
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
+    }
+
     @Test fun deletingOneOccurrenceNeverDeletesTheSeries() {
         val day = LocalDate.of(2027, 1, 1)
         val start = day.minusDays(12).atStartOfDay(ZoneId.systemDefault()).toInstant()
@@ -618,6 +745,37 @@ class EditorImeRegressionTest {
                     assertEquals(task.completedDates, local.get("completedDates"))
                     assertEquals(task.dueDate, local.getTimestamp("dueDate"))
                     assertEquals(task.repeatRule, local.getString("repeatRule"))
+
+                    val from = day.plusDays(1)
+                    val to = day.plusWeeks(1)
+                    val parent = task.copy(id = "shift", completedDates = listOf(from.toString()),
+                        leaves = mapOf(from.toString() to "연가", day.toString() to "병가"),
+                        dayNotes = mapOf(from.toString() to "이날 메모", day.toString() to "다른 날"))
+                    val child = task.copy(id = "break", parentId = parent.id, title = "쉬는 시간")
+                    val tasks = doc.parent
+                    tasks.document(parent.id).putOverlayTask(parent)
+                    tasks.document(child.id).putOverlayTask(child)
+                    assertFalse(tasks.moveScheduledDay(parent, from, from) { emptyList() })
+                    assertFalse(tasks.moveScheduledDay(parent.copy(exceptions = listOf(from.toString())), from, to) { emptyList() })
+                    assertTrue(tasks.moveScheduledDay(parent, from, to) {
+                        if (it == parent.id) listOf(child) else emptyList()
+                    })
+                    val all = tasks.get(Source.CACHE).await().documents
+                    assertEquals(5, all.size)
+                    for (id in listOf(parent.id, child.id)) {
+                        val source = all.single { it.id == id }
+                        assertEquals(listOf(from.toString()), source.get("exceptions"))
+                        assertEquals("DAILY", source.getString("repeatRule"))
+                    }
+                    val copies = all.filter { it.getString("repeatRule") == null }
+                    val moved = copies.single { it.getString("parentId") == "" }
+                    assertEquals(1, copies.count { it.getString("parentId") == moved.id })
+                    assertEquals(to, moved.getTimestamp("dueDate")!!.toDate().toInstant()
+                        .atZone(ZoneId.systemDefault()).toLocalDate())
+                    assertEquals(mapOf(to.toString() to "연가"), moved.get("leaves"))
+                    assertEquals("이날 메모", moved.getString("notes"))
+                    assertEquals(true, moved.getBoolean("completed"))
+                    assertEquals(emptyList<String>(), moved.get("completedDates"))
                 }
             }
         } finally {
