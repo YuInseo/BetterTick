@@ -5,11 +5,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -21,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.*
 import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
+import com.bettertick.ui.theme.readableOn
 
 internal val propertyTypes = mapOf("text" to "텍스트", "number" to "숫자", "select" to "선택",
     "date" to "날짜", "check" to "체크박스", "url" to "URL")
@@ -117,9 +121,23 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
             update(block.copy(view = value, activeView = active.id,
                 views = views.map { if (it.id == active.id) it.copy(settings = value) else it }))
         }
+        val focusManager = LocalFocusManager.current
+        // Compose at most one page of cells without limiting the saved grid.
+        val pageSize = 30
+        var requestedPage by remember(block.id, source.id, view, query) { mutableIntStateOf(0) }
         fun newRow() {
             val row = NoteRecord(newNoteKey())
-            if (simple) saveGrid(grid.put(row)) else editRow = row
+            if (simple) {
+                val updated = grid.put(row)
+                saveGrid(updated)
+                val index = updated.records(view, query).indexOfFirst { it.id == row.id }
+                if (index >= 0) requestedPage = index / pageSize
+            } else editRow = row
+        }
+        fun editColumn(property: NoteProperty) {
+            // Finish cell input before a second keyboard window takes focus.
+            focusManager.clearFocus()
+            schema = property
         }
         if (!simple) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -159,10 +177,6 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
             if (settings) DataViewSettings(grid, view, { saveView(it) }, if (external) null else ({ schema = NoteProperty(newNoteKey()) }))
         }
         val rows = remember(grid, view, query) { grid.records(view, query) }
-        // The document scrolls vertically as one page. Bound the number of composed
-        // table cells without limiting how many records a database can store.
-        var requestedPage by remember(block.id, source.id, view, query) { mutableIntStateOf(0) }
-        val pageSize = 30
         val lastPage = (rows.size - 1).coerceAtLeast(0) / pageSize
         val page = requestedPage.coerceIn(0, lastPage)
         val pageRows = rows.drop(page * pageSize).take(pageSize)
@@ -172,7 +186,7 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                     if (!columnsOnly) Row(Modifier.height(IntrinsicSize.Min)) {
                         visibleColumns.forEach { prop ->
                             Box(Modifier.width(156.dp).fillMaxHeight().border(0.5.dp, TextSecondary.copy(alpha = 0.32f))
-                                .clickable(enabled = !external) { schema = prop }.padding(8.dp)) {
+                                .clickable(enabled = !external) { editColumn(prop) }.padding(8.dp)) {
                                 Text(prop.name, color = TextSecondary, fontSize = 14.sp)
                             }
                         }
@@ -206,17 +220,11 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
                         }
                     } }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (lastPage > 0) {
-                        TextButton({ requestedPage = page - 1 }, enabled = page > 0) { Text("‹") }
-                        Text((page + 1).toString() + "/" + (lastPage + 1), fontSize = 12.sp, color = TextSecondary)
-                        TextButton({ requestedPage = page + 1 }, enabled = page < lastPage) { Text("›") }
+                TableControls(page, lastPage, external, { requestedPage = it }, ::newRow,
+                    { editColumn(NoteProperty(newNoteKey())) }) {
+                    if (columnsOnly) NoteChoice("열 설정", grid.columns.map { it.id to it.name }) { id ->
+                        grid.columns.find { it.id == id }?.let(::editColumn)
                     }
-                    if (!external) {
-                        TextButton(onClick = { newRow() }) { Text("+ 행") }
-                        TextButton({ schema = NoteProperty(newNoteKey()) }) { Text("+ 열") }
-                    }
-                    if (columnsOnly) NoteChoice("열 설정", grid.columns.map { it.id to it.name }) { id -> schema = grid.columns.find { it.id == id } }
                 }
             }
             layout == "chart" -> NoteChart(grid, view, rows, { saveView(it) }) { editRow = it }
@@ -263,6 +271,34 @@ internal fun NoteDataBlock(block: TaskMemo, sources: List<TaskMemo>, update: (Ta
             else RecordDialog(record, grid, simple, { editRow = null }, { saveGrid(grid.put(it)) },
                 { saveGrid(grid.copy(rows = grid.rows.filterNot { it.id == record.id })) })
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TableControls(
+    page: Int, lastPage: Int, readOnly: Boolean,
+    onPage: (Int) -> Unit, onAddRow: () -> Unit, onAddColumn: () -> Unit,
+    options: @Composable () -> Unit
+) {
+    val ink = MaterialTheme.colorScheme.primary.readableOn(MaterialTheme.colorScheme.surface)
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (lastPage > 0) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ onPage(page - 1) }, enabled = page > 0) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowLeft, "표 이전 페이지")
+                }
+                Text("${page + 1}/${lastPage + 1}", fontSize = 13.sp, color = TextSecondary)
+                IconButton({ onPage(page + 1) }, enabled = page < lastPage) {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, "표 다음 페이지")
+                }
+            }
+        }
+        if (!readOnly) Row {
+            TextButton(onAddRow) { Text("+ 행", color = ink) }
+            TextButton(onAddColumn) { Text("+ 열", color = ink) }
+        }
+        options()
     }
 }
 
