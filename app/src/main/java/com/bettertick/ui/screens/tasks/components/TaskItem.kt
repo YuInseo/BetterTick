@@ -101,6 +101,7 @@ fun TaskItem(
     /** False hides the 병가 / 지휴 chip row under a 근무 title. */
     showLeaveChips: Boolean = true,
     onVariableUpdate: ((Task) -> Unit)? = null,
+    memoDay: LocalDate? = overrideDate,
     /** Checkbox long-press menu: 완료 / 취소됨 / 내일로 미루기. Null = no menu. */
     onStatusAction: ((com.bettertick.data.model.TaskStatusAction) -> Unit)? = null
 ) {
@@ -315,7 +316,7 @@ fun TaskItem(
     }
     // 메모장 메모: 공통 메모와 이 날짜 메모 (그 날 메모는 강조색).
     if (showDetails) {
-        task.memosOn(overrideDate).take(4).forEach { memo ->
+        task.memosOn(memoDay).take(4).forEach { memo ->
             VariablePreview(task, memo, shownDate, if (memo.day.isBlank()) secondary else accent, 3,
                 Modifier.padding(start = 44.dp, bottom = 4.dp), onVariableUpdate, onClick)
         }

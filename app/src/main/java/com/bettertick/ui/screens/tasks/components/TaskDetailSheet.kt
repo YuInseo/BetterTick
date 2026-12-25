@@ -187,6 +187,7 @@ fun TaskDetailSheet(
     onSwipeDismiss: (() -> Unit)? = null,
     /** Open as the full page (the page this sub-page was opened from was full). */
     startAsPage: Boolean = false,
+    onSkipOccurrence: ((Task, java.time.LocalDate) -> Unit)? = null,
     onUnnest: (() -> Unit)? = null
 ) {
     // Local edit state — keyed by task.id so re-opening a different task
@@ -1058,7 +1059,16 @@ fun TaskDetailSheet(
         )
     }
 
-    if (confirmDelete && onDelete != null) {
+    if (confirmDelete && onDelete != null && !task.repeatRule.isNullOrBlank()) {
+        RecurringDeleteDialog(
+            task = task, occurrence = occurrenceDate,
+            onDismiss = { confirmDelete = false },
+            onSkip = onSkipOccurrence?.let { skip ->
+                { chosen, day -> skip(chosen, day); onDismiss() }
+            },
+            onDelete = { chosen -> onDelete(chosen); onDismiss() }
+        )
+    } else if (confirmDelete && onDelete != null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { confirmDelete = false },
             containerColor = DarkSurface,

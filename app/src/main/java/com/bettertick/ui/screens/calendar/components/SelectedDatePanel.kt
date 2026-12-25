@@ -93,8 +93,7 @@ import com.bettertick.data.model.groupedUnderParents
 import com.bettertick.data.model.subtaskDepths
 import com.bettertick.data.model.isSubtask
 import com.bettertick.ui.screens.tasks.components.QuickDateSettingsDialog
-import com.bettertick.ui.screens.tasks.components.RecurringScope
-import com.bettertick.ui.screens.tasks.components.RecurringScopeDialog
+import com.bettertick.ui.screens.tasks.components.RecurringDeleteDialog
 import com.bettertick.ui.screens.tasks.components.RescheduleQuickPickSheet
 import com.bettertick.ui.screens.tasks.components.SwipeableTaskItem
 import com.bettertick.ui.screens.tasks.components.TaskDatePickerSheet
@@ -689,6 +688,8 @@ fun SelectedDatePanel(
             tags = tags,
             onCreateTag = onCreateTag,
             occurrenceDate = selectedDate,
+            onDelete = onDelete,
+            onSkipOccurrence = onSkipOccurrence,
             parentTitle = if (task.isSubtask) {
                 tasks.firstOrNull { it.id == task.parentId }?.title ?: "상위 할일"
             } else null,
@@ -723,17 +724,10 @@ fun SelectedDatePanel(
     }
 
     recurringDeleteFor?.let { task ->
-        RecurringScopeDialog(
-            title = "반복 할일 삭제",
-            body = "반복 작업을 삭제하고 있습니다. 삭제 범위를 확인해주세요.",
+        RecurringDeleteDialog(
+            task = task, occurrence = selectedDate,
             onDismiss = { recurringDeleteFor = null },
-            onChoice = { scope ->
-                when (scope) {
-                    RecurringScope.ThisOccurrence -> onSkipOccurrence(task, selectedDate)
-                    RecurringScope.AllIncomplete -> onDelete(task)
-                }
-                recurringDeleteFor = null
-            }
+            onSkip = onSkipOccurrence, onDelete = onDelete
         )
     }
 }

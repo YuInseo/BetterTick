@@ -78,8 +78,7 @@ import com.bettertick.ui.screens.calendar.components.WeekTimelineView
 import com.bettertick.ui.screens.tasks.components.KanbanView
 import com.bettertick.ui.screens.tasks.components.MoveTaskListSheet
 import com.bettertick.ui.screens.tasks.components.QuickDateSettingsDialog
-import com.bettertick.ui.screens.tasks.components.RecurringScope
-import com.bettertick.ui.screens.tasks.components.RecurringScopeDialog
+import com.bettertick.ui.screens.tasks.components.RecurringDeleteDialog
 import com.bettertick.ui.screens.tasks.components.RescheduleQuickPickSheet
 import com.bettertick.ui.screens.tasks.components.SwipeableTaskItem
 import com.bettertick.ui.screens.tasks.components.TaskDatePickerSheet
@@ -113,7 +112,7 @@ fun TasksScreen(
     onOpenHabits: () -> Unit = {},
     viewModel: TasksViewModel = hiltViewModel()
 ) {
-    val tasks by viewModel.tasks.collectAsState()
+    val sourceTasks by viewModel.tasks.collectAsState()
     val currentFilter by viewModel.currentFilter.collectAsState()
     val todayHabits by viewModel.todayHabits.collectAsState()
     val lists by viewModel.lists.collectAsState()
@@ -142,6 +141,10 @@ fun TasksScreen(
     }
 
     val today = LocalDate.now()
+    val entries = remember(sourceTasks, currentFilter, today) {
+        sourceTasks.associate { it.id to currentFilter.entryFor(it, today) }
+    }
+    val tasks = remember(entries) { entries.values.map { it.display } }
     // Compute the five filtered buckets only when `tasks` changes, not on every
     // recomposition — in practice scroll triggers many recompositions and
     // re-filtering a long task list on each one produced visible jank.
@@ -208,12 +211,12 @@ fun TasksScreen(
         }
     }
     var showSectionSettings by remember { mutableStateOf(false) }
-    var detailFor by remember { mutableStateOf<Task?>(null) }
+    var detailFor by remember { mutableStateOf<TaskListEntry?>(null) }
     var moveFor by remember { mutableStateOf<Task?>(null) }
     var rescheduleFor by remember { mutableStateOf<Task?>(null) }
     var datePickerFor by remember { mutableStateOf<Task?>(null) }
     var showQuickDateSettings by remember { mutableStateOf(false) }
-    var recurringDeleteFor by remember { mutableStateOf<Task?>(null) }
+    var recurringDeleteFor by remember { mutableStateOf<TaskListEntry?>(null) }
 
     // 목록 ⋮ menu state
     var showListMenu by remember { mutableStateOf(false) }
@@ -332,7 +335,7 @@ fun TasksScreen(
             var selectedDate by remember { mutableStateOf(today) }
             WeekTimelineView(
                 weekDates = weekDates,
-                allTasks = tasks,
+                allTasks = sourceTasks,
                 today = today,
                 selectedDate = selectedDate,
                 onDateSelected = { selectedDate = it },
@@ -358,7 +361,7 @@ fun TasksScreen(
             if (activeList != null) {
                 KanbanView(
                     list = activeList,
-                    tasks = tasks,
+                    tasks = sourceTasks,
                     listNameById = { id -> lists.firstOrNull { it.id == id }?.name ?: "기본함" },
                     selectedColumn = selectedColumn,
                     onColumnSelected = { viewModel.setSelectedKanbanColumn(it) },
@@ -422,6 +425,8 @@ fun TasksScreen(
                 if (expanded) {
                     items(group.tasks, key = { "${group.key}-${it.id}" },
                         contentType = { if (selectionMode) "selectable-task" else "task" }) { task ->
+                        val entry = entries.getValue(task.id)
+                        val source = entry.source
                         val taskTags = remember(task.tagIds, tagsById) { task.tagIds.mapNotNull(tagsById::get) }
                         val listName = listNames[task.listId] ?: "기본함"
                         if (selectionMode) {
@@ -438,16 +443,17 @@ fun TasksScreen(
                             SwipeableTaskItem(
                                 task = task,
                                 onToggleComplete = {
-                                    if (task.isAbandoned) viewModel.applyStatus(task, com.bettertick.data.model.TaskStatusAction.REOPEN, null)
+                                    if (entry.day != null) viewModel.toggleCompleteOn(source, entry.day)
+                                    else if (task.isAbandoned) viewModel.applyStatus(source, com.bettertick.data.model.TaskStatusAction.REOPEN, null)
                                     else viewModel.toggleComplete(task.id, !task.isCompleted)
                                 },
-                                onMove = { moveFor = task },
+                                onMove = { moveFor = source },
                                 onDelete = {
                                     if (task.repeatRule.isNullOrBlank()) viewModel.deleteTask(task.id)
-                                    else recurringDeleteFor = task
+                                    else recurringDeleteFor = entry
                                 },
-                                onReschedule = { rescheduleFor = task },
-                                onClick = { detailFor = task },
+                                onReschedule = { rescheduleFor = source },
+                                onClick = { detailFor = entry },
                                 listName = listName,
                                 resolvedTags = taskTags,
                                 onLongClick = {
@@ -455,12 +461,13 @@ fun TasksScreen(
                                     if (task.id !in selectedIds) selectedIds.add(task.id)
                                 },
                                 onToggleLeave = { day, type ->
-                                    viewModel.updateTask(task.withLeaveToggled(day, type))
+                                    viewModel.updateTask(source.withLeaveToggled(day, type))
                                 },
-                                onVariableUpdate = { viewModel.updateTask(it) },
-                                onPin = { viewModel.updateTask(task.copy(isPinned = !task.isPinned)) },
-                                onWontDo = { viewModel.applyStatus(task, com.bettertick.data.model.TaskStatusAction.CANCEL, null) },
-                                onStatusAction = { action -> viewModel.applyStatus(task, action, null) }
+                                memoDay = entry.day,
+                                onVariableUpdate = { viewModel.updateTask(entry.withEditedNotes(it)) },
+                                onPin = { viewModel.updateTask(source.copy(isPinned = !source.isPinned)) },
+                                onWontDo = { viewModel.applyStatus(source, com.bettertick.data.model.TaskStatusAction.CANCEL, entry.day) },
+                                onStatusAction = { action -> viewModel.applyStatus(source, action, entry.day) }
                             )
                         }
                     }
@@ -497,11 +504,13 @@ fun TasksScreen(
         }
 
         if (selectionMode) {
-            val selectedTasks = tasks.filter { it.id in selectedIds }
+            val selectedTasks = sourceTasks.filter { it.id in selectedIds }
             BatchActionBar(
                 enabled = selectedTasks.isNotEmpty(),
                 onComplete = {
-                    selectedTasks.forEach { viewModel.toggleComplete(it.id, true) }
+                    selectedTasks.forEach {
+                        viewModel.applyStatus(it, com.bettertick.data.model.TaskStatusAction.COMPLETE, entries[it.id]?.day)
+                    }
                     exitSelection()
                 },
                 onDate = { batchDatePicker = true },
@@ -524,12 +533,12 @@ fun TasksScreen(
             initialDate = LocalDate.now(),
             onDismiss = { batchDatePicker = false },
             onDelete = {
-                tasks.filter { it.id in selectedIds }.forEach { viewModel.updateTask(it.copy(dueDate = null)) }
+                sourceTasks.filter { it.id in selectedIds }.forEach { viewModel.updateTask(it.copy(dueDate = null)) }
                 batchDatePicker = false
                 exitSelection()
             },
             onConfirm = { d, _, _, _, _ ->
-                tasks.filter { it.id in selectedIds }.forEach { viewModel.updateTask(it.copy(dueDate = rescheduleTo(it, d))) }
+                sourceTasks.filter { it.id in selectedIds }.forEach { viewModel.updateTask(it.copy(dueDate = rescheduleTo(it, d))) }
                 batchDatePicker = false
                 exitSelection()
             }
@@ -542,7 +551,7 @@ fun TasksScreen(
             currentListId = "",
             onDismiss = { batchMove = false },
             onPick = { listId ->
-                tasks.filter { it.id in selectedIds }.forEach { viewModel.updateTask(it.copy(listId = listId)) }
+                sourceTasks.filter { it.id in selectedIds }.forEach { viewModel.updateTask(it.copy(listId = listId)) }
                 batchMove = false
                 exitSelection()
             }
@@ -550,17 +559,22 @@ fun TasksScreen(
     }
 
     if (batchDeleteConfirm) {
+        val selected = sourceTasks.filter { it.id in selectedIds }
+        val hasSeries = selected.any { !it.repeatRule.isNullOrBlank() }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { batchDeleteConfirm = false },
             containerColor = DarkSurface,
-            title = { Text("${selectedIds.size}개의 할일을 삭제할까요?", color = TextPrimary) },
-            text = { Text("삭제한 할일은 되돌릴 수 없습니다.", color = TextSecondary) },
+            title = { Text("${selected.size}개의 할 일을 삭제할까요?", color = TextPrimary) },
+            text = { Text(
+                if (hasSeries) "반복 할 일은 지난 일정과 완료 기록까지 모두 삭제돼요."
+                else "삭제한 할 일은 되돌릴 수 없어요.", color = TextSecondary
+            ) },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = {
-                    selectedIds.toList().forEach { viewModel.deleteTask(it) }
+                    selected.forEach { viewModel.deleteTask(it.id) }
                     batchDeleteConfirm = false
                     exitSelection()
-                }) { Text("삭제", color = OverdueRed) }
+                }) { Text(if (hasSeries) "전체 삭제" else "삭제", color = OverdueRed) }
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { batchDeleteConfirm = false }) {
@@ -646,30 +660,31 @@ fun TasksScreen(
         )
     }
 
-    recurringDeleteFor?.let { task ->
-        RecurringScopeDialog(
-            title = "반복 할일 삭제",
-            body = "반복 작업을 삭제하고 있습니다. 삭제 범위를 확인해주세요.",
+    recurringDeleteFor?.let { entry ->
+        RecurringDeleteDialog(
+            task = entry.source, occurrence = entry.day,
             onDismiss = { recurringDeleteFor = null },
-            onChoice = { _ ->
-                viewModel.deleteTask(task.id)
-                recurringDeleteFor = null
-            }
+            onSkip = viewModel::skipOccurrence,
+            onDelete = { viewModel.deleteTask(it.id) }
         )
     }
 
-    detailFor?.let { task ->
+    detailFor?.let { entry ->
+        val task = entry.source
         val listName = lists.firstOrNull { it.id == task.listId }?.name ?: "기본함"
         TaskDetailSheet(
             task = task,
             listName = listName,
+            occurrenceDate = entry.day,
+            onSkipOccurrence = viewModel::skipOccurrence,
             onDismiss = { detailFor = null },
             onUpdateTask = { updated ->
                 viewModel.updateTask(updated)
                 detailFor = null
             },
             onToggleComplete = {
-                viewModel.toggleComplete(task.id, !task.isCompleted)
+                if (entry.day != null) viewModel.toggleCompleteOn(task, entry.day)
+                else viewModel.toggleComplete(task.id, !task.isCompleted)
                 detailFor = null
             },
             tags = tags,
@@ -994,16 +1009,6 @@ private fun nextMondayFrom(from: LocalDate): LocalDate {
     val daysAhead = ((java.time.DayOfWeek.MONDAY.value - from.dayOfWeek.value + 7) % 7)
         .let { if (it == 0) 7 else it }
     return from.plusDays(daysAhead.toLong())
-}
-
-private fun rescheduleTo(task: Task, date: LocalDate): com.google.firebase.Timestamp {
-    val existingLocal = task.dueDate?.toDate()?.toInstant()
-        ?.atZone(java.time.ZoneId.systemDefault())
-    val localTime = existingLocal?.toLocalTime() ?: java.time.LocalTime.MIDNIGHT
-    val instant = date.atTime(localTime)
-        .atZone(java.time.ZoneId.systemDefault())
-        .toInstant()
-    return com.google.firebase.Timestamp(java.util.Date.from(instant))
 }
 
 /** Groups finished tasks by completion day: 오늘 / 어제 / 최근 7일 / 이전. */
