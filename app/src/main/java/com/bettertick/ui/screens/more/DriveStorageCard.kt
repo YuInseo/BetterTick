@@ -28,8 +28,9 @@ import kotlin.math.roundToInt
 @Composable
 internal fun DriveStorageCard(googleEmail: String?, model: CalendarPhotoViewModel = hiltViewModel()) {
     val account = model.email ?: googleEmail ?: return
+    val cache = model.storageFor(account) ?: return
     ObserveDriveConnection(model, storageAccount = account)
-    DriveStorageContent(model.storage, model.progress != null, model.message,
+    DriveStorageContent(cache.storage, model.progress != null, model.message,
         account.takeUnless { it.equals(googleEmail, ignoreCase = true) }) {
         model.refresh(interactive = true, storageAccount = account)
     }
@@ -125,6 +126,10 @@ internal fun DriveStorageContent(
                         Text("다시 시도", color = accent)
                     }
                 }
+            }
+            if (album != null && !loading && message != null) {
+                Text("최근 확인한 용량이에요. 새로고침해 주세요.", Modifier.padding(top = 8.dp),
+                    color = quiet, style = MaterialTheme.typography.bodySmall)
             }
         }
     }

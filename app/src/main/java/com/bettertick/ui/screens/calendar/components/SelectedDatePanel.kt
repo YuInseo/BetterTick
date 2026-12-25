@@ -124,6 +124,9 @@ data class ActiveDrag(
     val currentOffset: androidx.compose.ui.geometry.Offset
 )
 
+// Two 48dp actions, their gap, the bottom inset and room above the photo button.
+internal val CalendarActionClearance = 132.dp
+
 /**
  * Inline task list for the selected calendar date.
  *
@@ -320,7 +323,7 @@ fun SelectedDatePanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(bottom = 76.dp)
+                            .padding(bottom = CalendarActionClearance)
                             .background(DarkCard, shape)
                             .padding(horizontal = 12.dp, vertical = if (compact) 12.dp else 24.dp)
                     )
@@ -588,7 +591,7 @@ fun SelectedDatePanel(
                         }
                     }
                     // Room to scroll the last card above the floating buttons.
-                    item(key = "__bottom_space") { Spacer(Modifier.height(104.dp)) }
+                    item(key = "__bottom_space") { Spacer(Modifier.height(CalendarActionClearance)) }
                 }
             }
         }

@@ -91,8 +91,11 @@ internal class CalendarPhotoViewModel @Inject constructor(
     private var lastSync = 0L
     var email by mutableStateOf(prefs.getString(album, null))
         private set
-    var storage by mutableStateOf<DriveStorage?>(null)
-        private set
+    private val usage = mutableMapOf<String, DriveStorageCache>()
+    fun storageFor(account: String): DriveStorageCache? {
+        if (!sameUser() || account.isBlank()) return null
+        return usage.getOrPut(account) { DriveStorageCache(prefs, album, account) }
+    }
     var photos by mutableStateOf<List<CalendarPhoto>>(emptyList())
         private set
     var groups by mutableStateOf<List<PhotoGroup>>(emptyList())
@@ -104,7 +107,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
     val connected get() = token != null
     private fun sameUser() = uid != null && auth.currentUser?.uid == uid
 
-    private fun runAction(label: String, action: suspend () -> Unit) {
+    private fun runAction(label: String, storageAccount: String? = null, action: suspend () -> Unit) {
         if (progress != null || !sameUser()) return
         progress = label
         message = null
@@ -115,6 +118,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
                 throw cancel
             } catch (e: Exception) {
                 if (e is DriveError && e.status == 401) {
+                    (storageAccount ?: email)?.let { storageFor(it)?.invalidate() }
                     drive = null
                     token = null
                     photos = emptyList()
@@ -138,11 +142,17 @@ internal class CalendarPhotoViewModel @Inject constructor(
     // The account screen has its own navigation-scoped model. Only inspect quota there.
     fun refresh(interactive: Boolean, storageAccount: String? = null) {
         val account = email ?: storageAccount?.takeIf { it.isNotBlank() }
-        if (!interactive && (account == null || saved.contains("pickDay") || saved.contains("authorizing") ||
+        if (progress != null || !sameUser() || (!interactive && saved.contains("authorizing"))) return
+        if (storageAccount != null) {
+            val cache = storageFor(storageAccount) ?: return
+            if (!cache.beginRefresh(force = interactive)) {
+                message = null
+                return
+            }
+        } else if (!interactive && (account == null || saved.contains("pickDay") ||
             connected && SystemClock.elapsedRealtime() - lastSync < 30_000)) return
-        runAction("Drive 확인 중") {
+        runAction("Drive 확인 중", storageAccount) {
             val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(PHOTO_SCOPE)))
-            if (storageAccount != null) storage = null
             account?.let { request.setAccount(Account(it, "com.google")) }
             val result = identity.authorize(request.build()).await()
             if (result.hasResolution()) {
@@ -150,6 +160,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
                 drive = null
                 photos = emptyList()
                 groups = emptyList()
+                storageAccount?.let { storageFor(it)?.invalidate() }
                 if (interactive) {
                     val intent = requireNotNull(result.pendingIntent)
                     saved["authorizing"] = album
@@ -166,7 +177,8 @@ internal class CalendarPhotoViewModel @Inject constructor(
             message = "Drive 연결을 취소했어요."
             return
         }
-        runAction(if (storageAccount == null) "사진 목록을 불러오는 중" else "저장용량 확인 중") {
+        storageAccount?.let { storageFor(it)?.beginRefresh(force = true) }
+        runAction(if (storageAccount == null) "사진 목록을 불러오는 중" else "저장용량 확인 중", storageAccount) {
             attach(identity.getAuthorizationResultFromIntent(intent), storageAccount)
         }
     }
@@ -182,22 +194,23 @@ internal class CalendarPhotoViewModel @Inject constructor(
             token = null
             photos = emptyList()
             groups = emptyList()
+            storageAccount?.let { storageFor(it)?.invalidate() }
             message = "기존 연결을 해제한 뒤 다른 계정을 선택해 주세요."
             return
         }
         if (storageAccount != null) {
+            val cache = storageFor(storageAccount) ?: return
             val quota = withContext(Dispatchers.IO) { api.storage() }
             check(sameUser())
-            // Show the account total immediately, even if paging the album takes
-            // longer or fails. Never show a partial album as a complete measurement.
-            storage = quota
+            cache.showTotal(quota)
             val usage = withContext(Dispatchers.IO) { api.daydriftUsage() }
             check(sameUser())
-            storage = quota.copy(daydrift = usage)
+            cache.complete(quota, usage)
             return
         }
         val list = withContext(Dispatchers.IO) { api.list() }
         check(sameUser())
+        storageFor(address)?.reconcile(list.size)
         prefs.edit().putString(album, address).apply()
         drive = api
         email = address
@@ -210,6 +223,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
     fun disconnect() {
         if (progress != null) return
         saved.remove<String>("authorizing")
+        email?.let { storageFor(it)?.invalidate() }
         prefs.edit().remove(album).apply()
         drive = null
         token = null
@@ -279,6 +293,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (error: DriveError) { throw error }
                 catch (_: Exception) { failed++; continue }
+                storageFor(account)?.invalidate()
                 photos = listOf(photo) + photos
             }
             if (failed > 0) message = "${failed}장을 올리지 못했어요. 새로고침 후 확인해 주세요."
@@ -345,6 +360,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
             val api = driveForWrite()
             if (photo !in photos) throw DriveError(409)
             withContext(Dispatchers.IO) { api.trash(photo) }
+            email?.let { storageFor(it)?.invalidate() }
             photos = photos - photo
         }
     }

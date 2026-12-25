@@ -7,6 +7,7 @@ import com.bettertick.ui.theme.readableOn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.heightIn
 import com.bettertick.ui.theme.TextPrimary
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,6 +38,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -113,17 +115,28 @@ import com.bettertick.ui.theme.TextTertiary
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun CalendarAddButton(
+internal fun CalendarAddButtons(
     date: java.time.LocalDate?,
     onAdd: () -> Unit,
     onPhotos: (java.time.LocalDate) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    TickFab(
-        onClick = onAdd, modifier = modifier, size = 48.dp,
-        onLongClickLabel = "사진 추가 및 관리",
-        onLongClick = { onPhotos(date ?: java.time.LocalDate.now()) }
-    )
+    val surface = ThemeState.palette.surface
+    val accent = ThemeState.accentColor.readableOn(surface)
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            onClick = { onPhotos(date ?: java.time.LocalDate.now()) },
+            modifier = Modifier.size(48.dp),
+            shape = if (ThemeState.styleSkin.isCozy) RoundedCornerShape(18.dp) else CircleShape,
+            color = surface, border = BorderStroke(1.dp, accent.copy(alpha = .2f)), shadowElevation = 2.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.AddPhotoAlternate, "사진 추가 및 관리", Modifier.size(25.dp), tint = accent)
+            }
+        }
+        TickFab(onClick = onAdd, contentDescription = "할 일 추가", size = 48.dp)
+    }
 }
 
 @Composable
@@ -817,18 +830,13 @@ private fun MainContent(
                             modifier = Modifier.align(Alignment.BottomStart)
                         )
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (currentRoute == BottomNavItem.Calendar.route) {
-                            CalendarAddButton(
-                                date = calendarSelectedDate,
-                                onAdd = { showTaskInput = true },
-                                onPhotos = { calendarPhotoRequests.tryEmit(it) }
-                            )
-                        } else TickFab(onClick = { showTaskInput = true }, size = 48.dp)
-                    }
+                    if (currentRoute == BottomNavItem.Calendar.route) {
+                        CalendarAddButtons(
+                            date = calendarSelectedDate,
+                            onAdd = { showTaskInput = true },
+                            onPhotos = { calendarPhotoRequests.tryEmit(it) }
+                        )
+                    } else TickFab(onClick = { showTaskInput = true }, size = 48.dp)
                 }
             }
 
