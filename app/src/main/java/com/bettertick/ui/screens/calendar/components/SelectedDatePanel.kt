@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import com.bettertick.data.model.isShiftTask
 import androidx.compose.material.icons.outlined.CalendarViewMonth
 import androidx.compose.material.icons.outlined.ViewWeek
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoStrip
@@ -77,6 +78,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.LineBreak
@@ -160,6 +162,7 @@ fun SelectedDatePanel(
     onCreateTag: suspend (String) -> String = { "" },
     onShowMonth: (() -> Unit)? = null,
     onShowWeek: (() -> Unit)? = null,
+    onShowDay: (() -> Unit)? = null,
     headingModifier: Modifier = Modifier,
     today: LocalDate = LocalDate.now()
 ) {
@@ -295,7 +298,7 @@ fun SelectedDatePanel(
     val album = LocalCalendarAlbum.current
     val photos = album?.byDay?.get(selectedDate).orEmpty()
     Column(modifier = modifier.fillMaxWidth()) {
-        SelectedDateHeading(selectedDate, today, onShowMonth, onShowWeek, headingModifier)
+        SelectedDateHeading(selectedDate, today, onShowMonth, onShowWeek, onShowDay, headingModifier)
 
         // Each root and its descendants form one card. Keep row-level lazy keys
         // and drag bounds so crossing a card gap still supports reorder/nesting.
@@ -339,7 +342,9 @@ fun SelectedDatePanel(
                     contentPadding = listPadding
                 ) {
                     if (album != null && photos.isNotEmpty()) {
-                        item(key = "photos-$selectedDate") { PhotoStrip(photos, album) }
+                        item(key = "photos-$selectedDate") {
+                            Box(headingModifier) { PhotoStrip(photos, album) }
+                        }
                     }
                     itemsIndexed(shown, key = { _, task -> task.id }, contentType = { _, _ -> "active-task" }) { activeIdx, task ->
                         DisposableEffect(task.id) {
@@ -410,6 +415,7 @@ fun SelectedDatePanel(
                         ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                         DraggableTaskRow(
+                            swipeEnabled = onShowWeek == null,
                             modifier = Modifier.weight(1f),
                             task = task,
                             selectedDate = selectedDate,
@@ -765,6 +771,7 @@ private fun CalendarReorderHandle(
 
 @Composable
 private fun DraggableTaskRow(
+    swipeEnabled: Boolean,
     modifier: Modifier = Modifier,
     task: Task,
     selectedDate: LocalDate,
@@ -829,6 +836,7 @@ private fun DraggableTaskRow(
             }
     ) {
         SwipeableTaskItem(
+            swipeEnabled = swipeEnabled,
             task = task,
             onToggleComplete = onToggleComplete,
             onClick = onClick,
@@ -998,9 +1006,13 @@ private fun SelectedDateHeading(
     today: LocalDate,
     onShowMonth: (() -> Unit)?,
     onShowWeek: (() -> Unit)?,
+    onShowDay: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val changeView = onShowWeek ?: onShowMonth
+    val showExpand = onShowWeek == null && onShowDay != null
+    val scale = LocalDensity.current.fontScale
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380
     val badge = relativeDayLabel(date, today)
     val palette = ThemeState.palette
     val accent = ThemeState.accentColor
@@ -1013,37 +1025,55 @@ private fun SelectedDateHeading(
             bottom = if (changeView == null) 8.dp else 4.dp
         ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (showExpand) 0.dp else 6.dp)
     ) {
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val withWeekday = showExpand && scale >= 1.5f
+            val renderBadge: @Composable () -> Unit = {
+                if (badge != null) {
+                    val focus = if (date == today) palette.focusAccent ?: accent else accent
+                    val fill = palette.labelFill(focus)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = badge,
+                        color = focus.readableOn(fill),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .background(fill, RoundedCornerShape(7.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
             // Let the weekday move as one word while exposing one complete date to TalkBack.
             FlowRow(
                 modifier = Modifier.weight(1f, fill = false).clearAndSetSemantics {
                     heading()
                     text = AnnotatedString(label)
+                    if (withWeekday && badge != null) stateDescription = badge
                 },
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(label.substringBeforeLast(' '), style = MaterialTheme.typography.titleMedium, color = TextPrimary)
-                Text(label.substringAfterLast(' '), style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium, color = weekdayInk)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(label.substringAfterLast(' '), style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Medium, color = weekdayInk)
+                    if (withWeekday) renderBadge()
+                }
             }
-            if (badge != null) {
-                val focus = if (date == today) palette.focusAccent ?: accent else accent
-                val fill = palette.labelFill(focus)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = badge,
-                    color = focus.readableOn(fill),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .background(fill, RoundedCornerShape(7.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+            if (!withWeekday) renderBadge()
+        }
+        if (showExpand) {
+            androidx.compose.material3.IconButton(onClick = onShowDay) {
+                val surface = palette.labelFill(accent)
+                Icon(
+                    Icons.Outlined.KeyboardArrowUp, "하루 일정 펼치기",
+                    tint = accent.readableOn(surface),
+                    modifier = Modifier.size(30.dp).background(surface, RoundedCornerShape(12.dp)).padding(3.dp)
                 )
             }
         }
@@ -1059,7 +1089,7 @@ private fun SelectedDateHeading(
             val action = if (onShowWeek != null) "주 보기" else "월 보기"
             val icon = if (onShowWeek != null) Icons.Outlined.ViewWeek else Icons.Outlined.CalendarViewMonth
             val fill = if (ThemeState.styleSkin.isCozy) palette.background else palette.labelFill(accent)
-            if (album != null && LocalDensity.current.fontScale > 1.3f) {
+            if (album != null && (scale > 1.3f || (showExpand && (narrow || scale > 1.1f)))) {
                 androidx.compose.material3.IconButton(onClick = changeView) {
                     Icon(icon, action, tint = accent.readableOn(palette.background))
                 }

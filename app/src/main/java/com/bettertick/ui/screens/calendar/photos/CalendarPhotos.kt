@@ -11,6 +11,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -136,7 +142,24 @@ internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel
 internal fun PhotoStrip(photos: List<CalendarPhoto>, album: CalendarAlbum) {
     val palette = ThemeState.palette
     val size = if (LocalDensity.current.fontScale > 1.5f) 62.dp else 86.dp
-    LazyRow(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    val strip = rememberLazyListState()
+    // Finishing a swipe through the thumbnails must not fling the whole agenda into tomorrow.
+    // A short row that fits on screen can still pass a horizontal swipe to the day pager.
+    val keepPhotoSwipe = remember(strip) {
+        object : NestedScrollConnection {
+            val scrollable get() = strip.canScrollBackward || strip.canScrollForward
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+                if (scrollable) Offset(available.x, 0f) else Offset.Zero
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
+                if (scrollable) Velocity(available.x, 0f) else Velocity.Zero
+        }
+    }
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().nestedScroll(keepPhotoSwipe).padding(bottom = 10.dp),
+        state = strip, horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
         itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
             val group = album.groups[photo.parentId]?.takeIf { it.contains(photo) }
             Box(Modifier.size(size).clip(RoundedCornerShape(14.dp))

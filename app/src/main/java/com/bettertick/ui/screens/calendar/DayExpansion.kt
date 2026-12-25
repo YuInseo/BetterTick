@@ -108,7 +108,8 @@ internal fun Modifier.expandDayOnDrag(reveal: MonthReveal): Modifier {
                     }
                 }
             } finally {
-                day.release()
+                // The arrow may have just started the expansion on this same pointer-up.
+                if (!day.full) day.release()
             }
         }
     }

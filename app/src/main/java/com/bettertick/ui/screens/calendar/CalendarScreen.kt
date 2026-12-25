@@ -533,6 +533,26 @@ fun CalendarScreen(
             }
 
             CalendarViewMode.MONTH -> {
+                var pendingRecurringMove by remember {
+                    mutableStateOf<Triple<com.bettertick.data.model.Task, java.time.LocalDate, java.time.LocalDate>?>(null)
+                }
+                pendingRecurringMove?.let { (task, source, target) ->
+                    com.bettertick.ui.screens.tasks.components.RecurringScopeDialog(
+                        title = "반복 할일 편집",
+                        body = "반복 작업의 시간을 수정하고 있습니다. 수정 범위를 확인해주세요.",
+                        onDismiss = { pendingRecurringMove = null },
+                        onChoice = { scope ->
+                            when (scope) {
+                                com.bettertick.ui.screens.tasks.components.RecurringScope.ThisOccurrence ->
+                                    viewModel.moveTaskOccurrence(task.id, source, target)
+                                com.bettertick.ui.screens.tasks.components.RecurringScope.AllIncomplete ->
+                                    viewModel.moveTaskToDate(task.id, target)
+                            }
+                            pendingRecurringMove = null
+                        }
+                    )
+                }
+
                 MonthWithAgenda(
                     months = viewModel.monthsList,
                     date = date,
@@ -541,13 +561,11 @@ fun CalendarScreen(
                     onDateSelected = onDatePick,
                     onVisibleMonthChanged = { viewModel.onVisibleMonthChanged(it) },
                     onExpanded = { viewModel.clearSelection() },
+                    onDaySwiped = viewModel::setSelectedDate,
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 ) { currentDate, reveal, weekLayer ->
                     var activeDrag by remember { mutableStateOf<ActiveDrag?>(null) }
                     val dateBounds = remember { mutableStateMapOf<java.time.LocalDate, Rect>() }
-                    var pendingRecurringMove by remember {
-                        mutableStateOf<Triple<com.bettertick.data.model.Task, java.time.LocalDate, java.time.LocalDate>?>(null)
-                    }
                     var displayedAnchor by remember { mutableStateOf(currentDate) }
                     androidx.compose.runtime.LaunchedEffect(currentDate) { displayedAnchor = currentDate }
                     androidx.compose.runtime.LaunchedEffect(activeDrag) {
@@ -600,6 +618,7 @@ fun CalendarScreen(
                                 selectedDate = currentDate,
                                 today = todayDate,
                                 headingModifier = Modifier.expandDayOnDrag(reveal),
+                                onShowDay = reveal.day::showDay,
                                 onShowWeek = if (reveal.day.full) reveal.day::showWeek else null,
                                 onShowMonth = reveal::expand,
                                 onToggleComplete = { task ->
@@ -659,23 +678,6 @@ fun CalendarScreen(
                                     .fillMaxWidth()
                                     .then(with(reveal) { Modifier.agendaLayer() })
                                     .padding(vertical = 6.dp)
-                            )
-                        }
-
-                        pendingRecurringMove?.let { (task, source, target) ->
-                            com.bettertick.ui.screens.tasks.components.RecurringScopeDialog(
-                                title = "반복 할일 편집",
-                                body = "반복 작업의 시간을 수정하고 있습니다. 수정 범위를 확인해주세요.",
-                                onDismiss = { pendingRecurringMove = null },
-                                onChoice = { scope ->
-                                    when (scope) {
-                                        com.bettertick.ui.screens.tasks.components.RecurringScope.ThisOccurrence ->
-                                            viewModel.moveTaskOccurrence(task.id, source, target)
-                                        com.bettertick.ui.screens.tasks.components.RecurringScope.AllIncomplete ->
-                                            viewModel.moveTaskToDate(task.id, target)
-                                    }
-                                    pendingRecurringMove = null
-                                }
                             )
                         }
 

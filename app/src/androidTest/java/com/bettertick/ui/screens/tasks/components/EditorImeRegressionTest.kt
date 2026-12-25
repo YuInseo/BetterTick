@@ -886,13 +886,20 @@ class EditorImeRegressionTest {
             androidx.compose.runtime.CompositionLocalProvider(LocalCalendarAlbum provides album, LocalDensity provides large) {
                 BetterTickTheme {
                     SelectedDatePanel(emptyList(), day.value, {}, {},
-                        Modifier.widthIn(max = 320.dp).fillMaxSize(), onShowMonth = {})
+                        Modifier.widthIn(max = 320.dp).fillMaxSize(), onShowMonth = {}, onShowDay = {}, today = date)
                     if (preview.value) PhotoViewer(listOf(photo), 0, album.image,
                         onClose = { preview.value = false }, onRemove = { removed = it; preview.value = false })
                 }
             }
         }
         val thumb = compose.onNodeWithContentDescription("12월 25일 사진 1 크게 보기")
+        compose.onNodeWithContentDescription("하루 일정 펼치기").assertIsDisplayed()
+        compose.onNodeWithText("12월 25일", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { read ->
+                val result = mutableListOf<TextLayoutResult>()
+                assertTrue(read(result))
+                assertEquals(1, result.single().lineCount)
+            }
         thumb.assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("사진 삭제").performClick()
         compose.onNodeWithText("취소").performClick()
@@ -1056,6 +1063,88 @@ class EditorImeRegressionTest {
         layout("월 보기")
         compose.onNodeWithText("월 보기").performClick()
         compose.runOnIdle { assertTrue(opened) }
+    }
+
+    @Test fun photosAndArrowExpandAgendaAndHorizontalSwipesChangeOneDay() {
+        val start = LocalDate.of(2026, 12, 31)
+        val selected = mutableStateOf(start)
+        val photos = List(7) { CalendarPhoto("thumb-$it", start, "1") }
+        var opened: String? = null
+        val album = CalendarAlbum(mapOf(start to photos), { com.bettertick.R.drawable.skin_peach_kitten }) { _, id ->
+            opened = id
+        }
+        val december = java.time.YearMonth.from(start)
+        val lookup = TaskDateLookup(emptyMap())
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalCalendarAlbum provides album) {
+                BetterTickTheme {
+                    MonthWithAgenda(listOf(december, december.plusMonths(1)), selected.value,
+                        { december }, lookup, {}, {}, { fail("Unexpected month change") }, Modifier.fillMaxSize(),
+                        onDaySwiped = { selected.value = it }) { date, reveal, layer ->
+                        Column(Modifier.fillMaxSize().expandMonthOnDrag(reveal)) {
+                            DragAwareWeekStrip(layer, com.bettertick.ui.screens.calendar.components.weekContaining(date),
+                                start, date, lookup, null, null, {}, { _, _ -> })
+                            SelectedDatePanel(listOf(Task(id = date.toString(), title = "계획 ${date.dayOfMonth}")),
+                                date, {}, {}, Modifier.weight(1f).fillMaxWidth().testTag("day"),
+                                today = start, headingModifier = Modifier.expandDayOnDrag(reveal),
+                                onShowDay = reveal.day::showDay, onShowMonth = reveal::expand,
+                                onShowWeek = if (reveal.day.full) reveal.day::showWeek else null)
+                        }
+                    }
+                }
+            }
+        }
+        fun weekButton() = compose.onNode(hasText("주 보기") or hasContentDescription("주 보기"))
+        val arrow = compose.onNodeWithContentDescription("하루 일정 펼치기")
+        val first = compose.onNodeWithContentDescription("12월 31일 사진 1 크게 보기")
+        first.performClick()
+        compose.runOnIdle { assertEquals("thumb-0", opened) }
+        val center = first.fetchSemanticsNode().boundsInRoot.center
+        val unit = compose.activity.resources.displayMetrics.density
+        compose.onRoot().performTouchInput { down(center); moveBy(Offset(0f, -82 * unit)); up() }
+        weekButton().assertIsDisplayed().performClick()
+        arrow.assertIsDisplayed().performClick()
+        weekButton().assertIsDisplayed()
+        val panel = compose.onNodeWithTag("day")
+        val photoY = first.fetchSemanticsNode().boundsInRoot.center.y
+        compose.onRoot().performTouchInput { swipe(Offset(width * .8f, photoY), Offset(width * .2f, photoY)) }
+        compose.runOnIdle { assertEquals(start, selected.value) }
+        val taskY = compose.onNodeWithText("계획 31").fetchSemanticsNode().boundsInRoot.center.y
+        compose.onRoot().performTouchInput { swipe(Offset(width * .8f, taskY), Offset(width * .2f, taskY)) }
+        compose.onNodeWithText("1월 1일 금요일").assertIsDisplayed()
+        compose.onNodeWithText("계획 1").assertIsDisplayed()
+        weekButton().assertIsDisplayed()
+        panel.performTouchInput { swipeRight() }
+        compose.onNodeWithText("12월 31일 목요일").assertIsDisplayed()
+        weekButton().assertIsDisplayed().performClick()
+        arrow.assertIsDisplayed()
+    }
+
+    @Test fun monthSwipesFollowTheVisibleMonthAcrossNewYear() {
+        val december = java.time.YearMonth.of(2026, 12)
+        val months = (-3L..5L).map(december::plusMonths)
+        val lookup = TaskDateLookup(emptyMap())
+        var visible: java.time.YearMonth? = null
+        compose.setContent {
+            BetterTickTheme {
+                com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar(
+                    months, null, lookup, december, { fail("Swipe picked a day") }, { visible = it },
+                    Modifier.fillMaxWidth().size(320.dp).testTag("months")
+                )
+            }
+        }
+        val calendar = compose.onNodeWithTag("months")
+        fun check(expected: java.time.YearMonth) = compose.runOnIdle { assertEquals(expected, visible) }
+        check(december)
+        calendar.performTouchInput { swipeLeft() }
+        check(december.plusMonths(1))
+        calendar.performTouchInput { swipeRight() }
+        check(december)
+        calendar.performTouchInput { swipeUp() }
+        val scrolled = compose.runOnIdle { requireNotNull(visible) }
+        assertTrue(scrolled > december)
+        calendar.performTouchInput { swipeRight() }
+        check(scrolled.minusMonths(1))
     }
 
     @Test fun dateHeadingTracksFingerAndReturnsToWeekBeforeMonth() {
