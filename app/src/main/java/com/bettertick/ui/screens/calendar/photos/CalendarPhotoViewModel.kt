@@ -82,6 +82,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
         android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
     )
     private val prefs = app.getSharedPreferences("calendar_drive", 0)
+    internal val uploadGuide = PhotoUploadGuide(prefs, album)
     private val identity by lazy { Identity.getAuthorizationClient(app) }
     private val resolutions = Channel<PendingIntent>(Channel.BUFFERED)
     val requests = resolutions.receiveAsFlow()

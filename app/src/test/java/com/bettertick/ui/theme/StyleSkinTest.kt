@@ -63,13 +63,16 @@ class StyleSkinTest {
             assertTrue(contrast(p.textPrimary, p.surface) >= 4.5)
             assertTrue(contrast(p.textPrimary, p.surfaceVariant) >= 4.5)
             assertTrue(contrast(p.textSecondary.readableOn(p.surface), p.surface) >= 4.5)
-            assertTrue(contrast(p.textSecondary.readableOn(p.surfaceVariant), p.surfaceVariant) >= 3)
+            assertTrue(contrast(p.textSecondary.readableOn(p.surfaceVariant), p.surfaceVariant) >= 4.5)
             val card = if (!skin.isCozy && !dark) Color.White else p.card
             assertTrue("Drive file label", contrast(p.textSecondary.readableOn(card), card) >= 4.5)
             for (accent in listOfNotNull(skin.accent(dark), p.focusAccent, Color.White, Color.Black, Color(0xFFD5DBDB), TickBlue)) {
                 val usage = accent.readableOn(card)
                 val track = p.labelFill(usage)
                 assertTrue("Daydrift usage", contrast(usage, card) >= 4.5)
+                assertTrue("Guide icons", contrast(accent.controlOn(p.surface), p.surface) >= 3.0)
+                val folder = accent.readableOn(p.surface).controlOn(p.surfaceVariant)
+                assertTrue("Drive folder", contrast(folder, p.surfaceVariant) >= 3.0)
                 assertTrue("Drive progress", contrast(usage.controlOn(track), track) >= 3.0)
                 assertTrue("Google progress", contrast(usage.copy(alpha = .6f).controlOn(track), track) >= 3.0)
                 assertTrue("photo marker on $skin, dark=$dark", contrast(accent.readableOn(p.background), p.background) >= 4.5)
