@@ -138,6 +138,7 @@ fun SearchScreen(
             onCreateTag = { viewModel.createTag(it) },
             lists = lists,
             onDuplicate = { viewModel.duplicateTask(it) },
+            onSkipOccurrence = viewModel::skipOccurrence,
             onDelete = { viewModel.deleteTask(it.id) }
         )
     }

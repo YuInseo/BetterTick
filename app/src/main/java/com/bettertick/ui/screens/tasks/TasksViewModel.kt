@@ -155,6 +155,14 @@ class TasksViewModel @Inject constructor(
         }
     }
 
+    fun skipOccurrence(task: Task, day: LocalDate) {
+        viewModelScope.launch { taskRepository.skipOccurrence(task.id, day) }
+    }
+
+    fun toggleCompleteOn(task: Task, day: LocalDate) {
+        viewModelScope.launch { taskRepository.toggleCompleteOn(task, day) }
+    }
+
     fun applyStatus(task: Task, action: com.bettertick.data.model.TaskStatusAction, shownDate: LocalDate?) {
         viewModelScope.launch { taskRepository.applyStatus(task, action, shownDate) }
     }

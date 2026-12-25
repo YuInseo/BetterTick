@@ -5,6 +5,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.abandonedOn
+import com.bettertick.data.model.completedOn
+import com.bettertick.data.model.forDay
 import com.bettertick.data.model.isShiftTask
 import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.occursOn
@@ -142,10 +145,57 @@ fun TaskFilter.matches(task: Task, lists: List<TaskList>, today: LocalDate = Loc
     is TaskFilter.ByTag -> tagId in task.tagIds
 }
 
+/** One row per series. Prefer the first unfinished occurrence within the visible week. */
+private fun TaskFilter.occurrenceDay(task: Task, today: LocalDate): LocalDate? {
+    if (task.repeatRule.isNullOrBlank()) return null
+    return when (this) {
+        TaskFilter.Today -> today.takeIf(task::occursOn)
+        TaskFilter.Tomorrow -> today.plusDays(1).takeIf(task::occursOn)
+        TaskFilter.Next7Days -> {
+            var first: LocalDate? = null
+            for (offset in 0L..6L) {
+                val day = today.plusDays(offset)
+                if (!task.occursOn(day)) continue
+                if (first == null) first = day
+                if (!task.completedOn(day) && !task.abandonedOn(day)) return day
+            }
+            first
+        }
+        else -> null
+    }
+}
+
+internal fun rescheduleTo(task: Task, date: LocalDate): com.google.firebase.Timestamp {
+    val existingLocal = task.dueDate?.toDate()?.toInstant()
+        ?.atZone(java.time.ZoneId.systemDefault())
+    val localTime = existingLocal?.toLocalTime() ?: java.time.LocalTime.MIDNIGHT
+    val instant = date.atTime(localTime)
+        .atZone(java.time.ZoneId.systemDefault())
+        .toInstant()
+    return com.google.firebase.Timestamp(java.util.Date.from(instant))
+}
+
+/** Only [display] is dated for grouping and sorting. Never persist it as the series. */
+internal class TaskListEntry(val source: Task, val day: LocalDate?) {
+    val display = if (day == null) source else source.forDay(day).copy(dueDate = rescheduleTo(source, day))
+
+    fun withEditedNotes(edited: Task) = source.copy(
+        notes = edited.notes, memos = edited.memos, dayNotes = edited.dayNotes
+    ).also { it.editorOriginal = source }
+}
+
+internal fun TaskFilter.entryFor(task: Task, today: LocalDate) =
+    TaskListEntry(task, occurrenceDay(task, today))
+
 /** Open-task count shown next to a smart list in the drawer. */
 fun smartListCount(list: SmartList, tasks: List<Task>, lists: List<TaskList>, today: LocalDate = LocalDate.now()): Int {
     val f = list.toFilter()
-    return tasks.count { f.matches(it, lists, today) && (f.isArchive || it.isOpen()) }
+    return tasks.count { task ->
+        if (!f.matches(task, lists, today)) return@count false
+        val day = f.occurrenceDay(task, today)
+        if (day == null) f.isArchive || task.isOpen()
+        else !task.completedOn(day) && !task.abandonedOn(day)
+    }
 }
 
 fun SmartList.toFilter(): TaskFilter = when (this) {

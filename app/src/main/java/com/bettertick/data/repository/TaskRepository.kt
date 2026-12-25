@@ -605,19 +605,11 @@ class TaskRepository @Inject constructor(
      * true for that date while leaving the series intact.
      */
     suspend fun skipOccurrence(taskId: String, date: LocalDate) {
+        val existing = cachedTask(taskId) ?: return
         val doc = firestoreProvider.tasksCollection().document(taskId)
-        val snapshot = doc.get(Source.CACHE).await()
-        val existing = snapshot.toTask() ?: return
-        val iso = date.toString()
-        if (iso in existing.exceptions) return
-        doc.update(
-            mapOf(
-                "exceptions" to existing.exceptions + iso,
-                "updatedAt" to Timestamp.now()
-            )
-        )
-        // Skipping a parent's day skips its subtasks that day too.
-        syncSubtasks(existing.copy(exceptions = existing.exceptions + iso))
+        if (!doc.skipScheduledDay(existing, date)) return
+        // Re-read the merged exceptions so subtasks follow the whole current schedule.
+        syncSubtasks(taskId)
         refreshWidget()
     }
 
@@ -671,6 +663,16 @@ class TaskRepository @Inject constructor(
         }
         refreshWidget()
     }
+}
+
+/** Append just this exception. A stale copy must not erase other skipped dates or completion history. */
+internal fun DocumentReference.skipScheduledDay(task: Task, date: LocalDate): Boolean {
+    if (id != task.id || task.repeatRule.isNullOrBlank() || !task.occursOn(date)) return false
+    update(mapOf(
+        "exceptions" to com.google.firebase.firestore.FieldValue.arrayUnion(date.toString()),
+        "updatedAt" to Timestamp.now()
+    ))
+    return true
 }
 
 internal suspend fun DocumentReference.putOverlayTask(task: Task) {

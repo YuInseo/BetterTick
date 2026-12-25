@@ -91,6 +91,7 @@ fun SwipeableTaskItem(
     onToggleLeave: ((LocalDate, String) -> Unit)? = null,
     showLeaveChips: Boolean = true,
     onVariableUpdate: ((Task) -> Unit)? = null,
+    memoDay: LocalDate? = overrideDate,
     onStatusAction: ((com.bettertick.data.model.TaskStatusAction) -> Unit)? = null
 ) {
     fun handler(a: SwipeAction): (() -> Unit)? = when (a) {
@@ -198,6 +199,7 @@ fun SwipeableTaskItem(
                 onToggleComplete = onToggleComplete,
                 onClick = onClick,
                 overrideDate = overrideDate,
+                memoDay = memoDay,
                 listName = listName,
                 resolvedTags = resolvedTags,
                 onLongClick = onLongClick,

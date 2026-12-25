@@ -773,6 +773,7 @@ fun CalendarScreen(
             onUpdateTask = { updated -> viewModel.updateTask(updated); selectedTask = null },
             onToggleComplete = { viewModel.toggleTaskCompleteOn(task, selectedTaskDay ?: selectedDate) },
             occurrenceDate = selectedTaskDay ?: selectedDate,
+            onSkipOccurrence = { t, day -> viewModel.skipTaskOccurrence(t.id, day) },
             tags = tags,
             onCreateTag = { name -> viewModel.createTag(name) },
             lists = calLists,

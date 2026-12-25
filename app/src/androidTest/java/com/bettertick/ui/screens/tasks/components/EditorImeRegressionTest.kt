@@ -87,6 +87,7 @@ import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.Tag
 import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.repository.putOverlayTask
+import com.bettertick.data.repository.skipScheduledDay
 import com.bettertick.ui.screens.tasks.toTask
 import com.bettertick.ui.theme.StyleSkin
 import com.google.firebase.FirebaseApp
@@ -523,6 +524,105 @@ class EditorImeRegressionTest {
                 ThemeState.updateFollowSystemDark(oldFollow)
                 ThemeState.applyStyleSkin(oldSkin)
             }
+        }
+    }
+
+    @Test fun deletingOneOccurrenceNeverDeletesTheSeries() {
+        val day = LocalDate.of(2027, 1, 1)
+        val start = day.minusDays(12).atStartOfDay(ZoneId.systemDefault()).toInstant()
+        val task = Task("recur", title = "주간 정리", dueDate = com.google.firebase.Timestamp(java.util.Date.from(start)),
+            repeatRule = "DAILY")
+        val skips = mutableListOf<Pair<String, LocalDate>>()
+        val deletes = mutableListOf<String>()
+        val show = mutableStateOf(true)
+        val date = mutableStateOf(day)
+        compose.setContent {
+            BetterTickTheme {
+                if (show.value) RecurringDeleteDialog(
+                    task, date.value, onDismiss = { show.value = false },
+                    onSkip = { t, d -> skips.add(t.id to d) }, onDelete = { deletes.add(it.id) })
+            }
+        }
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            compose.onNodeWithText("2027년 1월 1일", substring = true).assertIsDisplayed()
+            capture("repeat_dark")
+            compose.onNodeWithText("하루만 건너뛰기").performScrollTo().assertIsDisplayed().performClick()
+            compose.runOnIdle {
+                assertEquals(emptyList<String>(), deletes)
+                assertEquals(listOf(task.id to day), skips)
+                assertFalse(show.value)
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+                show.value = true
+            }
+            compose.onNodeWithText("반복 전체 삭제").performScrollTo().performClick()
+            compose.onNodeWithText("전체 삭제").performScrollTo().assertIsDisplayed()
+            capture("repeat_light")
+            compose.onNodeWithText("취소").performClick()
+            compose.runOnIdle {
+                assertTrue(deletes.isEmpty())
+                assertFalse(show.value)
+                date.value = day.minusYears(1)
+                show.value = true
+            }
+            compose.onNodeWithText("하루만 건너뛰기").assertDoesNotExist()
+            compose.onNodeWithText("반복 전체 삭제").performScrollTo().performClick()
+            compose.runOnIdle { assertTrue(deletes.isEmpty()) }
+            compose.onNodeWithText("전체 삭제").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(listOf(task.id), deletes)
+                assertEquals(listOf(task.id to day), skips)
+                assertFalse(show.value)
+            }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
+    }
+
+    @Test fun skippingAnOccurrencePreservesOtherDaysInTheOfflineCache() {
+        val day = LocalDate.of(2027, 1, 1)
+        val start = day.minusDays(5).atStartOfDay(ZoneId.systemDefault()).toInstant()
+        val task = Task("series", title = "주간 정리", dueDate = com.google.firebase.Timestamp(java.util.Date.from(start)),
+            repeatRule = "DAILY", completedDates = listOf("2026-12-28"))
+        val options = FirebaseOptions.Builder().setProjectId("demo-repeat-offline")
+            .setApplicationId("1:123456789:android:1234567890abcdef").setApiKey("demo-only").build()
+        val app = FirebaseApp.initializeApp(compose.activity.applicationContext, options, "repeat-test")
+        val db = FirebaseFirestore.getInstance(app)
+        try {
+            db.useEmulator("127.0.0.1", 8080)
+            runBlocking {
+                withTimeout(15_000) {
+                    db.disableNetwork().await()
+                    val doc = db.collection("tasks").document(task.id)
+                    doc.putOverlayTask(task.copy(exceptions = listOf("2026-12-30")))
+                    assertFalse(doc.skipScheduledDay(task.copy(repeatRule = null), day))
+                    assertFalse(doc.skipScheduledDay(task, day.minusYears(1)))
+                    assertTrue(doc.skipScheduledDay(task, day))
+                    assertTrue(doc.skipScheduledDay(task, day)) // A second swipe on a stale snapshot.
+                    val local = doc.get(Source.CACHE).await()
+                    assertEquals(listOf("2026-12-30", "2027-01-01"), local.get("exceptions"))
+                    assertEquals(task.completedDates, local.get("completedDates"))
+                    assertEquals(task.dueDate, local.getTimestamp("dueDate"))
+                    assertEquals(task.repeatRule, local.getString("repeatRule"))
+                }
+            }
+        } finally {
+            runBlocking { db.terminate().await(); db.clearPersistence().await() }
+            app.delete()
         }
     }
 
