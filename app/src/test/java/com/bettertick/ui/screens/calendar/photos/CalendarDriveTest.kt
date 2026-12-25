@@ -339,15 +339,37 @@ class CalendarDriveTest {
         assertTrue(other.groups.isEmpty())
     }
 
+    @Test fun trashRefusesChangesSinceThePhotoWasOpened() {
+        for ((status, metadata) in listOf(
+            403 to owned.replace("\"shared\":false", "\"shared\":true"),
+            403 to owned.replace("\"ownedByMe\":true", "\"ownedByMe\":false"),
+            409 to owned.replace("album_A", "album_B"),
+            409 to owned.replace("\"7\"", "\"8\""),
+            409 to owned.replace("2026-12-25", "2026-12-26"),
+            409 to owned.replace("image/jpeg", "text/plain"),
+            409 to owned.replace("\"trashed\":false", "\"trashed\":true")
+        )) {
+            val client = drive {
+                assertEquals("GET", it.method)
+                200 to metadata
+            }
+            assertEquals(status, assertThrows(DriveError::class.java) { client.trash(item) }.status)
+        }
+    }
+
     @Test fun deleteMovesOnlyChosenFileToTrashAndPropagatesErrors() {
+        val methods = mutableListOf<String>()
         val client = drive {
-            assertEquals("PATCH", it.method)
+            methods += it.method
             assertEquals("/drive/v3/files/photo1", it.url.encodedPath)
+            if (it.method == "GET") return@drive 200 to owned
+            assertEquals("PATCH", it.method)
             assertEquals("""{"trashed":true}""", Buffer().apply { it.body!!.writeTo(this) }.readUtf8())
             200 to """{"trashed":true}"""
         }
         val item = CalendarPhoto("photo1", day, "7")
         client.trash(item)
+        assertEquals(listOf("GET", "PATCH"), methods)
         assertEquals(401, assertThrows(DriveError::class.java) {
             drive { 401 to "{}" }.trash(item)
         }.status)

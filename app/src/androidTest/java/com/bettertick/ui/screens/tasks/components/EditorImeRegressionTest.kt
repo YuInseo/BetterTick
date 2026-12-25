@@ -61,6 +61,8 @@ import com.bettertick.ui.screens.calendar.photos.CalendarGallery
 import com.bettertick.ui.screens.calendar.photos.CalendarPhoto
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoViewer
+import com.bettertick.ui.screens.calendar.photos.rememberPhotoAlbum
+import com.bettertick.ui.screens.calendar.photos.PhotoStrip
 import com.bettertick.ui.screens.calendar.photos.PhotoEdits
 import com.bettertick.ui.screens.calendar.photos.GroupDetails
 import com.bettertick.ui.screens.calendar.photos.PhotoGroup
@@ -1468,6 +1470,154 @@ class EditorImeRegressionTest {
             assertEquals("배스", notes.first().grid?.rows?.single()?.values?.get("name"))
         }
         compose.onAllNodesWithText("연결할 데이터베이스").assertCountEquals(0)
+    }
+
+    @Test fun photoViewerClosesToItsActualEntryPoint() {
+        val context = instrumentation.targetContext
+        val name = "photo-back-" + java.util.UUID.randomUUID()
+        val guide = PhotoUploadGuide(context.getSharedPreferences(name, 0), "album")
+        val day = LocalDate.of(2026, 12, 25)
+        val photos = listOf(CalendarPhoto("one", day, "1"))
+        val email = "album@example.com"
+        val edits = PhotoEdits(emptyList(), null, null, { _, _, _, _ -> }, { _, _, _ -> },
+            { _, _ -> }, { _, _, _ -> })
+        try {
+            compose.setContent {
+                BetterTickTheme {
+                    val album = rememberPhotoAlbum(photos, emptyList(), { com.bettertick.R.drawable.skin_peach_kitten },
+                        email, true, null, null, guide, {}, {}, {}, { _, _ -> }, { edits })
+                    Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                        PhotoStrip(photos, album)
+                        com.bettertick.ui.navigation.CalendarAddButtons(day, {}, { album.open(it, null) },
+                            Modifier.align(androidx.compose.ui.Alignment.BottomEnd))
+                    }
+                }
+            }
+            val close = compose.onNodeWithContentDescription("닫기")
+            val thumbnails = compose.onAllNodesWithContentDescription("12월 25일 사진 1 크게 보기")
+            thumbnails[0].assertIsDisplayed().performClick()
+            compose.onNodeWithText("1 / 1").assertIsDisplayed()
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText("1 / 1").fetchSemanticsNodes().isEmpty() }
+            compose.onNodeWithText(email).assertDoesNotExist()
+            compose.onNodeWithContentDescription("사진 추가 및 관리").performClick()
+            compose.onNodeWithText(email).assertIsDisplayed()
+            thumbnails[1].performScrollTo().performClick()
+            compose.onNodeWithText("1 / 1").assertIsDisplayed()
+            close.performClick()
+            compose.onNodeWithText(email).assertIsDisplayed()
+            close.performClick()
+            compose.onNodeWithText(email).assertDoesNotExist()
+        } finally {
+            context.deleteSharedPreferences(name)
+        }
+    }
+
+    @Test fun photoCaptionAndGroupSurviveRecreation() {
+        val day = LocalDate.of(2026, 12, 25)
+        val photo = CalendarPhoto("first", day, "1", "아침")
+        val group = PhotoGroup("bread", day, "1", GroupDetails("빵집", "", "cafe"))
+        var result: CalendarPhoto? = null
+        val edits = PhotoEdits(listOf(group), null, null, { current, text, groupId, done ->
+            result = current.copy(caption = text, parentId = groupId)
+            done()
+        }, { _, _, _ -> }, { _, _ -> }, { _, _, _ -> })
+        val restore = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        restore.setContent {
+            BetterTickTheme {
+                PhotoViewer(listOf(photo), 0, { com.bettertick.R.drawable.skin_peach_kitten }, {}, {}, { edits })
+            }
+        }
+        compose.onNodeWithContentDescription("사진 정보 편집").performClick()
+        compose.onNodeWithText("빵집").performScrollTo().performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("따뜻한 아침")
+        restore.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("따뜻한 아침").assertExists()
+        compose.onNodeWithText("빵집").assertIsSelected()
+        compose.onNodeWithText("저장").performClick()
+        compose.runOnIdle { assertEquals(photo.copy(caption = "따뜻한 아침", parentId = "bread"), result) }
+    }
+
+    @Test fun aChangedDrivePhotoKeepsTheDraftButDisablesOverwriting() {
+        val photo = CalendarPhoto("cloud", LocalDate.of(2026, 12, 25), "3")
+        val current = mutableStateOf(photo)
+        val edits = PhotoEdits(emptyList(), null, null, { _, _, _, _ -> fail("stale photo") },
+            { _, _, _ -> }, { _, _ -> }, { _, _, _ -> })
+        compose.setContent {
+            BetterTickTheme {
+                PhotoViewer(listOf(current.value), 0, { com.bettertick.R.drawable.skin_peach_kitten }, {}, {}, { edits })
+            }
+        }
+        compose.onNodeWithContentDescription("사진 정보 편집").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("작성 중")
+        compose.onNodeWithText("저장").assertIsEnabled()
+        compose.runOnIdle { current.value = photo.copy(version = "4", caption = "새 설명") }
+        compose.onNodeWithText("작성 중").assertExists()
+        compose.onNodeWithText("저장").assertIsNotEnabled()
+        compose.onNodeWithText("작성한 설명을 복사", substring = true).assertExists()
+        compose.onNodeWithContentDescription("취소").performClick()
+        compose.onNodeWithText("새 설명").assertIsDisplayed()
+    }
+
+    @Test fun photoViewerKeepsTheOpenImageAfterASync() {
+        val day = LocalDate.of(2026, 12, 25)
+        val chosen = CalendarPhoto("winter", day, "2", "겨울 산책")
+        val earlier = CalendarPhoto("walk", day, "1", "첫눈")
+        val added = CalendarPhoto("cake", day, "1", "케이크")
+        val photos = mutableStateOf(listOf(chosen, earlier))
+        val preview = mutableStateOf(chosen.id)
+        val seen = mutableListOf<String>()
+        var removed: CalendarPhoto? = null
+        compose.setContent {
+            BetterTickTheme {
+                val list = photos.value
+                val index = list.indexOfFirst { it.id == preview.value }
+                if (index >= 0) PhotoViewer(list, index, { com.bettertick.R.drawable.skin_peach_kitten },
+                    {}, { removed = it }, onCurrent = { preview.value = it; seen.add(it) })
+            }
+        }
+        compose.onNodeWithText("1 / 2").assertIsDisplayed()
+        compose.runOnIdle { photos.value = listOf(added, chosen, earlier) }
+        compose.onNodeWithText("2 / 3").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(seen.toString(), seen.all { it == chosen.id }) }
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            compose.onNodeWithContentDescription("사진 삭제").performClick()
+            compose.onNode(hasText("2026년", substring = true) and hasText("12월 25일", substring = true)).assertIsDisplayed()
+            compose.onNodeWithContentDescription("삭제할 사진").assertIsDisplayed()
+            compose.onNodeWithText("겨울 산책").assertIsDisplayed()
+            compose.onNodeWithText("취소").assertIsDisplayed()
+            capture("delete_dark")
+            compose.runOnIdle {
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+            }
+            compose.onNodeWithText("휴지통으로 이동").assertIsDisplayed()
+            capture("delete_light")
+            // Another device changed the list while the confirmation was open.
+            compose.runOnIdle { photos.value = listOf(chosen, earlier) }
+            compose.onNodeWithText("휴지통으로 이동").assertDoesNotExist()
+            compose.onNodeWithText("1 / 2").assertIsDisplayed()
+            compose.runOnIdle { assertNull(removed) }
+            compose.onNodeWithContentDescription("사진 삭제").performClick()
+            compose.onNodeWithText("휴지통으로 이동").performClick()
+            compose.runOnIdle { assertEquals(chosen, removed) }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
     }
 
     @Test fun calendarPhotosStayOnTheirDayAndRequireConfirmationBeforeRemoval() {

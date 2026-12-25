@@ -58,6 +58,9 @@ class StyleSkinTest {
             assertTrue(contrast(p.textSecondary.readableOn(p.surfaceVariant), p.surfaceVariant) >= 4.5)
             assertTrue(contrast(p.textSecondary.controlOn(p.surfaceVariant), p.surfaceVariant) >= 3.0)
             assertTrue(contrast(p.textTertiary.controlOn(p.surface), p.surface) >= 3.0)
+            assertTrue("photo caption", contrast(p.textPrimary, p.surface) >= 4.5)
+            assertTrue("trash notice", contrast(p.textSecondary.readableOn(p.surface), p.surface) >= 4.5)
+            assertTrue("photo conflict", contrast(OverdueRed.readableOn(p.surface), p.surface) >= 4.5)
             for (accent in listOfNotNull(skin.accent(dark), Color.White, Color.Black, Color(0xFFD5DBDB), TickBlue)) {
                 val fill = p.labelFill(accent)
                 assertTrue(contrast(accent.readableOn(fill), fill) >= 4.5)

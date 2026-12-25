@@ -313,6 +313,8 @@ internal class CalendarDrive(
     }
 
     fun trash(photo: CalendarPhoto) {
+        // Recheck the version the user confirmed, even if the calendar was just synced.
+        verify(photo.id, photo.date, photo.version, group = false)
         val result = execute(Request.Builder().url("$API/files/${photo.id}?fields=trashed")
             .patch("""{"trashed":true}""".toRequestBody(jsonType)))
         check(result["trashed"]?.asBoolean == true)
