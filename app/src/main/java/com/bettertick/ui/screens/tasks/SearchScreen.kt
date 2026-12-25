@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -34,6 +35,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.Icon
@@ -58,6 +62,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -83,7 +88,7 @@ import com.bettertick.ui.theme.skinHeader
 
 private const val SEARCH_PREFS = "search_prefs"
 
-/** Drawer 🔍 — searches task titles, notes and tag names. */
+/** Drawer 🔍 — opens lists or tags directly, and finds tasks by title, note or tag. */
 @Composable
 fun SearchScreen(
     viewModel: TasksViewModel,
@@ -114,6 +119,10 @@ fun SearchScreen(
         },
         toggleComplete = { viewModel.toggleComplete(it.id, !it.isCompleted) },
         openTask = { detailFor = it },
+        openFilter = { filter ->
+            viewModel.setFilter(filter)
+            onBack()
+        },
         onVariableUpdate = { viewModel.updateTask(it) },
         onBack = onBack
     )
@@ -144,19 +153,33 @@ internal fun TaskSearchContent(
     clearRecent: () -> Unit,
     toggleComplete: (Task) -> Unit,
     openTask: (Task) -> Unit,
+    openFilter: (TaskFilter) -> Unit,
     onVariableUpdate: ((Task) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     var input by remember { mutableStateOf(TextFieldValue()) }
     val query = input.text
 
-    val results = remember(query, allTasks, tags) {
-        val q = query.trim()
-        if (q.isEmpty()) emptyList()
+    val term = query.trim()
+    val folders = remember(term, lists) {
+        if (term.isBlank() || term.startsWith("#")) emptyList()
+        else lists.filter { it.name.contains(term, ignoreCase = true) }
+    }
+    val labels = remember(term, tags) {
+        if (term.isBlank()) emptyList()
+        else tags.filter { it.name.contains(term.removePrefix("#"), ignoreCase = true) }
+    }
+    val shortcuts = remember(folders, labels) {
+        folders.map { TaskFilter.ByList(it.id, it.name) } + labels.map { TaskFilter.ByTag(it.id, it.name) }
+    }
+    var allShortcuts by remember(term) { mutableStateOf(false) }
+    val results = remember(term, allTasks, labels) {
+        val tagIds = labels.mapTo(hashSetOf()) { it.id }
+        if (term.isBlank()) emptyList()
         else allTasks.filter { t ->
-            t.title.contains(q, ignoreCase = true) ||
-                t.notes.contains(q, ignoreCase = true) ||
-                t.tagIds.any { id -> tags.firstOrNull { it.id == id }?.name?.contains(q.removePrefix("#"), ignoreCase = true) == true }
+            t.title.contains(term, ignoreCase = true) ||
+                t.notes.contains(term, ignoreCase = true) ||
+                t.tagIds.any { it in tagIds }
         }.sortedWith(compareBy<Task> { it.isCompleted || it.isAbandoned }.thenByDescending { it.updatedAt.seconds })
     }
 
@@ -168,18 +191,44 @@ internal fun TaskSearchContent(
             query.isBlank() && recent.isNotEmpty() -> RecentSearches(recent, clearRecent) { term ->
                 input = TextFieldValue(term, selection = TextRange(term.length))
             }
-            results.isEmpty() -> SearchHint(noMatch = query.isNotBlank())
+            results.isEmpty() && shortcuts.isEmpty() -> SearchHint(noMatch = query.isNotBlank())
             else -> LazyColumn(
+                state = remember(term) { LazyListState() },
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                item {
+                val shown = if (allShortcuts) shortcuts else shortcuts.take(3)
+                items(shown, key = { "shortcut/${it.key}" }) { filter ->
+                    Row(
+                        Modifier.fillMaxWidth().testTag("search-shortcut/${filter.key}")
+                            .clip(RoundedCornerShape(16.dp)).background(palette.card)
+                            .clickable(role = Role.Button, onClickLabel = "할 일 목록 열기") {
+                                saveRecent(term)
+                                openFilter(filter)
+                            }
+                            .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(if (filter is TaskFilter.ByList) Icons.Outlined.Folder else Icons.Outlined.Tag,
+                            null, tint = accent.controlOn(palette.card), modifier = Modifier.size(21.dp))
+                        Text(filter.title, Modifier.weight(1f).padding(horizontal = 10.dp), color = palette.textPrimary,
+                            style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Outlined.ChevronRight, null, tint = palette.textSecondary.controlOn(palette.card))
+                    }
+                }
+                if (shortcuts.size > 3) item {
+                    TextButton(onClick = { allShortcuts = !allShortcuts }) {
+                        Text(if (allShortcuts) "바로가기 접기" else "바로가기 ${shortcuts.size - 3}개 더 보기",
+                            color = accent.readableOn(palette.background))
+                    }
+                }
+                if (results.isNotEmpty()) item {
                     Row(
                         Modifier.padding(start = 4.dp, bottom = 4.dp).semantics(mergeDescendants = true) { heading() },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("검색 결과", style = MaterialTheme.typography.titleMedium,
+                        Text(if (shortcuts.isEmpty()) "검색 결과" else "할 일", style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold, color = palette.textPrimary)
                         val fill = palette.labelFill(accent)
                         Text(
@@ -246,7 +295,7 @@ private fun SearchBar(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit() }),
                 modifier = Modifier.weight(1f).focusRequester(focus).onFocusChanged { focused = it.isFocused }
-                    .semantics { contentDescription = "할 일, 메모, 태그 검색" },
+                    .semantics { contentDescription = "할 일, 메모, 목록, 태그 검색" },
                 decorationBox = { editor ->
                     Row(
                         Modifier.heightIn(min = 48.dp).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
@@ -257,7 +306,7 @@ private fun SearchBar(
                         Spacer(Modifier.width(8.dp))
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                             if (input.text.isEmpty()) Text(
-                                if (compact) "검색" else "할 일, 메모, 태그 검색",
+                                if (compact) "검색" else "할 일, 메모, 목록, 태그 검색",
                                 color = secondary, style = MaterialTheme.typography.bodyLarge,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis
                             )
@@ -353,7 +402,7 @@ private fun SearchHint(noMatch: Boolean) {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            if (noMatch) "다른 단어로 검색해 보세요." else "할 일, 메모, #태그를 검색해 보세요.",
+            if (noMatch) "다른 단어로 검색해 보세요." else "할 일이나 메모, 목록, #태그를 검색해 보세요.",
             style = MaterialTheme.typography.bodyMedium,
             color = palette.textSecondary.readableOn(palette.background), textAlign = TextAlign.Center
         )

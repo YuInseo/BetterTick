@@ -17,6 +17,8 @@ enum class SmartList(val key: String, val label: String) {
     TOMORROW("tomorrow", "내일"),
     NEXT7("next7", "다음 7일"),
     INBOX("inbox", "기본함"),
+    OVERDUE("overdue", "기한 지남"),
+    UNDATED("undated", "날짜 없음"),
     COMPLETED("completed", "완료"),
     WONT_DO("wontdo", "하지 않음")
 }
@@ -35,6 +37,8 @@ object SmartListPrefs {
         SmartList.TOMORROW to SmartVisibility.AUTO,
         SmartList.NEXT7 to SmartVisibility.SHOW,
         SmartList.INBOX to SmartVisibility.SHOW,
+        SmartList.OVERDUE to SmartVisibility.AUTO,
+        SmartList.UNDATED to SmartVisibility.AUTO,
         SmartList.COMPLETED to SmartVisibility.SHOW,
         SmartList.WONT_DO to SmartVisibility.AUTO
     )
@@ -67,6 +71,8 @@ sealed class TaskFilter {
     data object Tomorrow : TaskFilter()
     data object Next7Days : TaskFilter()
     data object Inbox : TaskFilter()
+    data object Overdue : TaskFilter()
+    data object Undated : TaskFilter()
     data object Completed : TaskFilter()
     data object WontDo : TaskFilter()
     data class ByList(val listId: String, val listName: String) : TaskFilter()
@@ -78,6 +84,8 @@ sealed class TaskFilter {
             Tomorrow -> "내일"
             Next7Days -> "다음 7일"
             Inbox -> "기본함"
+            Overdue -> SmartList.OVERDUE.label
+            Undated -> SmartList.UNDATED.label
             Completed -> "완료"
             WontDo -> "하지 않음"
             is ByList -> listName
@@ -91,6 +99,8 @@ sealed class TaskFilter {
             Tomorrow -> "tomorrow"
             Next7Days -> "next7"
             Inbox -> "inbox"
+            Overdue -> SmartList.OVERDUE.key
+            Undated -> SmartList.UNDATED.key
             Completed -> "completed"
             WontDo -> "wontdo"
             is ByList -> listId
@@ -124,6 +134,8 @@ fun TaskFilter.matches(task: Task, lists: List<TaskList>, today: LocalDate = Loc
     TaskFilter.Next7Days -> if (task.isOpen()) task.isOverdue(today) || (0L..6L).any { task.dueOn(today.plusDays(it)) }
         else task.finishedOn(today)
     TaskFilter.Inbox -> task.listId.isBlank() || lists.none { it.id == task.listId }
+    TaskFilter.Overdue -> task.isOverdue(today)
+    TaskFilter.Undated -> task.isOpen() && task.dueDate == null
     TaskFilter.Completed -> task.isCompleted
     TaskFilter.WontDo -> task.isAbandoned && !task.isCompleted
     is TaskFilter.ByList -> task.listId == listId
@@ -141,6 +153,8 @@ fun SmartList.toFilter(): TaskFilter = when (this) {
     SmartList.TOMORROW -> TaskFilter.Tomorrow
     SmartList.NEXT7 -> TaskFilter.Next7Days
     SmartList.INBOX -> TaskFilter.Inbox
+    SmartList.OVERDUE -> TaskFilter.Overdue
+    SmartList.UNDATED -> TaskFilter.Undated
     SmartList.COMPLETED -> TaskFilter.Completed
     SmartList.WONT_DO -> TaskFilter.WontDo
 }

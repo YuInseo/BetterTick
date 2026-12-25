@@ -1,84 +1,60 @@
 package com.bettertick.ui.navigation
 
-import com.bettertick.ui.theme.TextTertiary
-import com.bettertick.ui.theme.DividerColor
-import com.bettertick.ui.theme.OverdueRed
-import com.bettertick.ui.theme.TextPrimary
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List as ListGlyph
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Inbox
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Label
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Reorder
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material3.Divider
-import com.bettertick.ui.components.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
 import com.bettertick.data.model.Tag
+import com.bettertick.data.model.TaskList
+import com.bettertick.ui.components.DropdownMenu
 import com.bettertick.ui.screens.tasks.SmartList
 import com.bettertick.ui.screens.tasks.SmartListPrefs
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Today
-import androidx.compose.material.icons.outlined.WbSunny
-import androidx.compose.material.icons.outlined.DateRange
-import androidx.compose.material.icons.outlined.Inbox
-import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material.icons.outlined.DoNotDisturbOn
-import com.bettertick.data.model.TaskList
-import com.bettertick.ui.theme.DarkBackground
-import com.bettertick.ui.theme.DarkSurface
-import com.bettertick.ui.theme.DarkSurfaceVariant
-import com.bettertick.ui.theme.TextSecondary
+import com.bettertick.ui.theme.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
-@OptIn(ExperimentalFoundationApi::class)
+private val shortcuts = listOf(SmartList.TODAY, SmartList.TOMORROW, SmartList.NEXT7, SmartList.INBOX)
+private val dateFormat = DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)
+private val shortDateFormat = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
+private val buttonShape = RoundedCornerShape(15.dp)
+
+@Composable
+internal fun TaskDrawerSheet(content: @Composable ColumnScope.() -> Unit) {
+    ModalDrawerSheet(
+        modifier = Modifier.widthIn(max = 410.dp).fillMaxWidth(.86f),
+        drawerContainerColor = GroupedBackground,
+        drawerShape = RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp),
+        content = content
+    )
+}
+
 @Composable
 fun DrawerContent(
     userName: String,
@@ -90,402 +66,281 @@ fun DrawerContent(
     taskCountByTag: Map<String, Int>,
     selectedFilter: String,
     onSmartListClick: (SmartList) -> Unit,
-    onSearchClick: () -> Unit = {},
-    onSettingsClick: () -> Unit = {},
+    onAccountClick: () -> Unit,
+    onSearchClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onSmartSettingsClick: () -> Unit,
     onListClick: (TaskList) -> Unit,
-    onTagClick: (Tag) -> Unit = {},
+    onTagClick: (Tag) -> Unit,
     onAddListClick: () -> Unit,
-    onEditListClick: (TaskList) -> Unit = {},
-    onTogglePin: (TaskList) -> Unit = {},
-    onDeleteList: (TaskList) -> Unit = {},
-    onAddFilterClick: () -> Unit = {},
-    onAddTagClick: () -> Unit = {},
-    onEditTagsClick: () -> Unit = {},
-    modifier: Modifier = Modifier
+    onEditListClick: (TaskList) -> Unit,
+    onTogglePin: (TaskList) -> Unit,
+    onDeleteList: (TaskList) -> Unit,
+    onAddTagClick: () -> Unit,
+    onEditTagsClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    today: LocalDate = LocalDate.now()
 ) {
-    // Popup anchored to the "추가" row. 목록 wires into the real add-list
-    // flow; 필터 / 태그 are placeholders kept here so the menu shape matches
-    // the reference even before those features ship.
-    var addMenuOpen by remember { mutableStateOf(false) }
-    // Long-press popup state for per-list actions. Stored by list id so the
-    // DropdownMenu only opens on the row the user pressed.
-    var openMenuForListId by remember { mutableStateOf<String?>(null) }
-    // Tag section state — header long-press popup + expand/collapse toggle.
-    var tagMenuOpen by remember { mutableStateOf(false) }
-    var tagsExpanded by remember { mutableStateOf(true) }
-    val (pinnedLists, unpinnedLists) = lists.partition { it.isPinned }
-    Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(300.dp)
-            .background(DarkSurface)
-            .padding(top = 48.dp)
-    ) {
-        // User header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+    var listsOpen by rememberSaveable { mutableStateOf(true) }
+    var tagsOpen by rememberSaveable { mutableStateOf(true) }
+    var deleteId by rememberSaveable { mutableStateOf<String?>(null) }
+    val sorted = remember(lists) { lists.sortedByDescending { it.isPinned } }
+    val visible = SmartList.entries.filter { SmartListPrefs.isVisible(it, smartCounts[it] ?: 0) }
+    val large = LocalDensity.current.fontScale > 1.3f
+    val gutter = if (large) 10.dp else 14.dp
+
+    Column(modifier.fillMaxSize().background(GroupedBackground)) {
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("task-drawer"),
+            contentPadding = PaddingValues(start = gutter, end = gutter, top = 14.dp, bottom = 10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (!userPhotoUrl.isNullOrEmpty()) {
-                    AsyncImage(
-                        model = userPhotoUrl,
-                        contentDescription = "Profile photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
-                } else {
-                    Spacer(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
-                    )
+            item("profile") {
+                ProfileHeader(userName, userPhotoUrl, today, onAccountClick, onSearchClick)
+                Spacer(Modifier.height(16.dp))
+            }
+            if (visible.isEmpty()) {
+                item("choose") {
+                    DrawerRow("스마트 목록 선택", Icons.Outlined.Tune, 0, false, onSmartSettingsClick)
                 }
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = userName.ifEmpty { "User" },
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground
+            }
+            val firstSecondary = visible.firstOrNull { it !in shortcuts }
+            items(visible, key = { "smart/${it.key}" }) { smart ->
+                if (smart == firstSecondary && smart != visible.first()) SectionBreak()
+                DrawerRow(
+                    smart.label, TaskDrawerIcons.forList(smart), smartCounts[smart] ?: 0, selectedFilter == smart.key,
+                    onClick = { onSmartListClick(smart) },
+                    dayNumber = if (smart == SmartList.TODAY) today.dayOfMonth else null
                 )
             }
-            Row {
-                IconButton(onClick = onSearchClick) {
-                    Icon(Icons.Default.Search, contentDescription = "검색", tint = TextSecondary)
+            item("lists-title") {
+                SectionBreak()
+                SectionToggle("내 목록", "목록 추가", sorted.size, listsOpen,
+                    onToggle = { listsOpen = !listsOpen }, add = onAddListClick)
+            }
+            if (listsOpen) {
+                items(sorted, key = { "list/${it.id}" }) { list ->
+                    ListEntry(list, taskCountByList[list.id] ?: 0, selectedFilter == list.id,
+                        onClick = { onListClick(list) }, onEdit = { onEditListClick(list) },
+                        onPin = { onTogglePin(list) }, onDelete = { deleteId = list.id })
                 }
-                IconButton(onClick = onSettingsClick) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "설정", tint = TextSecondary)
+            }
+            item("tags-title") {
+                SectionToggle("태그", "태그 추가", tags.size, tagsOpen,
+                    onToggle = { tagsOpen = !tagsOpen }, add = onAddTagClick, manage = onEditTagsClick)
+            }
+            if (tagsOpen) {
+                items(tags, key = { "tag/${it.id}" }) { tag ->
+                    DrawerRow(tag.name, TaskDrawerIcons.tag, taskCountByTag[tag.id] ?: 0,
+                        selectedFilter == "tag:${tag.id}", { onTagClick(tag) }, tint = drawerColor(tag.color),
+                        onLongClick = onEditTagsClick, longClickLabel = "태그 관리")
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        HorizontalDivider(color = DividerColor.copy(alpha = .6f), thickness = .5.dp)
+        Row(Modifier.fillMaxWidth().padding(horizontal = gutter, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            FooterAction("설정", Icons.Outlined.Settings, onSettingsClick)
+            FooterAction("목록 표시", TaskDrawerIcons.sliders, onSmartSettingsClick, "스마트 목록 설정")
+        }
+    }
 
-        // Pinned-list tiles — horizontal row of icon chips above every
-        // regular section, matching the reference "상단 고정" behaviour.
-        if (pinnedLists.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(pinnedLists) { list ->
-                    PinnedListTile(
-                        list = list,
-                        isSelected = selectedFilter == list.id,
-                        onClick = { onListClick(list) }
-                    )
+    val target = deleteId?.let { id -> lists.firstOrNull { it.id == id } }
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { deleteId = null }, containerColor = GroupedCard,
+            title = { Text("목록을 삭제할까요?") },
+            text = { Text("‘${target.name}’ 목록에 있던 할 일은 기본함에서 볼 수 있어요.") },
+            dismissButton = { TextButton(onClick = { deleteId = null }) { Text("취소") } },
+            confirmButton = {
+                TextButton(onClick = { deleteId = null; onDeleteList(target) }) {
+                    Text("목록 삭제", color = OverdueRed.readableOn(GroupedCard))
                 }
             }
-            Spacer(modifier = Modifier.height(4.dp))
-        }
+        )
+    }
+}
 
-        // Smart lists (설정 > 스마트 목록 decides which ones show).
-        listOf(SmartList.TODAY, SmartList.TOMORROW, SmartList.NEXT7, SmartList.INBOX).forEach { s ->
-            val count = smartCounts[s] ?: 0
-            if (SmartListPrefs.isVisible(s, count)) {
-                DrawerItem(
-                    icon = { SmartListIcon(s) },
-                    label = s.label,
-                    count = count,
-                    isSelected = selectedFilter == s.key,
-                    onClick = { onSmartListClick(s) }
+@Composable
+private fun ProfileHeader(
+    name: String, photo: String?, date: LocalDate, onAccount: () -> Unit, onSearch: () -> Unit
+) {
+    val fill = ThemeState.palette.labelFill(ThemeState.accentColor)
+    val accent = ThemeState.accentColor.readableOn(fill)
+    val fallback: @Composable () -> Unit = {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val initial = name.trimStart().firstOrNull()?.takeIf { it.isLetterOrDigit() }
+            if (initial == null || LocalDensity.current.fontScale > 1.5f) {
+                Icon(Icons.Outlined.Person, null, tint = accent)
+            } else Text(initial.uppercaseChar().toString(), color = accent,
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clip(buttonShape)
+            .clickable(role = Role.Button, onClickLabel = "계정 설정", onClick = onAccount)
+            .heightIn(min = 52.dp).padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).background(fill)) {
+                if (photo.isNullOrBlank()) fallback()
+                else SubcomposeAsyncImage(
+                    model = photo, contentDescription = null, contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(), loading = { fallback() }, error = { fallback() }
                 )
             }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(name.ifBlank { "내 계정" }, Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.titleMedium, color = TextPrimary, fontWeight = FontWeight.Bold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val sticker = ThemeState.styleSkin.stickerRes
+                    if (sticker != null && LocalDensity.current.fontScale <= 1.3f) {
+                        Image(painterResource(sticker), null, Modifier.padding(start = 6.dp).size(48.dp, 24.dp))
+                    }
+                }
+                Text(date.format(if (LocalDensity.current.fontScale > 1.3f) shortDateFormat else dateFormat), style = MaterialTheme.typography.bodySmall,
+                    color = TextSecondary.readableOn(GroupedBackground))
+            }
         }
+        IconButton(onClick = onSearch, modifier = Modifier.testTag("drawer-search")) {
+            Icon(TaskDrawerIcons.search, "할 일, 목록, 태그 검색", tint = TextSecondary.controlOn(GroupedBackground))
+        }
+    }
+}
 
-        Spacer(modifier = Modifier.height(8.dp))
-        Divider(color = DividerColor, thickness = 0.5.dp)
-        Spacer(modifier = Modifier.height(8.dp))
+@Composable
+private fun SectionBreak() {
+    HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+        color = DividerColor.copy(alpha = .7f), thickness = .5.dp)
+}
 
-        // Tag section header — long-press opens a 편집 popup that jumps to
-        // the tag management screen. Tapping the row toggles the children.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SectionToggle(
+    title: String, addLabel: String, size: Int, expanded: Boolean, onToggle: () -> Unit,
+    add: () -> Unit, manage: (() -> Unit)? = null
+) {
+    val ink = TextSecondary.readableOn(GroupedBackground)
+    if (size == 0) {
+        Row(Modifier.fillMaxWidth().clip(buttonShape).clickable(role = Role.Button, onClick = add)
+            .heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (manage == null) Icons.Outlined.CreateNewFolder else Icons.Outlined.NewLabel,
+                null, Modifier.size(22.dp), tint = ink)
+            Spacer(Modifier.width(14.dp))
+            Text(addLabel, style = MaterialTheme.typography.bodyMedium, color = ink)
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clip(buttonShape)
+            .combinedClickable(onClick = onToggle, onLongClick = manage, role = Role.Button,
+                onLongClickLabel = if (manage != null) "태그 관리" else null)
+            .semantics { stateDescription = if (expanded) "펼쳐짐" else "접힘" }
+            .heightIn(min = 48.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.semantics { heading() }, color = ink,
+                style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text(size.toString(), Modifier.padding(start = 6.dp), color = ink, style = MaterialTheme.typography.labelMedium)
+            Icon(if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                null, Modifier.size(20.dp), tint = ink)
+        }
+        if (manage != null) {
+            IconButton(onClick = manage) {
+                Icon(Icons.Outlined.MoreHoriz, "태그 관리", Modifier.size(22.dp), tint = ink)
+            }
+        }
+        IconButton(onClick = add) {
+            Icon(Icons.Outlined.Add, addLabel, Modifier.size(22.dp), tint = ink)
+        }
+    }
+}
+
+@Composable
+private fun drawerColor(value: String): Color =
+    remember(value) { runCatching { Color(android.graphics.Color.parseColor(value)) }.getOrNull() }
+        ?: ThemeState.accentColor
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DrawerRow(
+    label: String, icon: ImageVector, count: Int, active: Boolean, onClick: () -> Unit,
+    tint: Color? = null, pinned: Boolean = false, dayNumber: Int? = null, onLongClick: (() -> Unit)? = null,
+    longClickLabel: String? = null, trailing: (@Composable (Color) -> Unit)? = null
+) {
+    val accent = ThemeState.accentColor
+    val fill = when {
+        !active -> GroupedBackground
+        ThemeState.styleSkin.isCozy -> ThemeState.palette.surfaceVariant
+        else -> ThemeState.palette.labelFill(accent)
+    }
+    val ink = (if (active) accent else TextPrimary).readableOn(fill)
+    Row(Modifier.fillMaxWidth().clip(buttonShape).background(fill),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).semantics { selected = active }
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick, role = Role.Button,
+                    onLongClickLabel = longClickLabel)
+                .heightIn(min = 48.dp).padding(start = 12.dp, end = if (trailing == null) 14.dp else 0.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val iconInk = tint?.controlOn(fill) ?: if (active) ink else TextSecondary.controlOn(fill)
+            Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                Icon(icon, null, Modifier.fillMaxSize(), tint = iconInk)
+                if (dayNumber != null) {
+                    val size = with(LocalDensity.current) { 10.dp.toSp() }
+                    Text(dayNumber.toString(), Modifier.padding(top = 6.dp).clearAndSetSemantics { },
+                        color = iconInk, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(Modifier.width(14.dp))
+            Text(label, Modifier.weight(1f), color = ink,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (pinned) Icon(Icons.Filled.PushPin, "상단 고정됨", Modifier.size(16.dp), tint = accent.controlOn(fill))
+            if (count > 0) {
+                Text(count.toString(), Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    color = if (active) ink else TextTertiary.readableOn(fill))
+            }
+        }
+        trailing?.invoke(fill)
+    }
+}
+
+@Composable
+private fun ListEntry(
+    list: TaskList, count: Int, active: Boolean,
+    onClick: () -> Unit, onEdit: () -> Unit, onPin: () -> Unit, onDelete: () -> Unit
+) {
+    var menu by remember(list.id) { mutableStateOf(false) }
+    val icon = when (list.viewType) {
+        "kanban" -> Icons.Outlined.ViewKanban
+        "timetable" -> Icons.Outlined.CalendarViewMonth
+        else -> TaskDrawerIcons.folder
+    }
+    val actions = "${list.name} 목록 옵션"
+    DrawerRow(list.name, icon, count, active, onClick, drawerColor(list.color), list.isPinned,
+        onLongClick = { menu = true }, longClickLabel = actions) { fill ->
         Box {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (tagMenuOpen) Modifier.background(DarkSurfaceVariant) else Modifier)
-                    .combinedClickable(
-                        onClick = { tagsExpanded = !tagsExpanded },
-                        onLongClick = { tagMenuOpen = true }
-                    )
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Default.Label,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Text(
-                    text = "태그",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = if (tagsExpanded) Icons.Default.KeyboardArrowDown
-                        else Icons.Default.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = TextSecondary,
-                    modifier = Modifier.size(22.dp)
-                )
+            IconButton(onClick = { menu = true }) {
+                Icon(Icons.Outlined.MoreHoriz, actions, tint = TextSecondary.controlOn(fill))
             }
-            DropdownMenu(
-                expanded = tagMenuOpen,
-                onDismissRequest = { tagMenuOpen = false },
-                modifier = Modifier.background(DarkSurface)
-            ) {
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(GroupedCard)) {
+                DropdownMenuItem(
+                    text = { Text(if (list.isPinned) "고정 해제" else "상단 고정", color = TextPrimary) },
+                    leadingIcon = { Icon(Icons.Outlined.PushPin, null, tint = TextPrimary) },
+                    onClick = { menu = false; onPin() }
+                )
                 DropdownMenuItem(
                     text = { Text("편집", color = TextPrimary) },
-                    leadingIcon = {
-                        Icon(Icons.Default.Edit, contentDescription = null, tint = TextPrimary)
-                    },
-                    onClick = {
-                        tagMenuOpen = false
-                        onEditTagsClick()
-                    }
+                    leadingIcon = { Icon(Icons.Outlined.Edit, null, tint = TextPrimary) },
+                    onClick = { menu = false; onEdit() }
                 )
-            }
-        }
-
-        // Tag children — indented rows; tap filters the task list by that tag.
-        if (tagsExpanded) {
-            tags.forEach { tag ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .then(if (selectedFilter == "tag:${tag.id}") Modifier.background(DarkSurfaceVariant) else Modifier)
-                        .clickable { onTagClick(tag) }
-                        .padding(start = 32.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Label,
-                        contentDescription = null,
-                        tint = runCatching {
-                            Color(android.graphics.Color.parseColor(tag.color))
-                        }.getOrDefault(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = tag.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f)
-                    )
-                    val count = taskCountByTag[tag.id]
-                    if (count != null && count > 0) {
-                        Text(
-                            text = count.toString(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextSecondary
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        Divider(color = DividerColor, thickness = 0.5.dp)
-        Spacer(modifier = Modifier.height(8.dp))
-
-        // Custom lists — long-press opens the per-list action menu (편집 /
-        // 상단 고정 / 삭제). Pinned lists appear as the tile row at top
-        // instead of here.
-        LazyColumn(
-            modifier = Modifier.weight(1f)
-        ) {
-            items(unpinnedLists) { list ->
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 1.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .then(
-                                if (selectedFilter == list.id) Modifier.background(DarkSurfaceVariant)
-                                else Modifier
-                            )
-                            .combinedClickable(
-                                onClick = { onListClick(list) },
-                                onLongClick = { openMenuForListId = list.id }
-                            )
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // TickTick list row: list-menu glyph, name, gray count,
-                        // and the list's color dot on the far right.
-                        val listColor = runCatching {
-                            Color(android.graphics.Color.parseColor(list.color))
-                        }.getOrNull()
-                        Icon(
-                            Icons.AutoMirrored.Filled.ListGlyph,
-                            contentDescription = null,
-                            tint = TextSecondary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Text(
-                            text = list.name,
-                            fontSize = 15.sp,
-                            fontWeight = if (selectedFilter == list.id) FontWeight.Medium else FontWeight.Normal,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.weight(1f)
-                        )
-                        val count = taskCountByList[list.id]
-                        if (count != null && count > 0) {
-                            Text(
-                                text = count.toString(),
-                                fontSize = 13.sp,
-                                color = TextTertiary
-                            )
-                        }
-                        if (listColor != null) {
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Box(
-                                Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(listColor)
-                            )
-                        }
-                    }
-                    DropdownMenu(
-                        expanded = openMenuForListId == list.id,
-                        onDismissRequest = { openMenuForListId = null },
-                        modifier = Modifier.background(DarkSurface)
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("목록 추가", color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Add, contentDescription = null, tint = TextPrimary)
-                            },
-                            onClick = {
-                                openMenuForListId = null
-                                onAddListClick()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("편집", color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Edit, contentDescription = null, tint = TextPrimary)
-                            },
-                            onClick = {
-                                openMenuForListId = null
-                                onEditListClick(list)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (list.isPinned) "고정 해제" else "상단 고정",
-                                    color = TextPrimary
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    if (list.isPinned) Icons.Default.PushPin else Icons.Default.KeyboardArrowUp,
-                                    contentDescription = null,
-                                    tint = TextPrimary
-                                )
-                            },
-                            onClick = {
-                                openMenuForListId = null
-                                onTogglePin(list)
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("삭제", color = OverdueRed) },
-                            leadingIcon = {
-                                Icon(Icons.Default.Delete, contentDescription = null, tint = OverdueRed)
-                            },
-                            onClick = {
-                                openMenuForListId = null
-                                onDeleteList(list)
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Archive smart lists sit under the user's lists, like TickTick.
-        val archive = listOf(SmartList.COMPLETED, SmartList.WONT_DO)
-            .filter { SmartListPrefs.isVisible(it, smartCounts[it] ?: 0) }
-        if (archive.isNotEmpty()) {
-            Divider(color = DividerColor, thickness = 0.5.dp)
-            archive.forEach { s ->
-                DrawerItem(
-                    icon = { SmartListIcon(s) },
-                    label = s.label,
-                    count = null,
-                    isSelected = selectedFilter == s.key,
-                    onClick = { onSmartListClick(s) }
-                )
-            }
-        }
-
-        // Add menu anchor — "추가" row with a floating popup that lets the
-        // user pick what to create (목록 / 필터 / 태그).
-        Box {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { addMenuOpen = true }
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Add", tint = TextSecondary, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(16.dp))
-                Text("추가", color = TextSecondary, fontSize = 16.sp)
-            }
-            DropdownMenu(
-                expanded = addMenuOpen,
-                onDismissRequest = { addMenuOpen = false },
-                modifier = Modifier.background(DarkSurface)
-            ) {
+                val danger = OverdueRed.readableOn(GroupedCard)
                 DropdownMenuItem(
-                    text = { Text("목록", color = TextPrimary) },
-                    leadingIcon = {
-                        Icon(Icons.Default.Reorder, contentDescription = null, tint = TextPrimary)
-                    },
-                    onClick = {
-                        addMenuOpen = false
-                        onAddListClick()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("필터", color = TextPrimary) },
-                    leadingIcon = {
-                        Icon(Icons.Default.FilterList, contentDescription = null, tint = TextPrimary)
-                    },
-                    onClick = {
-                        addMenuOpen = false
-                        onAddFilterClick()
-                    }
-                )
-                DropdownMenuItem(
-                    text = { Text("태그", color = TextPrimary) },
-                    leadingIcon = {
-                        Icon(Icons.Default.Label, contentDescription = null, tint = TextPrimary)
-                    },
-                    onClick = {
-                        addMenuOpen = false
-                        onAddTagClick()
-                    }
+                    text = { Text("삭제", color = danger) },
+                    leadingIcon = { Icon(Icons.Outlined.DeleteOutline, null, tint = danger) },
+                    onClick = { menu = false; onDelete() }
                 )
             }
         }
@@ -493,89 +348,15 @@ fun DrawerContent(
 }
 
 @Composable
-private fun PinnedListTile(
-    list: TaskList,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(
-                    if (isSelected) DarkSurface else DarkSurfaceVariant
-                )
-                .clickable { onClick() },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = list.name.take(6),
-            fontSize = 11.sp,
-            color = TextSecondary,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun DrawerItem(
-    icon: @Composable () -> Unit,
-    label: String,
-    count: Int?,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    // TickTick drawer row: icon · label · gray count, with a rounded gray
-    // highlight inset from the drawer edges for the selected list.
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 1.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .then(
-                if (isSelected) Modifier.background(DarkSurfaceVariant) else Modifier
-            )
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        icon()
-        Spacer(modifier = Modifier.width(14.dp))
-        Text(
-            text = label,
-            fontSize = 15.sp,
-            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f)
-        )
-        if (count != null && count > 0) {
-            Text(
-                text = count.toString(),
-                fontSize = 13.sp,
-                color = TextTertiary
-            )
+private fun FooterAction(label: String, icon: ImageVector, action: () -> Unit, description: String = label) {
+    val ink = TextSecondary.readableOn(GroupedBackground)
+    Row(Modifier.clip(buttonShape).clickable(role = Role.Button, onClick = action)
+        .heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, description, Modifier.size(21.dp), tint = ink)
+        if (LocalDensity.current.fontScale <= 1.3f) {
+            Spacer(Modifier.width(8.dp))
+            Text(label,
+                Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.bodyMedium, color = ink)
         }
     }
-}
-
-@Composable
-private fun SmartListIcon(s: SmartList) {
-    val icon = when (s) {
-        SmartList.TODAY -> Icons.Outlined.Today
-        SmartList.TOMORROW -> Icons.Outlined.WbSunny
-        SmartList.NEXT7 -> Icons.Outlined.DateRange
-        SmartList.INBOX -> Icons.Outlined.Inbox
-        SmartList.COMPLETED -> Icons.Outlined.TaskAlt
-        SmartList.WONT_DO -> Icons.Outlined.DoNotDisturbOn
-    }
-    Icon(icon, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(22.dp))
 }
