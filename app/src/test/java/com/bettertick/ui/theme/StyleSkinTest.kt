@@ -139,6 +139,11 @@ class StyleSkinTest {
                 assertTrue(contrast(palette.textSecondary.readableOn(surface), surface) >= 4.5)
             }
             assertTrue(contrast(OverdueRed.readableOn(card), card) >= 4.5)
+            assertTrue("option descriptions", contrast(palette.textTertiary.readableOn(card), card) >= 4.5)
+            assertTrue("category arrows", contrast(palette.textTertiary.controlOn(card), card) >= 3.0)
+            for (swatch in listOf(Color(0xFFF2994A), Color(0xFFF2C94C), Color.White, Color.Black)) {
+                assertTrue("shift selection", contrast(Color.White.readableOn(swatch), swatch) >= 4.5)
+            }
             for (accent in listOfNotNull(skin.accent(dark), TickBlue, Color(0xFFD5DBDB), Color.White, Color.Black)) {
                 val fill = palette.labelFill(accent)
                 assertTrue("profile", contrast(accent.readableOn(fill), fill) >= 4.5)

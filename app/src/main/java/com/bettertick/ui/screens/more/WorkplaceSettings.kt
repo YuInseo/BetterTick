@@ -19,6 +19,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,49 +34,59 @@ import com.bettertick.ui.screens.calendar.OptionNavRow
 import com.bettertick.ui.screens.calendar.OptionPage
 import com.bettertick.ui.screens.tasks.LeaveHistoryPeriod
 import com.bettertick.ui.screens.tasks.LeavePrefs
+import com.bettertick.ui.theme.GroupedBackground
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
 import java.time.LocalDate
 
-private val LeaveKinds = listOf("지휴", "특휴", "연차", "병가")
+internal val LeaveKinds = listOf("지휴", "특휴", "연차", "병가")
 private val DangerRed = Color(0xFFE5483F)
 
 private fun koDay(d: LocalDate): String =
     "${d.year}년 ${d.monthValue}월 ${d.dayOfMonth}일 (${"월화수목금토일"[d.dayOfWeek.value - 1]})"
 
 /**
- * 설정 > 일반 > 근무지 · 휴가 기록. Each workplace has its own 휴가 규칙, and
+ * 설정 > 회사와 근무 > 근무지 · 휴가 기록. Each workplace has its own 휴가 규칙, and
  * every leave record counts toward the workplace whose dates contain it.
  */
 @Composable
 fun WorkplacesScreen(onBack: () -> Unit) {
-    var detailId by remember { mutableStateOf<String?>(null) }
+    var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
 
+    val screens = rememberSaveableStateHolder()
     detailId?.let { id ->
         BackHandler { detailId = null }
-        WorkplaceDetailScreen(id = id, onBack = { detailId = null })
+        screens.SaveableStateProvider(id) { WorkplaceDetailScreen(id = id, onBack = { detailId = null }) }
         return
     }
 
-    val currentId = LeavePrefs.currentWorkplace.id
-    OptionPage(title = "근무지", onBack = onBack) {
-        Text(
-            "휴가는 그 날짜가 속한 회사의 규칙으로 계산됩니다. 회사를 옮기면 새 회사를 추가하고, 이전 회사에 퇴사일을 넣으세요.",
-            fontSize = 13.sp, color = TextTertiary, lineHeight = 18.sp,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
-        OptionCard {
-            LeavePrefs.workplaces.sortedByDescending { it.start ?: LocalDate.MIN }.forEach { wp ->
-                OptionNavRow(
-                    title = wp.name + if (wp.id == currentId) " · 현재" else "",
-                    subtitle = wp.rangeLabel
-                ) { detailId = wp.id }
+    val current = LeavePrefs.workplaceOn(LocalDate.now())
+    val others = LeavePrefs.workplaces.filterNot { it.id == current?.id }.sortedByDescending { it.start ?: LocalDate.MIN }
+    screens.SaveableStateProvider("workplace-list") {
+        OptionPage(title = SettingsCategory.WORKPLACES.title, onBack = onBack) {
+            if (current != null) {
+                SettingsSectionLabel("현재 근무지")
+                OptionCard {
+                    OptionNavRow(current.name, subtitle = current.rangeLabel) { detailId = current.id }
+                }
             }
-        }
-        OptionCard {
-            OptionNavRow("근무지 추가") { adding = true }
+            if (others.isNotEmpty()) {
+                SettingsSectionLabel(if (current == null) "등록한 근무지" else "다른 근무지")
+                OptionCard {
+                    others.forEach { wp ->
+                        OptionNavRow(wp.name, subtitle = wp.rangeLabel) { detailId = wp.id }
+                    }
+                }
+            }
+            Text(
+                "근무지를 눌러 재직 기간, 휴가 규칙과 사용 기록을 확인하세요. 휴가는 사용한 날짜의 근무지에 반영돼요.",
+                fontSize = 13.sp, color = TextSecondary.readableOn(GroupedBackground), lineHeight = 19.sp,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            OptionCard { OptionNavRow("근무지 추가") { adding = true } }
         }
     }
 
@@ -103,11 +115,15 @@ private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit) {
     var pickStart by remember { mutableStateOf(false) }
     var pickEnd by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var leaveType by remember { mutableStateOf<String?>(null) }
-    var openPeriod by remember { mutableStateOf<String?>(null) }
+    var leaveType by rememberSaveable(id) { mutableStateOf<String?>(null) }
+    var openPeriod by rememberSaveable(id) { mutableStateOf<String?>(null) }
 
     leaveType?.let { type ->
         BackHandler { leaveType = null }
+        if (LeavePrefs.editingId != id) {
+            LaunchedEffect(id) { LeavePrefs.selectEditing(id) }
+            return
+        }
         LeaveTypeSettingsScreen(type = type, onBack = { leaveType = null })
         return
     }
@@ -124,7 +140,7 @@ private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit) {
             OptionNavRow("퇴사일", value = wp.end?.toString() ?: "재직 중") { pickEnd = true }
         }
 
-        SectionLabel("휴가 규칙")
+        SettingsSectionLabel("휴가 규칙")
         OptionCard {
             LeaveKinds.forEach { type ->
                 OptionNavRow(type, subtitle = LeavePrefs.ruleSummary(wp, type)) {
@@ -134,7 +150,7 @@ private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit) {
             }
         }
 
-        SectionLabel("휴가 기록")
+        SettingsSectionLabel("휴가 기록")
         if (history.isEmpty()) {
             Text(
                 "이 회사 기간에 쓴 휴가가 없습니다.",
@@ -248,11 +264,6 @@ private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } }
         )
     }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(text, fontSize = 13.sp, color = TextSecondary, modifier = Modifier.padding(start = 20.dp))
 }
 
 @Composable

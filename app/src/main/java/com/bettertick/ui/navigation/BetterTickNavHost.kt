@@ -97,6 +97,8 @@ import com.bettertick.ui.screens.matrix.MatrixQuickAddSheet
 import com.bettertick.ui.screens.matrix.MatrixScreen
 import com.bettertick.ui.screens.matrix.QuadrantEditScreen
 import com.bettertick.ui.screens.more.MoreScreen
+import com.bettertick.ui.screens.more.SettingsCategory
+import com.bettertick.ui.screens.more.SettingsCategoryScreen
 import com.bettertick.ui.screens.tags.AddTagScreen
 import com.bettertick.ui.screens.tags.TagManagementScreen
 import com.bettertick.ui.screens.more.TabBarScreen
@@ -544,6 +546,7 @@ private fun MainContent(
                 composable("settings_general") {
                     val exportContext = androidx.compose.ui.platform.LocalContext.current
                     com.bettertick.ui.screens.more.GeneralSettingsScreen(
+                        onOpenCategory = { navController.navigate(it.route) },
                         onBack = { navController.popBackStack() },
                         onExportTasks = {
                             com.bettertick.ui.screens.more.shareTasksCsv(
@@ -566,8 +569,14 @@ private fun MainContent(
                         onBack = { navController.popBackStack() }
                     )
                 }
-                composable("salary_settings") {
-                    com.bettertick.ui.screens.more.SalarySettingsScreen(onBack = { navController.popBackStack() })
+                SettingsCategory.entries.forEach { category ->
+                    composable(category.route) {
+                        SettingsCategoryScreen(
+                            category = category,
+                            onBack = { navController.popBackStack() },
+                            onOpenLeave = { type, day -> navController.navigate("leave_settings/$type/$day") }
+                        )
+                    }
                 }
                 composable("smartlists") {
                     com.bettertick.ui.screens.more.SmartListSettingsScreen(onBack = { navController.popBackStack() })
@@ -646,7 +655,7 @@ private fun MainContent(
                 }
                 composable(BottomNavItem.Money.route) {
                     com.bettertick.ui.screens.money.MoneyScreen(
-                        onSettings = { navController.navigate("salary_settings") }
+                        onSettings = { navController.navigate(SettingsCategory.PAY.route) }
                     )
                 }
                 composable(BottomNavItem.More.route) {
@@ -661,7 +670,8 @@ private fun MainContent(
                         onNavigateToSmartLists = { navController.navigate("smartlists") },
                         onNavigateToDateTime = { navController.navigate("settings_datetime") },
                         onNavigateToSounds = { navController.navigate("settings_sounds") },
-                        onNavigateToGeneral = { navController.navigate("settings_general") }
+                        onNavigateToGeneral = { navController.navigate("settings_general") },
+                        onOpenCategory = { navController.navigate(it.route) }
                     )
                 }
                 composable("appearance") {
