@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Refresh
@@ -158,7 +159,7 @@ internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel
                         } catch (_: android.content.ActivityNotFoundException) { model.pickerUnavailable() }
                     },
                     onClose = { openDay = null; preview = null },
-                    edits = edits, group = group, onGroup = { activeGroupId = it; preview = null }
+                    uploadGuide = model.uploadGuide, edits = edits, group = group, onGroup = { activeGroupId = it; preview = null }
                 )
             }
         }
@@ -220,18 +221,23 @@ internal fun PhotoThumbnail(
     }
 }
 
+private enum class UploadPrompt { FIRST_UPLOAD, HELP }
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DayPhotoSheet(
     date: LocalDate, photos: List<CalendarPhoto>, album: CalendarAlbum,
     email: String?, connected: Boolean, progress: String?, message: String?,
     onConnect: () -> Unit, onDisconnect: () -> Unit, onPick: () -> Unit, onClose: () -> Unit,
-    edits: PhotoEdits? = null, group: PhotoGroup? = null, onGroup: (String?) -> Unit = {}
+    uploadGuide: PhotoUploadGuide, edits: PhotoEdits? = null, group: PhotoGroup? = null, onGroup: (String?) -> Unit = {}
 ) {
     val p = ThemeState.palette
     val ink = p.textSecondary.readableOn(p.surface)
     val accent = ThemeState.accentColor.readableOn(p.surface)
     val busy = progress != null
     val compact = LocalDensity.current.fontScale > 1.5f
+    val account = email?.takeIf { connected && it.isNotBlank() }
+    var prompt by rememberSaveable(account, date, group?.id) { mutableStateOf<UploadPrompt?>(null) }
     var askDisconnect by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
@@ -246,10 +252,18 @@ internal fun DayPhotoSheet(
         }
         Text(email ?: "Google Drive에 연결하면 다른 기기에서도 같은 날짜에 사진을 볼 수 있어요.",
             style = MaterialTheme.typography.bodyMedium, color = ink)
-        TextButton(onClick = album.openGallery, contentPadding = PaddingValues(horizontal = 2.dp)) {
-            Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(19.dp), tint = accent)
-            Spacer(Modifier.width(7.dp))
-            Text("전체 사진", color = accent)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = album.openGallery, contentPadding = PaddingValues(horizontal = 2.dp)) {
+                Icon(Icons.Outlined.PhotoLibrary, null, Modifier.size(19.dp), tint = accent)
+                Spacer(Modifier.width(7.dp))
+                Text("전체 사진", color = accent)
+            }
+            if (account != null) TextButton(onClick = { prompt = UploadPrompt.HELP },
+                contentPadding = PaddingValues(horizontal = 2.dp)) {
+                Icon(Icons.Outlined.Info, null, Modifier.size(19.dp), tint = ink)
+                Spacer(Modifier.width(7.dp))
+                Text("업로드 안내", color = ink)
+            }
         }
         if (connected && edits != null) DayGroups(edits, group, photos, album, onGroup)
         val visible = if (group == null) photos else photos.filter(group::contains)
@@ -261,7 +275,13 @@ internal fun DayPhotoSheet(
         if (message != null) Text(message, Modifier.padding(bottom = 12.dp),
             color = MaterialTheme.colorScheme.error.readableOn(p.surface), style = MaterialTheme.typography.bodyMedium)
         Button(
-            onClick = if (connected) onPick else onConnect, enabled = !busy,
+            onClick = {
+                when {
+                    account == null -> onConnect()
+                    uploadGuide.accepted(account) -> onPick()
+                    else -> prompt = UploadPrompt.FIRST_UPLOAD
+                }
+            }, enabled = !busy,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = p.surface,
                 disabledContainerColor = p.surfaceVariant, disabledContentColor = p.textPrimary)
@@ -276,12 +296,23 @@ internal fun DayPhotoSheet(
                 else -> "Google Drive 연결"
             }, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
         }
-        Text("선택한 사진의 축소본을 내 드라이브의 Daydrift 폴더에 저장해요. 휴대폰 원본은 그대로 남아요.",
+        Text(if (connected) "선택을 마치면 사진 사본이 Drive에 바로 올라가요."
+            else "선택한 사진의 축소본을 내 드라이브의 Daydrift 폴더에 저장해요. 휴대폰 원본은 그대로 남아요.",
             Modifier.padding(top = 12.dp), color = ink, style = MaterialTheme.typography.bodySmall)
         if (email != null) TextButton(onClick = { askDisconnect = true }, enabled = !busy,
             modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text("이 기기에서 연결 해제", color = ink)
         }
+    }
+    if (prompt != null && account != null) {
+        fun confirmUpload() {
+            if (busy || prompt != UploadPrompt.FIRST_UPLOAD) return
+            prompt = null
+            uploadGuide.accept(account)
+            onPick()
+        }
+        PhotoUploadDialog(account, date, group, busy, onDismiss = { prompt = null },
+            onContinue = if (prompt == UploadPrompt.FIRST_UPLOAD) ::confirmUpload else null)
     }
     if (askDisconnect) AlertDialog(
         onDismissRequest = { askDisconnect = false }, containerColor = p.surface,

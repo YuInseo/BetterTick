@@ -51,6 +51,7 @@ import com.bettertick.ui.screens.calendar.photos.DaydriftUsage
 import com.bettertick.ui.screens.calendar.photos.DriveStorage
 import com.bettertick.ui.screens.more.DriveStorageContent
 import com.bettertick.ui.screens.calendar.photos.CalendarAlbum
+import com.bettertick.ui.screens.calendar.photos.PhotoUploadGuide
 import com.bettertick.ui.screens.calendar.photos.CalendarGallery
 import com.bettertick.ui.screens.calendar.photos.CalendarPhoto
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
@@ -1436,12 +1437,106 @@ class EditorImeRegressionTest {
         latest.assertIsDisplayed()
     }
 
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test fun photoUploadGuideRequiresConfirmationPerAccountAndAllowsReview() {
+        val context = instrumentation.targetContext
+        val name = "photo-guide-test-" + java.util.UUID.randomUUID()
+        val prefs = context.getSharedPreferences(name, 0)
+        val guide = PhotoUploadGuide(prefs, "test-album")
+        val date = LocalDate.of(2026, 12, 26)
+        val account = mutableStateOf("daydrift@example.com")
+        val group = mutableStateOf<PhotoGroup?>(null)
+        val album = CalendarAlbum(emptyMap(), { null }) { _, _ -> }
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        var picks = 0
+        fun add() = compose.onNodeWithText("사진 추가", substring = true).performScrollTo().performClick()
+        fun snapshot(label: String) {
+            compose.waitForIdle()
+            capture("guide_$label")
+        }
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    androidx.compose.material3.ModalBottomSheet(
+                        onDismissRequest = {},
+                        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                        containerColor = ThemeState.palette.surface
+                    ) {
+                        DayPhotoSheet(date, emptyList(), album, account.value, true, null, null,
+                            {}, {}, { picks++ }, {}, guide, group = group.value)
+                    }
+                }
+            }
+            compose.onNodeWithText("사진 올리기").assertDoesNotExist()
+            add()
+            compose.onNodeWithText("사진 올리기").assertIsDisplayed()
+            compose.onNodeWithText("사진 선택").assertIsDisplayed()
+            snapshot("peach")
+            compose.onNodeWithText("Daydrift / 2026-12-26 / 사진들").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("취소").assertIsDisplayed().performClick()
+            compose.runOnIdle {
+                assertEquals(0, picks)
+                assertFalse(guide.accepted(account.value))
+            }
+            add()
+            compose.onNodeWithText("사진 선택").performClick()
+            compose.runOnIdle {
+                assertEquals(1, picks)
+                assertTrue(PhotoUploadGuide(prefs, "test-album").accepted(" DAYDRIFT@EXAMPLE.COM "))
+                assertFalse(PhotoUploadGuide(prefs, "other-album").accepted(account.value))
+            }
+            add()
+            compose.onNodeWithText("사진 올리기").assertDoesNotExist()
+            compose.runOnIdle { assertEquals(2, picks) }
+            compose.onNodeWithText("업로드 안내").performScrollTo().performClick()
+            compose.onNodeWithText("사진 선택").assertDoesNotExist()
+            compose.onNodeWithText("닫기").assertIsDisplayed().performClick()
+            compose.runOnIdle {
+                assertEquals(2, picks)
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+                account.value = "daydrift.calendar@example.com"
+                group.value = PhotoGroup("cafe", date, "2", GroupDetails("오후", "", "cafe"))
+            }
+            compose.onNodeWithText("업로드 안내").performScrollTo().performClick()
+            compose.onNodeWithText("닫기").performClick()
+            add()
+            compose.onNodeWithText("사진 올리기").assertIsDisplayed()
+            snapshot("sage")
+            compose.onNodeWithText("Daydrift / 2026-12-26 / 사진들 / 오후").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Drive 휴지통", substring = true).performScrollTo().assertIsDisplayed()
+            snapshot("group")
+            compose.onNodeWithText("취소").assertIsDisplayed().performClick()
+            compose.runOnIdle {
+                assertEquals(2, picks)
+                assertFalse(guide.accepted(account.value))
+            }
+        } finally {
+            context.deleteSharedPreferences(name)
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
+    }
+
     @Test fun photoGroupsSupportLargeTextAndMultipleSelections() {
         val day = LocalDate.of(2026, 12, 25)
         val photos = listOf(CalendarPhoto("first", day, "1"), CalendarPhoto("next", day, "1"))
         val album = CalendarAlbum(mapOf(day to photos), { com.bettertick.R.drawable.skin_peach_kitten }) { _, _ -> }
         val groups = mutableStateOf(emptyList<PhotoGroup>())
         val selected = mutableStateOf<String?>(null)
+        val guide = PhotoUploadGuide(instrumentation.targetContext.getSharedPreferences("photo-group-test", 0), "test-album")
         var moved = emptySet<String>()
         compose.setContent {
             val large = Density(LocalDensity.current.density, fontScale = 2f)
@@ -1455,7 +1550,7 @@ class EditorImeRegressionTest {
                         }, { _, _ -> }, { _, ids, saved -> moved = ids; saved() })
                     Box(Modifier.widthIn(max = 320.dp).fillMaxSize()) {
                         DayPhotoSheet(day, photos, album, "daydrift@example.com", true, null, null,
-                            {}, {}, {}, {}, edits, groups.value.find { it.id == selected.value }) { selected.value = it }
+                            {}, {}, {}, {}, guide, edits, groups.value.find { it.id == selected.value }) { selected.value = it }
                     }
                 }
             }
