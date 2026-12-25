@@ -64,33 +64,38 @@ internal class CalendarAlbum(
 
 internal val LocalCalendarAlbum = compositionLocalOf<CalendarAlbum?> { null }
 
+@Composable
+internal fun ObserveDriveConnection(model: CalendarPhotoViewModel, storageAccount: String? = null) {
+    val authorization = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        model.authorized(if (it.resultCode == Activity.RESULT_OK) it.data else null, storageAccount)
+    }
+    LaunchedEffect(model, storageAccount) {
+        model.requests.collect {
+            try {
+                authorization.launch(IntentSenderRequest.Builder(it).build())
+            } catch (_: Exception) { model.authorized(null, storageAccount) }
+        }
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, model, storageAccount) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) model.refresh(interactive = false, storageAccount = storageAccount)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel()): CalendarAlbum {
     var openDay by rememberSaveable { mutableStateOf<String?>(null) }
     var activeGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
-    val authorization = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-        model.authorized(if (it.resultCode == Activity.RESULT_OK) it.data else null)
-    }
+    ObserveDriveConnection(model)
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS), model::picked
     )
-    LaunchedEffect(model) {
-        model.requests.collect {
-            try {
-                authorization.launch(IntentSenderRequest.Builder(it).build())
-            } catch (_: Exception) { model.authorized(null) }
-        }
-    }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle, model) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) model.refresh(interactive = false)
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
     val album = remember(model, model.photos, model.groups) {
         CalendarAlbum(model.photos.groupBy { it.date }, model::image, model.groups.associateBy { it.id }) { date, id ->
             if (openDay != date.toString()) activeGroupId = null

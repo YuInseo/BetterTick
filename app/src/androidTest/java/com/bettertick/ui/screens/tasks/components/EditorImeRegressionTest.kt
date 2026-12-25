@@ -1025,6 +1025,27 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun driveStorageShowsGoogleTotalAndDriveFilesSeparately() {
+        val gb = 1024L * 1024 * 1024
+        val storage = com.bettertick.ui.screens.calendar.photos.DriveStorage(9 * gb, 15 * gb, 4 * gb)
+        var refreshes = 0
+        compose.setContent {
+            val large = Density(LocalDensity.current.density, fontScale = 2f)
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides large) {
+                BetterTickTheme {
+                    Box(Modifier.widthIn(max = 320.dp)) {
+                        com.bettertick.ui.screens.more.DriveStorageContent(storage, false, null, null) { refreshes++ }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("9 GB / 15 GB").assertIsDisplayed()
+        compose.onNodeWithText("60%").assertIsDisplayed()
+        compose.onNodeWithText("Drive 파일 4 GB", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("저장용량 새로고침").performClick()
+        compose.runOnIdle { assertEquals(1, refreshes) }
+    }
+
     @Test fun selectedDayKeepsDateAndClockLabelsReadableWithLargeText() {
         val day = LocalDate.of(2026, 12, 21)
         val start = day.atTime(10, 0).atZone(ZoneId.systemDefault()).toInstant()
@@ -1103,7 +1124,11 @@ class EditorImeRegressionTest {
                 }
             }
         }
-        fun weekButton() = compose.onNode(hasText("주 보기") or hasContentDescription("주 보기"))
+        fun returnToWeek() {
+            val actions = compose.onNodeWithText("12월 31일 목요일")
+                .fetchSemanticsNode().config[SemanticsActions.CustomActions]
+            compose.runOnIdle { assertTrue(actions.single { it.label == "주 보기" }.action()) }
+        }
         val arrow = compose.onNodeWithContentDescription("하루 일정 펼치기")
         val first = compose.onNodeWithContentDescription("12월 31일 사진 1 크게 보기")
         first.performClick()
@@ -1111,9 +1136,9 @@ class EditorImeRegressionTest {
         val center = first.fetchSemanticsNode().boundsInRoot.center
         val unit = compose.activity.resources.displayMetrics.density
         compose.onRoot().performTouchInput { down(center); moveBy(Offset(0f, -82 * unit)); up() }
-        weekButton().assertIsDisplayed().performClick()
+        returnToWeek()
         arrow.assertIsDisplayed().performClick()
-        weekButton().assertIsDisplayed()
+        arrow.assertDoesNotExist()
         val photoY = first.fetchSemanticsNode().boundsInRoot.center.y
         compose.onRoot().performTouchInput { swipe(Offset(width * .8f, photoY), Offset(width * .2f, photoY)) }
         compose.runOnIdle { assertEquals(start, selected.value) }
@@ -1127,10 +1152,10 @@ class EditorImeRegressionTest {
         compose.onRoot().performTouchInput { swipe(Offset(width * .65f, dateY), Offset(width * .05f, dateY)) }
         compose.onNodeWithText("1월 1일 금요일").assertIsDisplayed()
         compose.onNodeWithText("계획 1").assertIsDisplayed()
-        weekButton().assertIsDisplayed()
+        arrow.assertDoesNotExist()
         compose.onRoot().performTouchInput { swipe(Offset(width * .05f, dateY), Offset(width * .65f, dateY)) }
         compose.onNodeWithText("12월 31일 목요일").assertIsDisplayed()
-        weekButton().assertIsDisplayed().performClick()
+        returnToWeek()
         arrow.assertIsDisplayed()
     }
 
@@ -1218,7 +1243,7 @@ class EditorImeRegressionTest {
         assertEquals(held + 14f * unit, heading().top, 2f)
         drag(-28f)
         lift()
-        compose.onNodeWithText("주 보기").assertIsDisplayed()
+        compose.onNodeWithText("주 보기").assertDoesNotExist()
         val full = heading().top
         assertTrue(resting.top - full > 100f * unit)
         assertEquals(resting.top - full, panel.fetchSemanticsNode().boundsInRoot.height - shortHeight, 2f)
@@ -1233,7 +1258,7 @@ class EditorImeRegressionTest {
         drag(-88f)
         lift()
         panel.performTouchInput { swipeUp() }
-        compose.onNodeWithText("주 보기").performClick()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         assertEquals(resting.top, heading().top, 2f)
         start()
         drag(92f)

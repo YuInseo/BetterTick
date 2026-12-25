@@ -31,6 +31,28 @@ class CalendarDriveTest {
     private val photo = """{"id":"photo1","mimeType":"image/jpeg","version":"7","parents":["folder"],
         "appProperties":{"daydriftAlbum":"album_A","date":"2026-12-25"}}"""
 
+    private fun directory(kind: String, parent: String) = """
+        {"id":"$kind","name":"${if (kind == "day") day.toString() else "사진들"}","parents":["$parent"],
+         "mimeType":"application/vnd.google-apps.folder","ownedByMe":true,"shared":false,"trashed":false,
+         "appProperties":{"daydriftAlbum":"album_A","date":"$day","directory":"$kind"}}
+    """.trimIndent()
+    private val dayDir = directory("day", "folder")
+    private val photosDir = directory("photos", "day")
+
+    @Test fun quotaDistinguishesDriveFromTotalUsageAndHandlesMissingLimits() {
+        val api = drive { request ->
+            assertEquals("GET", request.method)
+            assertEquals("/drive/v3/about", request.url.encodedPath)
+            assertTrue("usageInDrive" in request.url.queryParameter("fields").orEmpty())
+            200 to """{"storageQuota":{"usage":"8589934592","limit":"17179869184","usageInDrive":"3221225472"}}"""
+        }
+        assertEquals(DriveStorage(8589934592L, 17179869184L, 3221225472L), api.storage())
+        assertEquals(.5f, api.storage().fraction)
+        assertNull(drive { 200 to """{"storageQuota":{"usage":"45"}}""" }.storage().fraction)
+        assertNull(DriveStorage(5, 0, 2).fraction)
+        assertEquals(1f, DriveStorage(17, 15, 5).fraction)
+    }
+
     @Test fun uploadAndOpenOnSecondDeviceUseCalendarDayAndPrivateFolder() {
         var writes = 0
         val first = drive { request ->
@@ -39,6 +61,8 @@ class CalendarDriveTest {
                 assertEquals("GET", request.method)
                 return@drive 200 to """{"shared":false,"trashed":false,"ownedByMe":true}"""
             }
+            if (request.url.encodedPath.endsWith("/day")) return@drive 200 to dayDir
+            if (request.url.encodedPath.endsWith("/photos")) return@drive 200 to photosDir
             when (writes++) {
                 0 -> {
                     assertEquals("GET", request.method)
@@ -50,30 +74,41 @@ class CalendarDriveTest {
                     assertTrue("Daydrift" in body && "application/vnd.google-apps.folder" in body)
                     200 to """{"id":"folder"}"""
                 }
+                2 -> {
+                    assertTrue(""""name":"2026-12-25"""" in body && """"parents":["folder"]""" in body)
+                    200 to dayDir
+                }
+                3 -> {
+                    assertTrue("사진들" in body && """"parents":["day"]""" in body)
+                    200 to photosDir
+                }
                 else -> {
                     assertEquals("/upload/drive/v3/files", request.url.encodedPath)
                     assertEquals("multipart", request.url.queryParameter("uploadType"))
                     assertTrue(request.body!!.contentType().toString().startsWith("multipart/related"))
-                    assertTrue(""""date":"2026-12-25"""" in body && """"parents":["folder"]""" in body)
+                    assertTrue(""""date":"2026-12-25"""" in body && """"parents":["photos"]""" in body)
                     assertTrue("sample pixels" in body && "album_A" in body)
-                    200 to """{"id":"photo${writes - 2}","version":"7"}"""
+                    200 to """{"id":"photo${writes - 4}","version":"7"}"""
                 }
             }
         }
         assertTrue(first.list().isEmpty())
         val uploaded = List(2) { first.upload(day, "sample pixels".toByteArray()) }
-        assertEquals(4, writes)
+        assertEquals(6, writes)
+        val newPhoto = photo.replace("folder", "photos")
         val second = drive { request ->
             assertEquals("GET", request.method)
             assertTrue(request.url.queryParameter("q")!!.contains("album_A"))
             if (request.url.queryParameter("pageToken") == null)
-                200 to """{"nextPageToken":"p+2","files":[$folder,$photo]}"""
+                200 to """{"nextPageToken":"p+2","files":[$folder,$dayDir,$photosDir,$newPhoto]}"""
             else {
                 assertEquals("p+2", request.url.queryParameter("pageToken"))
-                200 to """{"files":[${photo.replace("photo1", "photo2")}]}"""
+                200 to """{"files":[${newPhoto.replace("photo1", "photo2")}]}"""
             }
         }
         assertEquals(uploaded, second.list())
+        assertTrue(second.groups.isEmpty())
+        assertEquals(item, drive { 200 to """{"files":[$folder,$photo]}""" }.list().single())
         assertEquals("https://www.googleapis.com/drive/v3/files/photo1?alt=media", uploaded.first().url)
     }
 
@@ -102,10 +137,17 @@ class CalendarDriveTest {
                     200 to """{"shared":true,"trashed":false,"ownedByMe":true}"""
                 }
                 "/drive/v3/files" -> if (request.method == "GET") 200 to """{"files":[$folder]}"""
-                    else 200 to """{"id":"privateFolder"}"""
+                    else {
+                        val body = Buffer().apply { request.body!!.writeTo(this) }.readUtf8()
+                        when {
+                            "사진들" in body -> 200 to """{"id":"privatePhotos"}"""
+                            "2026-12-25" in body -> 200 to """{"id":"privateDay"}"""
+                            else -> 200 to """{"id":"privateFolder"}"""
+                        }
+                    }
                 else -> {
                     val body = Buffer().apply { request.body!!.writeTo(this) }.readUtf8()
-                    assertTrue(""""parents":["privateFolder"]""" in body)
+                    assertTrue(""""parents":["privatePhotos"]""" in body)
                     200 to photo
                 }
             }
@@ -161,9 +203,11 @@ class CalendarDriveTest {
             val path = request.url.encodedPath
             when {
                 path.endsWith("/buns") -> 200 to groupFile
+                path.endsWith("/day") -> 200 to dayDir
+                path.endsWith("/photos") -> 200 to photosDir
                 path.endsWith("/folder") -> 200 to """{"ownedByMe":true,"shared":false,"trashed":false}"""
                 request.method == "GET" && path.endsWith("/photo1") -> 200 to owned.replace("folder", "buns")
-                request.method == "GET" -> 200 to """{"files":[$folder,$groupFile]}"""
+                request.method == "GET" -> 200 to """{"files":[$folder,$groupFile,$dayDir,$photosDir]}"""
                 request.method == "POST" -> {
                     val body = Buffer().apply { request.body!!.writeTo(this) }.readUtf8()
                     assertTrue(""""parents":["buns"]""" in body)
@@ -171,7 +215,7 @@ class CalendarDriveTest {
                 }
                 else -> {
                     assertEquals("PATCH", request.method)
-                    assertEquals("folder", request.url.queryParameter("addParents"))
+                    assertEquals("photos", request.url.queryParameter("addParents"))
                     assertEquals("buns", request.url.queryParameter("removeParents"))
                     assertEquals("""{"description":""}""", Buffer().apply { request.body!!.writeTo(this) }.readUtf8())
                     200 to """{"id":"photo1","version":"8"}"""
@@ -182,7 +226,7 @@ class CalendarDriveTest {
         val added = client.upload(day, byteArrayOf(1), group)
         assertTrue(group.contains(added))
         val moved = client.updatePhoto(added.copy(caption = "아침"), "", null, true)
-        assertEquals(item.copy(version = "8"), moved)
+        assertEquals(item.copy(version = "8", parentId = "photos"), moved)
     }
 
     @Test fun editsDoNotOverwriteChangedOrSharedItemsOrMoveBetweenDates() {
@@ -210,11 +254,13 @@ class CalendarDriveTest {
             val body = Buffer().apply { request.body?.writeTo(this) }.readUtf8()
             if (request.method != "GET") verbs.add(request.method)
             when {
+                path.endsWith("/day") -> 200 to dayDir
+                path.endsWith("/photos") -> 200 to photosDir
                 path.endsWith("/folder") -> 200 to """{"ownedByMe":true,"shared":false,"trashed":false}"""
                 request.method == "GET" && path.endsWith("/buns") -> 200 to groupFile
-                request.method == "GET" -> 200 to """{"files":[$folder]}"""
+                request.method == "GET" -> 200 to """{"files":[$folder,$dayDir,$photosDir]}"""
                 request.method == "POST" -> {
-                    assertTrue(""""parents":["folder"]""" in body && "빵집" in body && "cafe" in body)
+                    assertTrue(""""parents":["photos"]""" in body && "빵집" in body && "cafe" in body)
                     assertTrue("daydriftGroup" in body && "2026-12-25" in body && "album_A" in body)
                     200 to groupFile
                 }

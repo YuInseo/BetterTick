@@ -321,7 +321,9 @@ class HomeLayoutTest {
                 bounds("full month in day mode") { it.text?.toString() == "30" }
                 checkFrame(false, "calendar_peach_month")
                 fun inspectLeaveSheet(label: String) {
-                    tap(bounds("schedule action") { it.text?.contains("스케줄 보기") == true })
+                    val schedule = bounds("schedule icon") { it.contentDescription?.toString() == "스케줄 보기" }
+                    assertEquals("Schedule action should stay square", schedule.width(), schedule.height())
+                    tap(schedule)
                     bounds("leave sheet title") { it.text?.toString() == "남은 휴가" }
                     bounds("leave label") { it.text?.contains("병가") == true }
                     capture(label)
@@ -342,8 +344,10 @@ class HomeLayoutTest {
                 }
                 checkFrame(true, "calendar_peach_dark_selected_week")
                 tap(bounds("expand day") { it.contentDescription?.toString() == "하루 일정 펼치기" })
-                tap(bounds("return to week") { it.text?.contains("주 보기") == true })
-                awaitCondition("week restored") { !fullDay.value }
+                awaitCondition("full day without a week button") {
+                    fullDay.value && find(automation.rootInActiveWindow) { it.text?.toString() == "주 보기" } == null
+                }
+                scenario.onActivity { fullDay.value = false }
                 scenario.onActivity {
                     showMonth.value = false
                     showDarkSelectedWeek.value = false

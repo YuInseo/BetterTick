@@ -8,7 +8,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.res.painterResource
+import com.bettertick.R
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.background
@@ -64,24 +66,31 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
         return if (left < 0) "${formatLeaveDays(-left)}일 초과" else "${formatLeaveDays(left)}일"
     }
 
-    Surface(
-        onClick = {
-            monthKey = YearMonth.from(today).toString()
-            expanded = true
-        },
-        modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 2.dp
-    ) {
-        Row(
-            Modifier.heightIn(min = 44.dp).padding(horizontal = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+    val scheduleLabel = "스케줄 보기"
+    Box(modifier) {
+        TooltipBox(
+            positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+            tooltip = { PlainTooltip { Text(scheduleLabel) } },
+            state = rememberTooltipState()
         ) {
-            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-            Text("스케줄 보기", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Surface(
+                onClick = {
+                    monthKey = YearMonth.from(today).toString()
+                    expanded = true
+                },
+                modifier = Modifier.size(48.dp),
+                shape = if (ThemeState.styleSkin.isCozy) RoundedCornerShape(18.dp) else CircleShape,
+                color = palette.surface,
+                border = BorderStroke(1.dp, accent.copy(alpha = .2f)),
+                shadowElevation = 2.dp
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painterResource(R.drawable.ic_schedule_summary), contentDescription = scheduleLabel,
+                        tint = accent.readableOn(palette.surface), modifier = Modifier.size(25.dp)
+                    )
+                }
+            }
         }
     }
 

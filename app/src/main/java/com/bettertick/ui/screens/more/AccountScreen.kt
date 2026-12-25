@@ -256,6 +256,7 @@ fun AccountScreen(
                 }
             }
 
+            DriveStorageCard(if (isGoogleUser) email else null)
             Spacer(modifier = Modifier.weight(1f))
         }
 

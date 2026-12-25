@@ -90,6 +90,8 @@ internal class CalendarPhotoViewModel @Inject constructor(
     private var lastSync = 0L
     var email by mutableStateOf(prefs.getString(album, null))
         private set
+    var storage by mutableStateOf<DriveStorage?>(null)
+        private set
     var photos by mutableStateOf<List<CalendarPhoto>>(emptyList())
         private set
     var groups by mutableStateOf<List<PhotoGroup>>(emptyList())
@@ -132,12 +134,15 @@ internal class CalendarPhotoViewModel @Inject constructor(
         }
     }
 
-    fun refresh(interactive: Boolean) {
-        if (!interactive && (email == null || saved.contains("pickDay") || saved.contains("authorizing") ||
+    // The account screen has its own navigation-scoped model. Only inspect quota there.
+    fun refresh(interactive: Boolean, storageAccount: String? = null) {
+        val account = email ?: storageAccount?.takeIf { it.isNotBlank() }
+        if (!interactive && (account == null || saved.contains("pickDay") || saved.contains("authorizing") ||
             connected && SystemClock.elapsedRealtime() - lastSync < 30_000)) return
         runAction("Drive 확인 중") {
             val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(PHOTO_SCOPE)))
-            email?.let { request.setAccount(Account(it, "com.google")) }
+            if (storageAccount != null) storage = null
+            account?.let { request.setAccount(Account(it, "com.google")) }
             val result = identity.authorize(request.build()).await()
             if (result.hasResolution()) {
                 token = null
@@ -148,33 +153,41 @@ internal class CalendarPhotoViewModel @Inject constructor(
                     val intent = requireNotNull(result.pendingIntent)
                     saved["authorizing"] = album
                     resolutions.send(intent)
-                } else message = "사진을 보려면 Google Drive를 다시 연결해 주세요."
-            } else attach(result)
+                } else message = if (storageAccount == null) "사진을 보려면 Google Drive를 다시 연결해 주세요."
+                    else "저장용량을 확인하려면 Drive 연결이 필요해요."
+            } else attach(result, storageAccount)
         }
     }
 
-    fun authorized(intent: Intent?) {
+    fun authorized(intent: Intent?, storageAccount: String? = null) {
         if (saved.remove<String>("authorizing") != album || !sameUser()) return
         if (intent == null) {
             message = "Drive 연결을 취소했어요."
             return
         }
-        runAction("사진 목록을 불러오는 중") {
-            attach(identity.getAuthorizationResultFromIntent(intent))
+        runAction(if (storageAccount == null) "사진 목록을 불러오는 중" else "저장용량 확인 중") {
+            attach(identity.getAuthorizationResultFromIntent(intent), storageAccount)
         }
     }
 
-    private suspend fun attach(result: AuthorizationResult) {
+    private suspend fun attach(result: AuthorizationResult, storageAccount: String?) {
         check(sameUser())
         val access = requireNotNull(result.accessToken)
         val api = CalendarDrive(album, access)
         val address = withContext(Dispatchers.IO) { api.email() }
-        if (email != null && !address.equals(email, ignoreCase = true)) {
+        val expected = email ?: storageAccount?.takeIf { it.isNotBlank() }
+        if (expected != null && !address.equals(expected, ignoreCase = true)) {
             drive = null
             token = null
             photos = emptyList()
             groups = emptyList()
             message = "기존 연결을 해제한 뒤 다른 계정을 선택해 주세요."
+            return
+        }
+        if (storageAccount != null) {
+            val quota = withContext(Dispatchers.IO) { api.storage() }
+            check(sameUser())
+            storage = quota
             return
         }
         val list = withContext(Dispatchers.IO) { api.list() }
@@ -228,7 +241,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
                 .setAccount(Account(account, "com.google")).build()
             val result = identity.authorize(request).await()
             if (result.hasResolution()) throw DriveError(401)
-            attach(result)
+            attach(result, storageAccount = null)
         }
         check(sameUser() && account == email)
         return drive ?: throw DriveError(401)
