@@ -71,6 +71,7 @@ internal fun TaskNoteEditor(
     onAdd: (kind: String, day: String) -> Unit,
     onAttach: (String) -> Unit,
     onFocusBlock: (String) -> Unit,
+    emptyLabel: String = "내용을 적거나 블록을 추가하세요",
     /** Which block is being edited (null when none) — drives the keyboard block bar. */
     onActiveBlock: (id: String, focused: Boolean) -> Unit = { _, _ -> },
     /** Inline style to apply to a block's selection (from the keyboard bar), bumped by [formatTick]. */
@@ -178,7 +179,7 @@ internal fun TaskNoteEditor(
         }
         if (visible.isEmpty()) {
             TextButton(onClick = { onAdd(NoteBlockKind.TEXT, addingDay) }, modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
-                Text("내용을 적거나 블록을 추가하세요", fontSize = 14.sp, color = TextTertiary)
+                Text(emptyLabel, fontSize = 14.sp, color = TextTertiary)
             }
         }
         if (removed != null) TextButton(onClick = {

@@ -25,9 +25,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -79,6 +79,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.bettertick.data.model.TaskList
 import com.bettertick.ui.components.TickFab
 import com.bettertick.ui.screens.auth.AuthViewModel
 import com.bettertick.ui.screens.auth.LoginScreen
@@ -111,8 +112,10 @@ import com.bettertick.ui.screens.tasks.TasksViewModel
 import com.bettertick.ui.screens.tasks.components.TaskInputSheet
 import com.bettertick.ui.theme.DarkBackground
 import com.bettertick.ui.theme.DarkSurface
+import com.bettertick.ui.theme.DefaultDueDate
 import com.bettertick.ui.theme.TextTertiary
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 @Composable
 internal fun CalendarAddButtons(
@@ -231,6 +234,28 @@ internal fun androidx.navigation.NavHostController.openMainTab(route: String) {
         launchSingleTop = true
         restoreState = true
     }
+}
+
+internal data class QuickAddContext(val listId: String, val column: String, val date: LocalDate?)
+
+internal fun quickAddContext(
+    route: String?, filter: TaskFilter, lists: List<TaskList>, selectedColumn: String,
+    calendarDate: LocalDate?, defaultDate: DefaultDueDate, today: LocalDate = LocalDate.now()
+): QuickAddContext {
+    // The tasks filter outlives the tab. Only its own + button targets that list.
+    val listId = if (route == BottomNavItem.Tasks.route) (filter as? TaskFilter.ByList)?.listId.orEmpty() else ""
+    val board = if (listId.isEmpty()) null else lists.firstOrNull { it.id == listId && it.viewType == "kanban" }
+    val column = selectedColumn.takeIf { it in board?.kanbanColumns.orEmpty() }.orEmpty()
+    val date = when {
+        route == BottomNavItem.Calendar.route -> calendarDate ?: today
+        board != null -> null
+        else -> when (defaultDate) {
+            DefaultDueDate.TODAY -> today
+            DefaultDueDate.TOMORROW -> today.plusDays(1)
+            DefaultDueDate.NONE -> null
+        }
+    }
+    return QuickAddContext(listId, column, date)
 }
 
 @Composable
@@ -951,80 +976,75 @@ private fun MainContent(
     }
 
     if (showTaskInput) {
-        Dialog(
-            onDismissRequest = { showTaskInput = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = false
-            )
+        QuickAddDialog(onDismiss = { showTaskInput = false }) {
+            if (currentRoute == BottomNavItem.Matrix.route) {
+                MatrixQuickAddSheet(
+                    onDismiss = { showTaskInput = false }
+                )
+            } else {
+                val selectedKanbanColumn by tasksViewModel.selectedKanbanColumn.collectAsState()
+                val target = quickAddContext(currentRoute, currentFilter, lists, selectedKanbanColumn,
+                    calendarSelectedDate, com.bettertick.ui.theme.AppPrefs.defaultDueDate)
+                val qaLists by quickAddViewModel.lists.collectAsState()
+                val qaTags by quickAddViewModel.tags.collectAsState()
+                TaskInputSheet(
+                    onAddTask = { draft ->
+                        quickAddViewModel.addDraft(
+                            draft,
+                            contextListId = target.listId,
+                            kanbanColumn = target.column
+                        )
+                        showTaskInput = false
+                    },
+                    onDismiss = { showTaskInput = false },
+                    initialDate = target.date,
+                    lists = qaLists,
+                    tags = qaTags,
+                    contextListId = target.listId,
+                    onCreateTag = { quickAddViewModel.createTag(it) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun QuickAddDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+            contentAlignment = Alignment.BottomCenter
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .imePadding(),
-                contentAlignment = Alignment.BottomCenter
+            Surface(
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                color = DarkSurface,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Surface(
-                    shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    color = DarkSurface,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column {
-                        // Drag handle
+                Column {
+                    // Drag handle
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp, bottom = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 10.dp, bottom = 2.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(40.dp)
-                                    .height(4.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(TextPrimary.copy(alpha = 0.18f))
-                            )
-                        }
-                    if (currentRoute == BottomNavItem.Matrix.route) {
-                        MatrixQuickAddSheet(
-                            onDismiss = { showTaskInput = false }
-                        )
-                    } else {
-                        val selectedKanbanColumn by tasksViewModel.selectedKanbanColumn.collectAsState()
-                        val contextListId = (currentFilter as? TaskFilter.ByList)?.listId ?: ""
-                        val isKanbanContext = contextListId.isNotEmpty() &&
-                            lists.firstOrNull { it.id == contextListId }?.viewType == "kanban"
-                        val contextColumn = if (isKanbanContext) selectedKanbanColumn else ""
-                        val qaLists by quickAddViewModel.lists.collectAsState()
-                        val qaTags by quickAddViewModel.tags.collectAsState()
-                        TaskInputSheet(
-                            onAddTask = { draft ->
-                                quickAddViewModel.addDraft(
-                                    draft,
-                                    contextListId = contextListId,
-                                    kanbanColumn = contextColumn
-                                )
-                                showTaskInput = false
-                            },
-                            onDismiss = { showTaskInput = false },
-                            initialDate = when {
-                                isKanbanContext -> null
-                                currentRoute == BottomNavItem.Calendar.route ->
-                                    calendarSelectedDate ?: java.time.LocalDate.now()
-                                // 설정 > 일반 > 새 할일의 기본 날짜
-                                else -> when (com.bettertick.ui.theme.AppPrefs.defaultDueDate) {
-                                    com.bettertick.ui.theme.DefaultDueDate.TODAY -> java.time.LocalDate.now()
-                                    com.bettertick.ui.theme.DefaultDueDate.TOMORROW -> java.time.LocalDate.now().plusDays(1)
-                                    com.bettertick.ui.theme.DefaultDueDate.NONE -> null
-                                }
-                            },
-                            lists = qaLists,
-                            tags = qaTags,
-                            contextListId = contextListId,
-                            onCreateTag = { quickAddViewModel.createTag(it) }
+                                .width(40.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(TextPrimary.copy(alpha = 0.18f))
                         )
                     }
-                    } // close Column (drag handle wrapper)
+                    content()
                 }
             }
         }

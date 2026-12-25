@@ -42,6 +42,9 @@ import androidx.navigation.compose.rememberNavController
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
 import com.bettertick.ui.navigation.openMainTab
+import com.bettertick.ui.navigation.quickAddContext
+import com.bettertick.ui.screens.tasks.TaskFilter
+import com.bettertick.ui.theme.DefaultDueDate
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -516,6 +519,136 @@ class EditorImeRegressionTest {
                 ThemeState.applyTheme(oldName, oldAccent, oldDark)
                 ThemeState.updateFollowSystemDark(oldFollow)
                 ThemeState.applyStyleSkin(oldSkin)
+            }
+        }
+    }
+
+    @Test fun calendarQuickAddIgnoresThePreviousBoardAndRespectsTheSelectedDay() {
+        val board = TaskList("work", "업무", viewType = "kanban", kanbanColumns = listOf("검토"))
+        val filter = TaskFilter.ByList(board.id, board.name)
+        val day = LocalDate.of(2027, 1, 15)
+        val calendar = quickAddContext(BottomNavItem.Calendar.route, filter, listOf(board), "검토",
+            day, DefaultDueDate.NONE)
+        assertEquals(day, calendar.date)
+        assertEquals("", calendar.listId)
+        assertEquals("", calendar.column)
+        val fromBoard = quickAddContext(BottomNavItem.Tasks.route, filter, listOf(board), "검토",
+            day, DefaultDueDate.TODAY)
+        assertNull(fromBoard.date)
+        assertEquals("work", fromBoard.listId)
+        assertEquals("검토", fromBoard.column)
+        val task = com.bettertick.ui.screens.tasks.QuickAddDraft("확인", date = null)
+        assertEquals("검토", task.toTask(emptyList(), "work", "검토").kanbanColumn)
+        assertEquals("", task.copy(listId = "home").toTask(emptyList(), "work", "검토").kanbanColumn)
+        assertEquals("", task.copy(listId = "").toTask(emptyList(), "work", "검토").kanbanColumn)
+        val today = day.minusDays(3)
+        assertEquals(today, quickAddContext(BottomNavItem.Calendar.route, filter, listOf(board),
+            "검토", null, DefaultDueDate.TOMORROW, today).date)
+        assertEquals(today.plusDays(1), quickAddContext(BottomNavItem.Tasks.route, TaskFilter.Today,
+            listOf(board), "검토", null, DefaultDueDate.TOMORROW, today).date)
+    }
+
+    @Test fun cardsMovedFromAnotherBoardRemainVisibleUnderUnassigned() {
+        val board = TaskList("home", "집", viewType = "kanban", kanbanColumns = listOf("할 것"))
+        val cards = listOf(
+            Task(id = "1", title = "창문 청소", listId = board.id, kanbanColumn = "검토"),
+            Task(id = "2", title = "장보기", listId = board.id),
+            Task(id = "3", title = "빨래", listId = board.id, kanbanColumn = "할 것")
+        )
+        val column = mutableStateOf("검토")
+        compose.setContent {
+            BetterTickTheme {
+                Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    KanbanView(board, cards, { board.name }, column.value, { column.value = it }, {}, {}, {})
+                }
+            }
+        }
+        compose.onNodeWithText("창문 청소").assertIsDisplayed()
+        compose.onNodeWithText("장보기").assertIsDisplayed()
+        compose.onNodeWithText("빨래").assertDoesNotExist()
+        compose.onNodeWithText("할 것").performClick()
+        compose.onNodeWithText("빨래").assertIsDisplayed()
+        compose.onNodeWithText("창문 청소").assertDoesNotExist()
+        compose.onNodeWithText("미분류").performClick()
+        compose.onNodeWithText("창문 청소").assertIsDisplayed()
+        assertEquals("검토", cards.first().kanbanColumn)
+    }
+
+    @Test fun quickAddKeepsSendAndDateVisibleWithTimeAndList() {
+        val date = LocalDate.of(LocalDate.now().year + 1, 12, 24)
+        val time = java.time.LocalTime.of(16, 45)
+        val submissions = mutableListOf<com.bettertick.ui.screens.tasks.QuickAddDraft>()
+        val list = TaskList("home", "장보기")
+        observeKeyboardWindows()
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    com.bettertick.ui.navigation.QuickAddDialog(onDismiss = {}) {
+                        Box(Modifier.widthIn(max = 320.dp).fillMaxWidth()) {
+                            TaskInputSheet(initialDate = date, initialTime = time, lists = listOf(list),
+                                onAddTask = { submissions += it }, onDismiss = {})
+                        }
+                    }
+                }
+            }
+            val title = compose.onNode(hasImeAction(androidx.compose.ui.text.input.ImeAction.Done))
+            val deadline = System.currentTimeMillis() + 20_000
+            while (imeBounds() == null && System.currentTimeMillis() < deadline) {
+                title.performTouchInput { click() }
+                runCatching { compose.waitUntil(4_000) { imeBounds() != null } }
+            }
+            assertNotNull(imeBounds())
+            title.performTextInput("우유 사기 ^장보기")
+            val send = compose.onNodeWithContentDescription("추가")
+            compose.waitUntil(5_000) {
+                val keyboard = imeBounds() ?: return@waitUntil false
+                val bounds = send.fetchSemanticsNode().boundsInWindow
+                bounds.height > 0f && bounds.bottom <= keyboard.top + 2
+            }
+            compose.waitForIdle()
+            compose.onNodeWithText("메모 추가").assertIsDisplayed()
+            capture("quick_compact")
+            compose.onNodeWithContentDescription("목록, 장보기").assertIsDisplayed()
+            compose.onNodeWithText("${date.year}/12/24 16:45").assertIsDisplayed()
+            compose.onNodeWithContentDescription("더보기").assertIsDisplayed()
+            send.assertIsDisplayed().assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).performTouchInput { click() }
+            compose.runOnIdle {
+                val draft = submissions.single()
+                assertEquals(date, draft.date)
+                assertEquals(time, draft.time)
+                assertEquals("home", draft.listId)
+                assertEquals("우유 사기", draft.title)
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+            }
+            title.performTextReplacement("도서관")
+            compose.onNodeWithContentDescription("목록").assertIsDisplayed()
+            compose.onNodeWithContentDescription("추가").assertWidthIsAtLeast(48.dp)
+            compose.waitForIdle()
+            capture("quick_light")
+            compose.onNodeWithContentDescription("더보기").performClick()
+            compose.onNodeWithText("날짜 지우기").performClick()
+            send.assertIsDisplayed().assertWidthIsAtLeast(48.dp).performClick()
+            compose.runOnIdle {
+                assertEquals(2, submissions.size)
+                assertNull(submissions.last().date)
+                assertNull(submissions.last().time)
+            }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
             }
         }
     }
