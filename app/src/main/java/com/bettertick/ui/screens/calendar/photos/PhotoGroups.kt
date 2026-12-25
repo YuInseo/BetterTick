@@ -229,12 +229,17 @@ private fun GroupEditor(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PhotoEditor(photo: CalendarPhoto, edits: PhotoEdits, onDismiss: () -> Unit) {
+    // A restored draft must never overwrite changes from a different device.
+    val version = rememberSaveable(photo.id) { photo.version }
+    val changed = version != photo.version
     var caption by rememberSaveable(photo.id) { mutableStateOf(photo.caption) }
     var groupId by rememberSaveable(photo.id) { mutableStateOf(edits.groups.find { it.contains(photo) }?.id) }
     var create by rememberSaveable { mutableStateOf(false) }
-    EditDialog("사진 정보", edits, (caption.length <= 1000 || caption == photo.caption) &&
+    EditDialog("사진 정보", edits, !changed && (caption.length <= 1000 || caption == photo.caption) &&
         (groupId == null || edits.groups.any { it.id == groupId }), onDismiss,
         { edits.save(photo, caption, groupId, onDismiss) }) {
+        if (changed) Text("다른 기기에서 사진 정보가 바뀌었어요. 작성한 설명을 복사한 뒤 사진을 다시 열어 주세요.",
+            color = MaterialTheme.colorScheme.error.readableOn(ThemeState.palette.surface))
         DetailField("사진 설명", caption, 1000) { caption = it }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("그룹", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
