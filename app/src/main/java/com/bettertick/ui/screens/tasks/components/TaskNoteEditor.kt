@@ -280,6 +280,17 @@ private fun NoteBlockRow(
     val values = if (day != null) noteValues(day, text = block.text) else NoteValues()
     val query = if (day != null && focused && fieldValue.selection.collapsed)
         variableQuery(block.text, fieldValue.selection.end - 1, values) else null
+    var variableLayout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    var editingValue by remember(block.id, block.text, day) { mutableStateOf<NoteReplacement?>(null) }
+    editingValue?.let { match ->
+        VariableValueDialog(block.text, match, day ?: LocalDate.now(), block.day.isBlank() && selectedDay != null,
+            onDismiss = { editingValue = null }) { replacement ->
+            val text = block.text.replaceRange(match.range, replacement)
+            fieldValue = withSentinel(TextFieldValue(text, TextRange(match.range.first + replacement.length)))
+            editingValue = null
+            onChange(block.copy(text = text))
+        }
+    }
     val inlineFormat = remember(primary, values) {
         InlineFormatTransformation(primary, Color(0x33888888), Color(0x55CA9849), values)
     }
@@ -367,6 +378,7 @@ private fun NoteBlockRow(
                     Box(Modifier.fillMaxWidth()) {
                     BasicTextField(
                     value = fieldValue,
+                    onTextLayout = { if (hasVariables) variableLayout = it },
                     onValueChange = { raw ->
                         if (!raw.text.startsWith(NOTE_SENTINEL)) {
                             // Sentinel gone = Backspace at the very start of the block.
@@ -429,7 +441,9 @@ private fun NoteBlockRow(
                         if (event.key == Key.Enter) softBreak = event.type == KeyEventType.KeyDown && event.isShiftPressed
                         false
                     }.fillMaxWidth().heightIn(min = if (heading) 34.dp else 28.dp, max = if (isCode) 480.dp else 240.dp)
-                        .padding(vertical = 2.dp),
+                        .padding(vertical = 2.dp)
+                        .then(if (hasVariables) Modifier.variableTaps(block.text, values, { variableLayout },
+                            sentinelLength = 1) { editingValue = it } else Modifier),
                     decorationBox = { inner ->
                         Box {
                             // Placeholder only in the block being edited (like BlockNote).

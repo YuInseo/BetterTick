@@ -114,6 +114,7 @@ fun SearchScreen(
         },
         toggleComplete = { viewModel.toggleComplete(it.id, !it.isCompleted) },
         openTask = { detailFor = it },
+        onVariableUpdate = { viewModel.updateTask(it) },
         onBack = onBack
     )
 
@@ -143,6 +144,7 @@ internal fun TaskSearchContent(
     clearRecent: () -> Unit,
     toggleComplete: (Task) -> Unit,
     openTask: (Task) -> Unit,
+    onVariableUpdate: ((Task) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     var input by remember { mutableStateOf(TextFieldValue()) }
@@ -194,6 +196,7 @@ internal fun TaskSearchContent(
                         task = task,
                         modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(palette.card),
                         onToggleComplete = { toggleComplete(task) },
+                        onVariableUpdate = onVariableUpdate,
                         onClick = {
                             saveRecent(query)
                             openTask(task)

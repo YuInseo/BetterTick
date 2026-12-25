@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.forDay
-import com.bettertick.ui.screens.tasks.components.showNoteVariables
+import com.bettertick.ui.screens.tasks.components.VariablePreview
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
@@ -52,6 +52,7 @@ fun ListCalendarView(
     onDateSelected: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
     occurrenceFilter: (Task, LocalDate) -> Boolean = { _, _ -> true },
+    onUpdateTask: ((Task) -> Unit)? = null,
     onTaskClick: (Task, LocalDate) -> Unit = { _, _ -> }
 ) {
     val groupedTasks: List<Pair<LocalDate, List<Task>>> = remember(allTasks, today, occurrenceFilter) {
@@ -91,7 +92,7 @@ fun ListCalendarView(
                 )
             }
             items(tasks, key = { "${date.toEpochDay()}_${it.id}" }) { task ->
-                ListTaskRow(task = task, date = date, onClick = { onTaskClick(task, date) })
+                ListTaskRow(task = task, date = date, onUpdate = onUpdateTask, onClick = { onTaskClick(task, date) })
                 Spacer(modifier = Modifier.height(4.dp))
             }
             item(key = "spacer_${date.toEpochDay()}") {
@@ -158,7 +159,7 @@ private fun ListDateHeader(
 }
 
 @Composable
-private fun ListTaskRow(task: Task, date: LocalDate, onClick: () -> Unit = {}) {
+private fun ListTaskRow(task: Task, date: LocalDate, onUpdate: ((Task) -> Unit)?, onClick: () -> Unit = {}) {
     val alpha = if (task.isCompleted) 0.45f else 1f
     val timeLabel = task.dueDate?.toDate()?.toInstant()
         ?.atZone(ZoneId.systemDefault())?.toLocalTime()
@@ -211,12 +212,8 @@ private fun ListTaskRow(task: Task, date: LocalDate, onClick: () -> Unit = {}) {
                 }
             }
             if (com.bettertick.ui.screens.calendar.CalendarPrefs.showDetails && task.notes.isNotBlank()) {
-                Text(
-                    text = task.notes.showNoteVariables(date).lineSequence().firstOrNull { it.isNotBlank() }.orEmpty(),
-                    fontSize = 12.sp,
-                    color = TextTertiary,
-                    maxLines = 1
-                )
+                VariablePreview(task, null, date, TextTertiary, 1, Modifier, onUpdate, onClick,
+                    firstLineOnly = true)
             }
         }
         if (task.isCompleted) {

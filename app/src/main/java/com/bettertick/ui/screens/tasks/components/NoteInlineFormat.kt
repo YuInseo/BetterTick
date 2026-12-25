@@ -112,6 +112,7 @@ internal data class InlineFormatTransformation(
         if (parse.spans.isEmpty() && token == null) return TransformedText(text, OffsetMapping.Identity)
         val toShown = IntArray(raw.length + 1)
         val toRaw = ArrayList<Int>(raw.length + 1)
+        val variableSpans = mutableListOf<Pair<Int, IntRange>>()
         val shown = StringBuilder()
         var i = 0
         while (i < raw.length) {
@@ -122,6 +123,7 @@ internal data class InlineFormatTransformation(
                 val end = range.last + 1
                 for (j in range) toShown[j] = shown.length + if (j - i < end - j) 0 else value.length
                 for (j in value.indices) toRaw += if (j * 2 < value.length) i else end
+                variableSpans += i to (shown.length until shown.length + value.length)
                 shown.append(value)
                 i = end
                 token = if (tokens.hasNext()) tokens.next() else null
@@ -134,6 +136,9 @@ internal data class InlineFormatTransformation(
         toShown[raw.length] = shown.length
         toRaw += raw.length
         val builder = AnnotatedString.Builder(shown.toString())
+        for ((start, range) in variableSpans) {
+            builder.addStringAnnotation(NOTE_VARIABLE_TAG, start.toString(), range.first, range.last + 1)
+        }
         parse.spans.forEach { span ->
             val s = toShown[span.start.coerceIn(0, raw.length)]
             val e = toShown[span.end.coerceIn(0, raw.length)]

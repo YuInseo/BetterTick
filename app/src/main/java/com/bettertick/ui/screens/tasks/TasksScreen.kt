@@ -457,6 +457,7 @@ fun TasksScreen(
                                 onToggleLeave = { day, type ->
                                     viewModel.updateTask(task.withLeaveToggled(day, type))
                                 },
+                                onVariableUpdate = { viewModel.updateTask(it) },
                                 onPin = { viewModel.updateTask(task.copy(isPinned = !task.isPinned)) },
                                 onWontDo = { viewModel.applyStatus(task, com.bettertick.data.model.TaskStatusAction.CANCEL, null) },
                                 onStatusAction = { action -> viewModel.applyStatus(task, action, null) }
