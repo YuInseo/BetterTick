@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -99,7 +101,9 @@ internal fun ScrollableMonthCalendar(
 ) {
     val today = remember { LocalDate.now() }
     val weeks = grid.weeks
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = grid.startIndex(initialMonth, initialDate))
+    var listState by rememberSaveable(grid, stateSaver = LazyListState.Saver) {
+        mutableStateOf(LazyListState(grid.startIndex(initialMonth, initialDate)))
+    }
     val calendarWeeks = grid.rows
     // Read only by the cell showing the 1st of a month, not by every row.
     val scrolling = remember { derivedStateOf { listState.isScrollInProgress } }
@@ -152,13 +156,24 @@ internal fun ScrollableMonthCalendar(
             }
     }
 
-    MonthPages(
-        months, visibleMonth, grid, listState, preview,
-        onLanding = { landing = it }, modifier = modifier
-    ) { pageState, isPreview, pageLayer ->
+    CalendarPages(
+        current = visibleMonth,
+        previous = visibleMonth.minusMonths(1).takeIf { it in months },
+        next = visibleMonth.plusMonths(1).takeIf { it in months },
+        page = listState,
+        enabled = !preview,
+        preloadDelayMillis = if (scrolling.value) null else 180L,
+        createPage = { LazyListState(grid.startIndex(it, null)) },
+        onDragStart = { listState.stopScroll() },
+        onLanding = { month, page ->
+            visibleMonth = month
+            landing = month
+            listState = page
+        }, modifier = modifier
+    ) { pageState, active, pageLayer ->
         LazyColumn(
             state = pageState,
-            userScrollEnabled = !isPreview,
+            userScrollEnabled = active && !preview,
             flingBehavior = rememberCalendarFlingBehavior(),
             // Room under the last week so it can scroll clear of the floating buttons.
             contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 80.dp),

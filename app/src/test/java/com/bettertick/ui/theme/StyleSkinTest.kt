@@ -9,11 +9,27 @@ import com.bettertick.ui.screens.calendar.components.selectedDateBadgeTint
 import com.bettertick.ui.screens.calendar.skinFilledChip
 import com.bettertick.ui.screens.calendar.CalendarChipStyle
 import com.bettertick.ui.screens.calendar.calendarChipColors
+import com.bettertick.ui.screens.tasks.SwipeAction
+import com.bettertick.ui.screens.tasks.components.tint
 import com.bettertick.widget.theme.WidgetPalette
 import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun swipeIconsUseTheActiveSkinAndStayLegibleOnTheirCircles() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            val accent = skin.accent(dark) ?: TickBlue
+            assertEquals(accent, SwipeAction.COMPLETE.tint(p, accent))
+            assertNotEquals(SwipeAction.MOVE.tint(p, accent), SwipeAction.DELETE.tint(p, accent))
+            for (action in SwipeAction.entries.filterNot { it == SwipeAction.NONE }) {
+                val ink = action.tint(p, accent)
+                val fill = p.labelFill(ink)
+                assertTrue("$skin $action", contrast(ink.readableOn(fill), fill) >= 4.5f)
+            }
+        }
+    }
+
     @Test fun photoGroupLabelsAndEditorControlsKeepContrast() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)
@@ -63,6 +79,21 @@ class StyleSkinTest {
                 assertTrue(contrast(p.textPrimary, banner) >= 4.5)
                 assertTrue(contrast(accent.readableOn(banner), banner) >= 4.5)
                 assertTrue(contrast(p.textSecondary.readableOn(banner), banner) >= 4.5)
+            }
+        }
+    }
+
+    @Test fun darkCardsStandOutAndActiveTabsReadDirectlyOnTheBar() {
+        for (skin in StyleSkin.entries) {
+            val dark = skin.palette(true)
+            assertTrue("$skin dark card", contrast(dark.background, dark.card) >= 1.25)
+            assertTrue("$skin dark header", dark.surfaceVariant.luminance() > dark.card.luminance())
+            for (night in listOf(false, true)) {
+                val p = skin.palette(night)
+                val bar = if (skin.isCozy) p.surface else p.background
+                val ink = p.focusAccent ?: skin.accent(night) ?: TickBlue
+                assertTrue(contrast(ink.readableOn(bar), bar) >= 4.5)
+                assertTrue(contrast(p.plannerSecondary, bar) >= 4.5)
             }
         }
     }

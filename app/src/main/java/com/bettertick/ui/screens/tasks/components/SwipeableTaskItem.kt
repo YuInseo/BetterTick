@@ -1,40 +1,50 @@
 package com.bettertick.ui.screens.tasks.components
 
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DriveFileMoveRtl
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.isShiftTask
@@ -43,17 +53,21 @@ import com.bettertick.ui.screens.tasks.TaskListPrefs
 import com.bettertick.ui.theme.DarkBackground
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.TickPalette
+import com.bettertick.ui.theme.labelFill
 import com.bettertick.ui.theme.readableOn
-import kotlinx.coroutines.launch
+import com.bettertick.ui.theme.saturdayInk
+import com.bettertick.ui.theme.sundayInk
 import java.time.LocalDate
-import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
  * Task row with TickTick-style swipe buttons on both sides. Which buttons
  * appear is set in 설정 > 스와이프 동작 ([TaskListPrefs.swipeRight] /
  * [TaskListPrefs.swipeLeft]); an action whose callback is null is skipped.
  *
- * Drag is a plain [Animatable] + `detectHorizontalDragGestures`. The row
+ * The row follows the finger directly during the drag, then
  * snaps closed, or fully open on the dragged side when released past 40%.
  */
 @Composable
@@ -76,7 +90,6 @@ fun SwipeableTaskItem(
     onWontDo: (() -> Unit)? = null,
     onToggleLeave: ((LocalDate, String) -> Unit)? = null,
     showLeaveChips: Boolean = true,
-    swipeEnabled: Boolean = true,
     onStatusAction: ((com.bettertick.data.model.TaskStatusAction) -> Unit)? = null
 ) {
     fun handler(a: SwipeAction): (() -> Unit)? = when (a) {
@@ -92,37 +105,76 @@ fun SwipeableTaskItem(
     val startActions = TaskListPrefs.swipeRight.filter { handler(it) != null }
     val endActions = TaskListPrefs.swipeLeft.filter { handler(it) != null }
 
-    val actionWidth = 72.dp
+    val actionWidth = 56.dp
     val density = LocalDensity.current
     val startWidthPx = with(density) { (actionWidth * startActions.size).toPx() }
     val endWidthPx = with(density) { (actionWidth * endActions.size).toPx() }
 
-    val offset = remember(swipeEnabled) { Animatable(0f) }
+    var offset by remember(task.id, startWidthPx, endWidthPx) { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
+    var settling by remember { mutableStateOf<Job?>(null) }
+    fun settle(to: Float) {
+        settling?.cancel()
+        if (offset == to) return
+        settling = scope.launch {
+            animate(offset, to, animationSpec = tween(160)) { value, _ -> offset = value }
+        }
+    }
 
     val cozyCard = ThemeState.styleSkin.isCozy && rowBackground == DarkBackground
-    Box(modifier = modifier.fillMaxWidth().then(if (cozyCard) Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
-        .clip(RoundedCornerShape(16.dp)) else Modifier)) {
-        // Button strips under the row; matchParentSize() makes them as tall
-        // as the TaskItem sibling (fillMaxHeight collapses inside LazyColumn).
-        // Hide the actions when closed so their colours cannot bleed through rounded edges.
-        val open = remember { derivedStateOf { offset.value != 0f } }
-        if (open.value) Row(modifier = Modifier.matchParentSize()) {
-            startActions.forEach { a ->
-                SwipeActionButton(
-                    icon = a.icon(task), label = a.label, background = a.color(), width = actionWidth,
-                    onClick = {
-                        scope.launch { offset.animateTo(0f) }
-                        handler(a)?.invoke()
+    Box(
+        modifier = modifier.fillMaxWidth().clipToBounds()
+            .then(if (cozyCard) Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+                .clip(RoundedCornerShape(16.dp)) else Modifier)
+            .pointerInput(task.id, startWidthPx, endWidthPx) {
+                detectHorizontalDragGestures(
+                    onDragStart = { settling?.cancel() },
+                    onDragEnd = {
+                        settle(when {
+                            offset > startWidthPx * .4f -> startWidthPx
+                            offset < -endWidthPx * .4f -> -endWidthPx
+                            else -> 0f
+                        })
+                    },
+                    onDragCancel = { settle(0f) },
+                    onHorizontalDrag = { change, delta ->
+                        // Own the row gesture before the parent calendar can page.
+                        change.consume()
+                        offset = (offset + delta).coerceIn(-endWidthPx, startWidthPx)
                     }
                 )
             }
-            Spacer(Modifier.weight(1f))
-            endActions.forEach { a ->
+    ) {
+        // Button strips under the row; matchParentSize() makes them as tall
+        // as the TaskItem sibling (fillMaxHeight collapses inside LazyColumn).
+        // Hide the actions when closed so their colours cannot bleed through rounded edges.
+        val side by remember(task.id, startWidthPx, endWidthPx) { derivedStateOf { offset.compareTo(0f) } }
+        if (side != 0) Row(Modifier.matchParentSize(), verticalAlignment = Alignment.CenterVertically) {
+            if (side < 0) {
+                // Keep the task identifiable beside the actions, even when its metadata slid away.
+                Text(
+                    task.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall, color = ThemeState.palette.textPrimary,
+                    modifier = Modifier.weight(1f)
+                        .graphicsLayer { alpha = ((-offset / endWidthPx - .76f) / .24f).coerceIn(0f, 1f) }
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClickLabel = "메뉴 닫기") { settle(0f) }
+                        .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                )
+            }
+            val actions = if (side > 0) startActions else endActions
+            actions.forEach { a ->
                 SwipeActionButton(
-                    icon = a.icon(task), label = a.label, background = a.color(), width = actionWidth,
+                    icon = a.icon(task), tint = a.tint(ThemeState.palette, ThemeState.accentColor),
+                    width = actionWidth,
+                    label = when {
+                        a == SwipeAction.COMPLETE && task.isCompleted -> "완료 취소"
+                        a == SwipeAction.COMPLETE && task.isAbandoned -> "다시 열기"
+                        a == SwipeAction.PIN && task.isPinned -> "고정 해제"
+                        else -> a.label
+                    },
                     onClick = {
-                        scope.launch { offset.animateTo(0f) }
+                        settle(0f)
                         handler(a)?.invoke()
                     }
                 )
@@ -131,33 +183,14 @@ fun SwipeableTaskItem(
 
         Box(
             modifier = Modifier
-                .offset { IntOffset(offset.value.roundToInt(), 0) }
+                .graphicsLayer {
+                    val reveal = if (offset < 0f && endWidthPx > 0f) -offset / endWidthPx else 0f
+                    alpha = ((.76f - reveal) / .4f).coerceIn(0f, 1f)
+                    // An invisible checkbox must not intercept taps on the compact title.
+                    translationX = if (alpha == 0f) -size.width else offset
+                }
                 .fillMaxWidth()
                 .background(if (cozyCard) DarkCard else rowBackground)
-                .pointerInput(startWidthPx, endWidthPx, swipeEnabled) {
-                    if (!swipeEnabled) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            scope.launch {
-                                val v = offset.value
-                                val snapTo = when {
-                                    v > 0 && v > startWidthPx * 0.4f -> startWidthPx
-                                    v < 0 && v < -endWidthPx * 0.4f -> -endWidthPx
-                                    else -> 0f
-                                }
-                                offset.animateTo(snapTo)
-                            }
-                        },
-                        onDragCancel = {
-                            scope.launch { offset.animateTo(0f) }
-                        },
-                        onHorizontalDrag = { _, dragAmount ->
-                            scope.launch {
-                                offset.snapTo((offset.value + dragAmount).coerceIn(-endWidthPx, startWidthPx))
-                            }
-                        }
-                    )
-                }
         ) {
             TaskItem(
                 task = task,
@@ -185,13 +218,11 @@ private fun SwipeAction.icon(task: Task): ImageVector = when (this) {
     SwipeAction.NONE -> Icons.Outlined.Check
 }
 
-private fun SwipeAction.color(): Color = when (this) {
-    SwipeAction.COMPLETE -> Color(0xFF35B36A)
-    SwipeAction.DATE -> ActionOrange
-    SwipeAction.MOVE -> ActionBlue
-    SwipeAction.PIN -> Color(0xFF8E6CEF)
-    SwipeAction.WONT_DO -> Color(0xFF8E8E93)
-    SwipeAction.DELETE -> ActionRed
+internal fun SwipeAction.tint(palette: TickPalette, accent: Color): Color = when (this) {
+    SwipeAction.COMPLETE, SwipeAction.DATE, SwipeAction.PIN -> accent
+    SwipeAction.MOVE -> palette.saturdayInk
+    SwipeAction.DELETE -> palette.sundayInk
+    SwipeAction.WONT_DO -> palette.textSecondary
     SwipeAction.NONE -> Color.Transparent
 }
 
@@ -199,30 +230,22 @@ private fun SwipeAction.color(): Color = when (this) {
 private fun SwipeActionButton(
     icon: ImageVector,
     label: String,
-    background: Color,
+    tint: Color,
     width: androidx.compose.ui.unit.Dp,
     onClick: () -> Unit
 ) {
-    // All three buttons are flush rectangles. The trailing-edge rounding
-    // that used to live here made the orange pill look detached on a dark
-    // card; the reference shows a flat action strip.
+    val fill = ThemeState.palette.labelFill(tint)
+    // Centre a single circular target even in a tall card with notes.
     Box(
-        modifier = Modifier
-            .width(width)
-            .fillMaxHeight()
-            .background(background)
-            .clickable { onClick() },
+        modifier = Modifier.width(width).fillMaxHeight(),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = Color.White.readableOn(background, 3f),
-            modifier = Modifier.size(24.dp)
-        )
+        Box(
+            modifier = Modifier.sizeIn(maxWidth = 48.dp, maxHeight = 48.dp).aspectRatio(1f)
+                .clip(CircleShape).background(fill).clickable(onClick = onClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, label, tint = tint.readableOn(fill), modifier = Modifier.size(23.dp))
+        }
     }
 }
-
-private val ActionBlue = Color(0xFF4772FA)
-private val ActionRed = Color(0xFFE5453A)
-private val ActionOrange = Color(0xFFFAA80C)

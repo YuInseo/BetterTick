@@ -41,7 +41,6 @@ import com.bettertick.data.model.isShiftTask
 import androidx.compose.material.icons.outlined.CalendarViewMonth
 import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoStrip
 import androidx.compose.material.icons.outlined.Close
@@ -77,6 +76,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
@@ -100,7 +101,6 @@ import com.bettertick.ui.screens.tasks.components.RescheduleQuickPickSheet
 import com.bettertick.ui.screens.tasks.components.SwipeableTaskItem
 import com.bettertick.ui.screens.tasks.components.TaskDatePickerSheet
 import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
-import com.bettertick.ui.screens.tasks.components.TaskItem
 import com.bettertick.ui.theme.AbandonedBlue
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.DividerColor
@@ -144,6 +144,7 @@ fun SelectedDatePanel(
     modifier: Modifier = Modifier,
     detailListName: (Task) -> String = { "기본함" },
     onUpdateTask: (Task) -> Unit = {},
+    onTogglePin: ((Task) -> Unit)? = null,
     onAbandon: (Task) -> Unit = {},
     onUnabandon: (Task) -> Unit = {},
     onDelete: (Task) -> Unit = {},
@@ -197,6 +198,9 @@ fun SelectedDatePanel(
     // so the user picks between skipping this occurrence vs deleting the
     // whole series.
     var recurringDeleteFor by remember { mutableStateOf<Task?>(null) }
+    fun requestDelete(task: Task) {
+        if (task.repeatRule.isNullOrBlank()) onDelete(task) else recurringDeleteFor = task
+    }
 
     // Drag-to-reorder: row / list bounds in root space, plus the live drag.
     val rowBounds = remember { mutableStateMapOf<String, Rect>() }
@@ -415,7 +419,6 @@ fun SelectedDatePanel(
                         ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                         DraggableTaskRow(
-                            swipeEnabled = onShowWeek == null,
                             modifier = Modifier.weight(1f),
                             task = task,
                             selectedDate = selectedDate,
@@ -430,14 +433,10 @@ fun SelectedDatePanel(
                                 detailFor = task
                             },
                             onLongPressActions = { actionsFor = task },
+                            onPin = onTogglePin?.let { toggle -> { toggle(task) } },
+                            onWontDo = { onAbandon(task) },
                             onReschedule = { rescheduleFor = task },
-                            onDelete = {
-                                // Recurring tasks route through the scope
-                                // dialog; non-recurring go straight to
-                                // delete like before.
-                                if (task.repeatRule.isNullOrBlank()) onDelete(task)
-                                else recurringDeleteFor = task
-                            },
+                            onDelete = { requestDelete(task) },
                             onDragUpdate = { d ->
                                 localDrag = d
                                 onDragTaskUpdate(d)
@@ -562,8 +561,14 @@ fun SelectedDatePanel(
                     androidx.compose.runtime.CompositionLocalProvider(
                         com.bettertick.ui.screens.tasks.components.LocalCompactTaskRow provides (doneDepth > 0)
                     ) {
-                    TaskItem(
+                    SwipeableTaskItem(
                         task = task,
+                        rowBackground = DarkCard,
+                        onMove = { actionsFor = task },
+                        onPin = onTogglePin?.let { toggle -> { toggle(task) } },
+                        onWontDo = if (task.isAbandoned) null else ({ onAbandon(task) }),
+                        onReschedule = { rescheduleFor = task },
+                        onDelete = { requestDelete(task) },
                         onToggleComplete = {
                             // Toggling a completed/abandoned row restores it
                             when {
@@ -708,8 +713,7 @@ fun SelectedDatePanel(
                 actionsFor = null
             },
             onDelete = {
-                if (task.repeatRule.isNullOrBlank()) onDelete(task)
-                else recurringDeleteFor = task
+                requestDelete(task)
                 actionsFor = null
             }
         )
@@ -771,7 +775,6 @@ private fun CalendarReorderHandle(
 
 @Composable
 private fun DraggableTaskRow(
-    swipeEnabled: Boolean,
     modifier: Modifier = Modifier,
     task: Task,
     selectedDate: LocalDate,
@@ -779,6 +782,8 @@ private fun DraggableTaskRow(
     onToggleComplete: () -> Unit,
     onClick: () -> Unit,
     onLongPressActions: () -> Unit,
+    onPin: (() -> Unit)?,
+    onWontDo: () -> Unit,
     onReschedule: () -> Unit,
     onDelete: () -> Unit,
     onDragUpdate: (ActiveDrag?) -> Unit,
@@ -836,11 +841,12 @@ private fun DraggableTaskRow(
             }
     ) {
         SwipeableTaskItem(
-            swipeEnabled = swipeEnabled,
             task = task,
             onToggleComplete = onToggleComplete,
             onClick = onClick,
             onMove = onLongPressActions,
+            onPin = onPin,
+            onWontDo = onWontDo,
             onDelete = onDelete,
             onReschedule = onReschedule,
             overrideDate = selectedDate,
@@ -1012,7 +1018,6 @@ private fun SelectedDateHeading(
     val changeView = onShowWeek ?: onShowMonth
     val showExpand = onShowWeek == null && onShowDay != null
     val scale = LocalDensity.current.fontScale
-    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380
     val badge = relativeDayLabel(date, today)
     val palette = ThemeState.palette
     val accent = ThemeState.accentColor
@@ -1031,7 +1036,7 @@ private fun SelectedDateHeading(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val withWeekday = showExpand && scale >= 1.5f
+            val withWeekday = scale >= 1.5f && (showExpand || onShowWeek != null)
             val renderBadge: @Composable () -> Unit = {
                 if (badge != null) {
                     val focus = if (date == today) palette.focusAccent ?: accent else accent
@@ -1055,6 +1060,9 @@ private fun SelectedDateHeading(
                     heading()
                     text = AnnotatedString(label)
                     if (withWeekday && badge != null) stateDescription = badge
+                    if (onShowWeek == null && onShowMonth != null) {
+                        customActions = listOf(CustomAccessibilityAction("월 보기") { onShowMonth(); true })
+                    }
                 },
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
@@ -1077,33 +1085,21 @@ private fun SelectedDateHeading(
                 )
             }
         }
-        val album = LocalCalendarAlbum.current
-        if (album != null) {
-            androidx.compose.material3.IconButton(onClick = { album.open(date, null) }) {
-                Icon(Icons.Outlined.AddPhotoAlternate, "사진 추가 및 관리", tint = accent.readableOn(palette.background))
-            }
-        }
-        if (changeView == null) {
-            Box(Modifier.weight(.5f).height(1.dp).background(DividerColor))
-        } else {
-            val action = if (onShowWeek != null) "주 보기" else "월 보기"
-            val icon = if (onShowWeek != null) Icons.Outlined.ViewWeek else Icons.Outlined.CalendarViewMonth
+        if (onShowWeek != null) {
             val fill = if (ThemeState.styleSkin.isCozy) palette.background else palette.labelFill(accent)
-            if (album != null && (scale > 1.3f || (showExpand && (narrow || scale > 1.1f)))) {
-                androidx.compose.material3.IconButton(onClick = changeView) {
-                    Icon(icon, action, tint = accent.readableOn(palette.background))
-                }
-            } else TextButton(
-                onClick = changeView,
+            TextButton(
+                onClick = onShowWeek,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.textButtonColors(containerColor = fill, contentColor = accent.readableOn(fill))
             ) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
+                Icon(Icons.Outlined.ViewWeek, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(action, maxLines = 1, style = MaterialTheme.typography.labelMedium,
+                Text("주 보기", maxLines = 1, style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold)
             }
+        } else if (!showExpand) {
+            Box(Modifier.weight(.5f).height(1.dp).background(DividerColor))
         }
     }
 }

@@ -2,6 +2,7 @@ package com.bettertick.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -23,13 +24,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 
 /** Reserve the strongest skin colour for the main action. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun TickFab(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector = Icons.Default.Add,
     contentDescription: String? = "추가",
-    size: Dp = 56.dp
+    size: Dp = 56.dp,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null
 ) {
     val focus = ThemeState.palette.focusAccent
     val accent = (focus ?: MaterialTheme.colorScheme.primary).readableOn(ThemeState.palette.background, 3f)
@@ -44,7 +48,14 @@ fun TickFab(
             )
             .clip(shape)
             .background(accent)
-            .clickable(role = Role.Button, onClickLabel = contentDescription) { onClick() },
+            .then(if (onLongClick == null) {
+                Modifier.clickable(role = Role.Button, onClickLabel = contentDescription, onClick = onClick)
+            } else {
+                Modifier.combinedClickable(
+                    role = Role.Button, onClickLabel = contentDescription, onClick = onClick,
+                    onLongClickLabel = onLongClickLabel, onLongClick = onLongClick
+                )
+            }),
         contentAlignment = Alignment.Center
     ) {
         Icon(

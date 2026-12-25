@@ -5,35 +5,25 @@ import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.abs
 
-/**
- * Wraps the platform fling behavior and dampens the initial velocity before
- * delegating. The default spline-based decay is tuned for short lists and
- * feels runaway on a multi-year calendar — a single flick would blow past
- * several months. Halving the entry velocity keeps the curve shape but
- * shortens the travel distance by roughly 70% (fling distance scales
- * super-linearly with velocity).
- */
-private class DampedFlingBehavior(
+// Keep gentle releases close to finger speed. Fast flings ease toward a ceiling
+// in dp/s so a single flick does not fly through several months on dense screens.
+internal fun calendarFlingVelocity(velocity: Float, density: Float): Float =
+    velocity / (1f + abs(velocity) / (3600f * density))
+
+private class CalendarFlingBehavior(
     private val delegate: FlingBehavior,
-    private val velocityMultiplier: Float
+    private val density: Float
 ) : FlingBehavior {
-    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
-        return with(delegate) {
-            performFling(initialVelocity * velocityMultiplier)
-        }
-    }
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float =
+        with(delegate) { performFling(calendarFlingVelocity(initialVelocity, density)) }
 }
 
-/**
- * Shared fling behavior for the month/year scrollables. [velocityMultiplier]
- * of 0.5 means flicks travel ~30% of the default distance, which lands close
- * to "one month per relaxed flick" for a typical touch velocity.
- */
 @Composable
-fun rememberCalendarFlingBehavior(velocityMultiplier: Float = 0.5f): FlingBehavior {
+fun rememberCalendarFlingBehavior(): FlingBehavior {
     val base = ScrollableDefaults.flingBehavior()
-    return remember(base, velocityMultiplier) {
-        DampedFlingBehavior(base, velocityMultiplier)
-    }
+    val density = LocalDensity.current.density
+    return remember(base, density) { CalendarFlingBehavior(base, density) }
 }

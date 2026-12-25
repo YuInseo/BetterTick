@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.verticalDrag
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,7 @@ internal class DayExpansion(
     var full by mutableStateOf(false)
         private set
     private var progress by mutableFloatStateOf(0f)
+    val folded by derivedStateOf { progress == 1f }
     private var settling: Job? = null
 
     // Slide the weekday labels and week off together. Give every freed pixel to the same

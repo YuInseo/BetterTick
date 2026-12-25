@@ -6,11 +6,36 @@ import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.runBlocking
 import com.bettertick.ui.screens.calendar.components.MonthCalendarGrid
 import com.bettertick.ui.screens.calendar.components.relativeDayLabel
+import com.bettertick.ui.screens.calendar.components.calendarFlingVelocity
+import com.bettertick.ui.screens.calendar.components.shouldTurnPage
 import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Test
 
 class CalendarNavigationTest {
+    @Test fun calendarReleaseIsGentleAtLowSpeedAndLimitsFastFlingsAcrossDensities() {
+        val velocities = listOf(0f, 200f, 800f, 2400f, 4800f, 12000f)
+        val speeds = velocities.map { calendarFlingVelocity(it, 1f) }
+        assertEquals(0f, speeds.first(), 0f)
+        assertTrue(speeds[1] > 180f)
+        assertTrue(speeds.last() < 3600f)
+        assertTrue(speeds.zipWithNext().all { (a, b) -> a < b })
+        for (v in velocities) {
+            assertEquals(calendarFlingVelocity(v, 1f), -calendarFlingVelocity(-v * 3f, 3f) / 3f, .01f)
+        }
+    }
+
+    @Test fun horizontalReleaseUsesDistanceDirectionAndSpeed() {
+        for (density in listOf(1f, 2f, 3.5f)) {
+            fun turn(dx: Float, velocity: Float) = shouldTurnPage(dx * density, velocity * density, density)
+            assertFalse(turn(5f, 1300f))
+            assertFalse(turn(-36f, -200f))
+            assertTrue(turn(23f, 850f))
+            assertTrue(turn(-72f, 0f))
+            assertFalse(turn(-72f, 850f))
+        }
+    }
+
     @Test fun relativeDayBadgesUseCalendarDaysAcrossNewYearAndLeapDay() {
         for (today in listOf(LocalDate.of(2027, 1, 1), LocalDate.of(2028, 3, 1))) {
             val labels = (-3L..3L).map { relativeDayLabel(today.plusDays(it), today) }

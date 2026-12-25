@@ -156,6 +156,7 @@ private data class CreatePreset(
 fun CalendarScreen(
     viewModel: CalendarViewModel = hiltViewModel(),
     onSelectedDateChanged: (java.time.LocalDate?) -> Unit = {},
+    photoRequests: kotlinx.coroutines.flow.Flow<java.time.LocalDate> = kotlinx.coroutines.flow.emptyFlow(),
     onOpenViewOptions: () -> Unit = {}
 ) {
     // Only the app-bar title observes scroll-driven month changes.
@@ -282,9 +283,13 @@ fun CalendarScreen(
             else viewModel.allTasks.value.firstOrNull { it.id == parentId } ?: t
     }
 
+    val album = rememberCalendarAlbum()
+    LaunchedEffect(photoRequests, album) {
+        photoRequests.collect { day -> album.open(day, null) }
+    }
     androidx.compose.runtime.CompositionLocalProvider(
         LocalTaskColor provides taskColor,
-        LocalCalendarAlbum provides rememberCalendarAlbum()
+        LocalCalendarAlbum provides album
     ) {
     Column(
         modifier = Modifier
@@ -601,7 +606,8 @@ fun CalendarScreen(
                         Column(
                             modifier = Modifier.fillMaxSize().expandMonthOnDrag(reveal, enabled = activeDrag == null)
                         ) {
-                            DragAwareWeekStrip(
+                            if (reveal.day.folded) Spacer(Modifier.height(weekStripHeight()))
+                            else DragAwareWeekStrip(
                                 modifier = weekLayer,
                                 week = selectedWeek,
                                 today = todayDate,
@@ -627,6 +633,12 @@ fun CalendarScreen(
                                 onTaskClick = {},
                                 detailListName = { task -> viewModel.listNameFor(task.listId) },
                                 onUpdateTask = { updated -> viewModel.updateTask(updated) },
+                                onTogglePin = { occurrence ->
+                                    // Pin the original series without writing a single day's status back to it.
+                                    flatTasks.value.firstOrNull { it.id == occurrence.id }?.let { task ->
+                                        viewModel.updateTask(task.copy(isPinned = !task.isPinned))
+                                    }
+                                },
                                 // 반복 일정은 이 날만 취소 / 되돌리기 (다른 날은 그대로).
                                 onAbandon = { task -> viewModel.applyStatus(task, com.bettertick.data.model.TaskStatusAction.CANCEL, currentDate) },
                                 onUnabandon = { task -> viewModel.applyStatus(task, com.bettertick.data.model.TaskStatusAction.REOPEN, currentDate) },
