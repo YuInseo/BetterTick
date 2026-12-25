@@ -12,15 +12,16 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import com.bettertick.ui.screens.tasks.components.leaveColor
 import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.GroupedCard
-import com.bettertick.ui.theme.OverdueRed
+import com.bettertick.ui.theme.plannerError
+import com.bettertick.ui.theme.plannerSecondary
+import com.bettertick.ui.theme.readableOn
+import com.bettertick.ui.theme.labelFill
 import com.bettertick.ui.theme.TextPrimary
-import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.ThemeState
 import androidx.compose.material3.*
@@ -42,6 +43,9 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: Modifier = Modifier) {
+    val palette = ThemeState.palette
+    val secondary = palette.plannerSecondary
+    val accent = ThemeState.accentColor.readableOn(GroupedCard)
     var expanded by rememberSaveable { mutableStateOf(false) }
     var today by remember { mutableStateOf(LocalDate.now()) }
     var monthKey by rememberSaveable { mutableStateOf(YearMonth.now().toString()) }
@@ -69,15 +73,15 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 4.dp
+        shadowElevation = 2.dp
     ) {
         Row(
-            Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp),
+            Modifier.heightIn(min = 44.dp).padding(horizontal = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
-            Text("스케줄 보기", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Icon(Icons.Outlined.CalendarMonth, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
+            Text("스케줄 보기", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 
@@ -88,7 +92,6 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
     if (expanded) {
         val month = YearMonth.parse(monthKey)
         val day = month.atDay(today.dayOfMonth.coerceAtMost(month.lengthOfMonth()))
-        val accent = ThemeState.accentColor
         // Same look as the settings pages: page-colored sheet, rounded cards.
         ModalBottomSheet(
             onDismissRequest = { expanded = false },
@@ -112,7 +115,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                 )
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { monthKey = month.minusMonths(1).toString() }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "이전 달", tint = TextSecondary)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "이전 달", tint = secondary)
                     }
                     Text(
                         "${month.year}년 ${month.monthValue}월",
@@ -121,10 +124,11 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = { monthKey = month.plusMonths(1).toString() }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "다음 달", tint = TextSecondary)
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "다음 달", tint = secondary)
                     }
                 }
                 types.forEach { type ->
+                    val labelFill = palette.labelFill(leaveColor(type))
                     val period = when (LeavePrefs.periodOf(type)) {
                         LeavePeriod.MONTH -> "${month.monthValue}월"
                         LeavePeriod.YEAR -> "${month.year}년"
@@ -148,16 +152,17 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                                 .padding(horizontal = 18.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(leaveColor(type)))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(label(type), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                                Spacer(Modifier.height(2.dp))
+                            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(label(type), style = MaterialTheme.typography.titleSmall,
+                                    color = leaveColor(type).readableOn(labelFill),
+                                    modifier = Modifier.background(labelFill, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp))
+                                Spacer(Modifier.height(6.dp))
                                 Text(
                                     if (LeavePrefs.periodOf(type) == LeavePeriod.SERVICE_YEAR && LeavePrefs.workStartDate == null) "근무 시작일 미설정 · 눌러서 설정"
                                     else if (left == null) "지급 일수 미설정 · 눌러서 설정"
                                     else "$period · 총 ${LeavePrefs.quota(type, day)}일 · 사용 ${formatLeaveDays(LeavePrefs.used(type, day))}일",
-                                    fontSize = 12.sp, color = TextTertiary
+                                    fontSize = 12.sp, color = secondary
                                 )
                             }
                             Text(
@@ -166,7 +171,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                                 fontWeight = FontWeight.Bold,
                                 color = when {
                                     left == null -> accent
-                                    left < 0 -> OverdueRed
+                                    left < 0 -> palette.plannerError
                                     else -> TextPrimary
                                 }
                             )
@@ -181,12 +186,12 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                                 Text(
                                     if (manual != null) "$period 총 ${manual}일 직접 입력함"
                                     else "$period 총 일수 자동 계산 · 직접 정할 수 있어요",
-                                    fontSize = 12.sp, color = TextSecondary,
+                                    fontSize = 12.sp, color = secondary,
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (manual != null) {
                                     TextButton(onClick = { LeavePrefs.updateMonthTotal(type, day, null) }) {
-                                        Text("자동으로", color = TextSecondary, fontSize = 13.sp)
+                                        Text("자동으로", color = secondary, fontSize = 13.sp)
                                     }
                                 }
                                 TextButton(onClick = { editMonthTotal = Triple(type, day, period) }) {
@@ -211,13 +216,13 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                         )
                         Text(
                             "공휴일${if (LeavePrefs.includeSaturday) "·토요일" else ""}${if (LeavePrefs.includeSunday) "·일요일" else ""} 근무 기준 · 예정 근무 포함 · 휴가 사용일 제외",
-                            fontSize = 12.sp, color = TextTertiary
+                            fontSize = 12.sp, color = secondary
                         )
                         val manualJihyu = LeavePrefs.monthTotal("지휴", day)
                         Text(
                             if (manualJihyu != null) "직접 입력 ${manualJihyu}일 사용 중 · 자동 계산이면 ${LeavePrefs.earnedIn(day)}일"
                             else "자동 ${LeavePrefs.earnedIn(day)}일 + 추가 ${LeavePrefs.quota("지휴", day) - LeavePrefs.earnedIn(day)}일",
-                            fontSize = 13.sp, color = TextSecondary
+                            fontSize = 13.sp, color = secondary
                         )
                         // Which red days made up the 자동 days, so the number can be checked.
                         LeavePrefs.earnedDaysIn(day).forEach { (d, kind) ->
@@ -230,7 +235,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                                 )
                                 Text(
                                     "+${LeavePrefs.weightOf(kind)}일" + if (d.isAfter(LocalDate.now())) " · 예정" else "",
-                                    fontSize = 12.sp, color = leaveColor("지휴")
+                                    fontSize = 12.sp, color = leaveColor("지휴").readableOn(GroupedCard)
                                 )
                             }
                         }
@@ -238,7 +243,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                 }
                 Text(
                     "항목을 누르면 지급 일수와 계산 기준을 설정할 수 있어요.",
-                    fontSize = 12.sp, color = TextTertiary,
+                    fontSize = 12.sp, color = secondary,
                     modifier = Modifier.padding(start = 4.dp, top = 2.dp)
                 )
             }
@@ -254,7 +259,7 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
             title = { Text("$periodName 총 ${label(type)}", color = TextPrimary) },
             text = {
                 Column {
-                    Text("이 기간은 자동 계산 대신 입력한 일수를 씁니다.", fontSize = 13.sp, color = TextSecondary)
+                    Text("이 기간은 자동 계산 대신 입력한 일수를 씁니다.", fontSize = 13.sp, color = secondary)
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = text,
@@ -271,9 +276,9 @@ fun LeaveBalanceMenu(tasks: List<Task>, onSettings: (String) -> Unit, modifier: 
                 TextButton(enabled = value != null, onClick = {
                     LeavePrefs.updateMonthTotal(type, d, value)
                     editMonthTotal = null
-                }) { Text("저장", color = if (value != null) ThemeState.accentColor else TextTertiary) }
+                }) { Text("저장", color = if (value != null) accent else TextTertiary) }
             },
-            dismissButton = { TextButton(onClick = { editMonthTotal = null }) { Text("취소", color = TextSecondary) } }
+            dismissButton = { TextButton(onClick = { editMonthTotal = null }) { Text("취소", color = secondary) } }
         )
     }
 }

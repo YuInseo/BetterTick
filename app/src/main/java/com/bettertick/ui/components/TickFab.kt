@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.readableOn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Icon
@@ -21,7 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 
-/** Floating add button with a softly tinted surface for the illustrated skins. */
+/** Reserve the strongest skin colour for the main action. */
 @Composable
 fun TickFab(
     onClick: () -> Unit,
@@ -31,28 +32,25 @@ fun TickFab(
     size: Dp = 56.dp
 ) {
     val focus = ThemeState.palette.focusAccent
-    val accent = focus ?: MaterialTheme.colorScheme.primary
+    val accent = (focus ?: MaterialTheme.colorScheme.primary).readableOn(ThemeState.palette.background, 3f)
     val cozy = ThemeState.styleSkin.isCozy
-    val softSurface = cozy && focus == null
     val shape = if (cozy) RoundedCornerShape(18.dp) else CircleShape
     Box(
         modifier = modifier
             .size(size)
             .shadow(
-                elevation = if (cozy) 2.dp else 6.dp,
-                shape = shape,
-                ambientColor = if (cozy) ThemeState.palette.background else accent,
-                spotColor = if (cozy) ThemeState.palette.background else accent
+                elevation = 3.dp,
+                shape = shape
             )
             .clip(shape)
-            .background(if (softSurface) ThemeState.palette.surfaceVariant else accent)
+            .background(accent)
             .clickable(role = Role.Button, onClickLabel = contentDescription) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (softSurface) ThemeState.palette.textPrimary else MaterialTheme.colorScheme.onPrimary,
+            tint = MaterialTheme.colorScheme.onPrimary.readableOn(accent, 3f),
             modifier = Modifier.size(size * 0.5f)
         )
     }

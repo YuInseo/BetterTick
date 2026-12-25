@@ -1,6 +1,7 @@
 package com.bettertick.ui.screens.calendar
 
 import com.bettertick.ui.theme.skinHeader
+import com.bettertick.ui.theme.PlannerTitle
 import com.bettertick.ui.theme.SkinHeaderInk
 import androidx.compose.ui.graphics.graphicsLayer
 import com.bettertick.ui.theme.DarkSurface
@@ -102,6 +103,8 @@ import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.components.WeekRow
+import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
+import com.bettertick.ui.screens.calendar.components.weekStripHeight
 import com.bettertick.ui.screens.calendar.components.WeekTimelineView
 import com.bettertick.ui.screens.calendar.components.YearView
 import com.bettertick.ui.screens.calendar.components.weekContaining
@@ -325,11 +328,9 @@ fun CalendarScreen(
                     // month the month-grid last scrolled to.
                     val titleMonth = if (viewMode == CalendarViewMode.MONTH) visibleMonth.value
                         else java.time.YearMonth.from(selectedDate ?: java.time.LocalDate.now())
-                    Text(
-                        text = "${titleMonth.year}년 ${titleMonth.format(monthFormatter)}",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = SkinHeaderInk,
+                    PlannerTitle(
+                        title = titleMonth.format(monthFormatter),
+                        year = titleMonth.year,
                         modifier = Modifier.clickable(onClickLabel = "오늘로 이동") { goToday() }
                     )
                 }
@@ -447,23 +448,7 @@ fun CalendarScreen(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = if (ThemeState.styleSkin.isCozy) Color.Transparent else DarkBackground)
         )
 
-        if (viewMode == CalendarViewMode.MONTH) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                com.bettertick.ui.theme.AppPrefs.weekdayLabels().forEach { day ->
-                    Text(
-                        text = day,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
+        if (viewMode == CalendarViewMode.MONTH) CalendarWeekdays()
 
         val date = selectedDate
         when (viewMode) {
@@ -970,6 +955,7 @@ private fun DragAwareWeekStrip(
     /** Horizontal swipe: -1 = previous week, +1 = next week. */
     onSwipeWeek: (Int) -> Unit = {}
 ) {
+    val stripHeight = weekStripHeight()
     val selectedWeek = remember(week) { week.take(7) }
     val selectedWeekList = remember(selectedWeek) { listOf(selectedWeek) }
     val latestSwipeWeek by androidx.compose.runtime.rememberUpdatedState(onSwipeWeek)
@@ -1063,7 +1049,7 @@ private fun DragAwareWeekStrip(
                                 selectedDate = selectedDate,
                                 lookup = lookup,
                                 onDateSelected = onDateSelected,
-                                height = 84.dp
+                                height = stripHeight
                             )
                         }
                     }
@@ -1077,7 +1063,7 @@ private fun DragAwareWeekStrip(
                         selectedDate = selectedDate,
                         lookup = lookup,
                         onDateSelected = onDateSelected,
-                        height = 84.dp
+                        height = stripHeight
                     )
                 }
             }
@@ -1087,7 +1073,7 @@ private fun DragAwareWeekStrip(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(84.dp)
+                            .height(stripHeight)
                             .onGloballyPositioned { coords ->
                                 val pos = coords.positionInRoot()
                                 onDateBounds(d, Rect(pos.x, pos.y, pos.x + coords.size.width, pos.y + coords.size.height))
@@ -1112,14 +1098,14 @@ private fun DragAwareWeekStrip(
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .width(20.dp).height(84.dp)
+                    .width(20.dp).height(stripHeight)
                     .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
-                    .width(20.dp).height(84.dp)
+                    .width(20.dp).height(stripHeight)
                     .clip(RoundedCornerShape(topStart = 10.dp, bottomStart = 10.dp))
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f))
             )

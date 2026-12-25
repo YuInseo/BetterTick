@@ -1,10 +1,14 @@
 package com.bettertick.ui.navigation
 
 import com.bettertick.ui.theme.DividerColor
-import com.bettertick.ui.theme.TextSecondary
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.plannerSecondary
+import com.bettertick.ui.theme.labelFill
+import com.bettertick.ui.theme.readableOn
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.heightIn
 import com.bettertick.ui.theme.TextPrimary
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -112,46 +116,37 @@ internal fun BottomNavTab(
     accent: Color,
     onClick: () -> Unit
 ) {
-    val tint = if (selected) accent else TextSecondary.copy(alpha = 0.7f)
-    val cozy = com.bettertick.ui.theme.ThemeState.styleSkin.isCozy
+    val palette = ThemeState.palette
+    val cozy = ThemeState.styleSkin.isCozy
+    val colors = MaterialTheme.colorScheme
+    val selection = if (cozy) colors.secondaryContainer else palette.labelFill(accent)
+    val tint = when {
+        !selected -> palette.plannerSecondary
+        cozy -> colors.onSecondaryContainer
+        else -> accent.readableOn(selection, 3f)
+    }
+    val name = if (label == "아이젠하워 매트릭스") "매트릭스" else label
     Column(
         modifier = modifier
-            .fillMaxHeight()
-            // No ripple / pressed background — only the icon color changes.
-            .selectable(
-                selected = selected,
-                interactionSource = androidx.compose.runtime.remember {
-                    androidx.compose.foundation.interaction.MutableInteractionSource()
-                },
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            ),
+            .heightIn(min = if (cozy) 56.dp else 52.dp)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // Icon only (no label) — the name stays for TalkBack.
+        Box(
+            Modifier.size(width = 48.dp, height = if (cozy) 28.dp else 34.dp)
+                .background(if (selected) selection else Color.Transparent, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = if (cozy) null else name,
+                tint = tint, modifier = Modifier.size(if (cozy) 22.dp else 24.dp))
+        }
         if (cozy) {
-            val colors = MaterialTheme.colorScheme
-            Box(
-                modifier = Modifier.clip(RoundedCornerShape(16.dp))
-                    .background(if (selected) colors.secondaryContainer else Color.Transparent)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = label,
-                    tint = if (selected) colors.onSecondaryContainer else TextSecondary,
-                    modifier = Modifier.size(22.dp))
-            }
-            Text(label, fontSize = 10.sp, lineHeight = 14.sp, color = if (selected) colors.onSecondaryContainer else TextSecondary,
-                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null,
+            Text(name, fontSize = 11.sp, lineHeight = 14.sp, color = tint,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-        } else Icon(
-            imageVector = icon,
-            contentDescription = if (label == "아이젠하워 매트릭스") "매트릭스" else label,
-            tint = tint,
-            modifier = Modifier.size(26.dp)
-        )
+        }
     }
 }
 
@@ -411,7 +406,6 @@ private fun MainContent(
                     val moreTab = catalog.firstOrNull { it.id == "more" }
                     val moreRoute = BottomNavItem.More.route
 
-                    // Build full nav item list (left + right, center is always +)
                     val allNavItems = buildList {
                         addAll(visibleUserItems)
                         if (hasOverflow) {
@@ -420,9 +414,6 @@ private fun MainContent(
                             moreTab?.let { add(Triple("more", it, moreRoute)) }
                         }
                     }
-                    val mid = allNavItems.size / 2
-                    val leftItems = allNavItems.take(mid)
-                    val rightItems = allNavItems.drop(mid)
                     val currentDestination = navBackStackEntry?.destination
 
                     Surface(
@@ -435,7 +426,7 @@ private fun MainContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .windowInsetsPadding(WindowInsets.navigationBars)
-                                .height(52.dp),
+                                .padding(horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             allNavItems.forEach { (id, tab, route) ->

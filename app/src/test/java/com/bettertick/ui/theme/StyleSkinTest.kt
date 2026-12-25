@@ -7,11 +7,50 @@ import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.ui.screens.calendar.components.calendarLeaveInk
 import com.bettertick.ui.screens.calendar.components.selectedDateBadgeTint
 import com.bettertick.ui.screens.calendar.skinFilledChip
+import com.bettertick.ui.screens.calendar.CalendarChipStyle
+import com.bettertick.ui.screens.calendar.calendarChipColors
 import com.bettertick.widget.theme.WidgetPalette
 import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun plannerLabelsAndActionsStayReadableWithCustomColors() {
+        val swatches = listOf(Color.White, Color.Black, Color.Yellow, TickBlue, PriorityMedium,
+            PriorityHigh, Color(0xFF35B36A), Color(0xFF5C6BC0), Color(0xFFFFC4D6))
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            for (surface in listOf(p.background, p.card, p.surface, p.surfaceVariant)) {
+                assertTrue("secondary $skin $dark", contrast(p.plannerSecondary, surface) >= 4.5)
+                assertTrue("overdue $skin $dark", contrast(p.plannerError, surface) >= 4.5)
+            }
+            assertTrue(contrast(p.saturdayInk, p.background) >= 4.5)
+            assertTrue(contrast(p.sundayInk, p.background) >= 4.5)
+            for (swatch in swatches + listOfNotNull(skin.accent(dark), p.focusAccent)) {
+                val label = p.labelFill(swatch)
+                assertEquals(1f, label.alpha, 0f)
+                assertTrue(contrast(swatch.readableOn(label), label) >= 4.5)
+                assertTrue(contrast(swatch.readableOn(p.card, 3f), p.card) >= 3.0)
+                val button = swatch.readableOn(p.background, 3f)
+                assertTrue(contrast(button, p.background) >= 3.0)
+                assertTrue(contrast(skin.onAccent(dark).readableOn(button, 3f), button) >= 3.0)
+                assertTrue(contrast(skin.onAccent(dark).readableOn(button), button) >= 4.5)
+            }
+        }
+    }
+
+    @Test fun calendarLabelsKeepContrastInEveryStyle() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val palette = skin.palette(dark)
+            for (style in CalendarChipStyle.entries) for (done in listOf(false, true)) {
+                for (base in listOf(Color.White, Color.Black, Color.Yellow, TickBlue, PriorityHigh, Color(0xFF26A69A))) {
+                    val chip = calendarChipColors(base, done, false, style, palette, skin.isCozy)
+                    assertTrue("$skin $dark $style $done $base",
+                        contrast(chip.content, chip.background.compositeOver(palette.background)) >= 4.5)
+                }
+            }
+        }
+    }
+
     @Test fun stableKeysAndUnknownPreferenceFallback() {
         assertEquals(StyleSkin.CLASSIC, StyleSkin.fromKey(null))
         assertEquals(StyleSkin.CLASSIC, StyleSkin.fromKey("obsolete"))

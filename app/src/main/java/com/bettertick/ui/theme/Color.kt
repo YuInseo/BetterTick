@@ -1,6 +1,8 @@
 package com.bettertick.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 
 // ─────────────────────────────────────────────────────────────────────────────
 // TickTick design tokens
@@ -101,3 +103,38 @@ val GroupedBackground: Color
     get() = if (ThemeState.isDark || ThemeState.styleSkin.isCozy) ThemeState.palette.background else Color(0xFFF3F4F6)
 val GroupedCard: Color
     get() = if (ThemeState.isDark || ThemeState.styleSkin.isCozy) ThemeState.palette.card else Color(0xFFFFFFFF)
+
+/** Resolve a display colour against an opaque surface without changing the saved swatch. */
+internal fun Color.readableOn(surface: Color, minimum: Float = 4.5f): Color {
+    val ink = if (alpha == 1f) this else compositeOver(surface)
+    val bg = surface.luminance() + .05f
+    fun passes(color: Color): Boolean {
+        val fg = color.luminance() + .05f
+        return maxOf(fg, bg) >= minimum * minOf(fg, bg)
+    }
+    if (passes(ink)) return ink
+    val target = if (bg * bg > .05f * 1.05f) Color.Black else Color.White
+    // Keep as much of the original hue as possible. Only weak colours need the search.
+    var low = 0f
+    var high = 1f
+    var result = target
+    repeat(6) {
+        val amount = (low + high) / 2
+        val mixed = target.copy(alpha = amount).compositeOver(ink)
+        if (passes(mixed)) {
+            high = amount
+            result = mixed
+        } else low = amount
+    }
+    return result
+}
+
+/** Soft category fills are opaque so a label looks the same on a page, card or sheet. */
+internal fun TickPalette.labelFill(color: Color): Color =
+    color.copy(alpha = if (isDark) .20f else .12f).compositeOver(card)
+
+internal val TickPalette.plannerSecondary: Color
+    get() = textSecondary.readableOn(surfaceVariant)
+
+internal val TickPalette.plannerError: Color
+    get() = OverdueRed.readableOn(surfaceVariant)

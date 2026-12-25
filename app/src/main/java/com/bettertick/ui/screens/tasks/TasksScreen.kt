@@ -1,10 +1,13 @@
 package com.bettertick.ui.screens.tasks
 
 import com.bettertick.ui.theme.skinHeader
+import com.bettertick.ui.theme.PlannerTitle
 import com.bettertick.ui.theme.SkinHeaderInk
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.plannerError
+import com.bettertick.ui.theme.plannerSecondary
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +23,8 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
@@ -54,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.graphicsLayer
@@ -277,18 +283,13 @@ fun TasksScreen(
             TopAppBar(
                 modifier = Modifier.skinHeader(),
                 title = {
-                    Text(
-                        text = viewModel.filterTitle,
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = SkinHeaderInk
-                    )
+                    PlannerTitle(viewModel.filterTitle)
                 },
                 navigationIcon = {
                     IconButton(onClick = onOpenDrawer) {
                         Icon(
                             Icons.Default.Menu,
-                            contentDescription = "Menu",
+                            contentDescription = "목록 열기",
                             tint = SkinHeaderInk
                         )
                     }
@@ -396,17 +397,12 @@ fun TasksScreen(
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(bottom = if (selectionMode) 12.dp else 88.dp)
         ) {
             if (!archive && (openTasks.isNotEmpty() || completedTasks.isNotEmpty())) {
                 item(key = "list-overview") {
-                    val total = openTasks.size + completedTasks.size
-                    com.bettertick.ui.components.TabOverview(
-                        title = if (openTasks.isEmpty()) "모두 마쳤어요" else "남은 할일 ${openTasks.size}개",
-                        subtitle = "현재 목록 · 완료 ${completedTasks.size}개 / 전체 ${total}개",
-                        progress = completedTasks.size.toFloat() / total.coerceAtLeast(1),
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
+                    TaskListSummary(openTasks.size, completedTasks.size)
                 }
             }
             (groups + listOfNotNull(completedGroup)).forEach { group ->
@@ -417,7 +413,7 @@ fun TasksScreen(
                         SectionHeader(
                             title = group.title,
                             count = group.tasks.size,
-                            color = if (group.isOverdue) OverdueRed else TextSecondary,
+                            overdue = group.isOverdue,
                             expanded = expanded,
                             onToggle = { groupExpanded[group.key] = !expanded }
                         )
@@ -478,7 +474,6 @@ fun TasksScreen(
                     SectionHeader(
                         title = "습관",
                         count = habitItems.count { !it.done },
-                        color = TextSecondary,
                         expanded = expanded,
                         onToggle = { groupExpanded["habits"] = !expanded }
                     )
@@ -494,7 +489,8 @@ fun TasksScreen(
                     }
                 }
             }
-            if (groups.isEmpty() && completedGroup == null && habitItems.isEmpty()) {
+            if (groups.isEmpty() && completedGroup == null && habitItems.isEmpty() &&
+                (archive || completedTasks.isEmpty() || openTasks.isNotEmpty())) {
                 item(key = "empty") { EmptyTaskList() }
             }
         }
@@ -685,43 +681,60 @@ fun TasksScreen(
 }
 
 @Composable
-private fun SectionHeader(
+internal fun TaskListSummary(open: Int, completed: Int) {
+    val total = open + completed
+    com.bettertick.ui.components.TabOverview(
+        title = if (open == 0) "모두 마쳤어요" else "남은 할 일 ${open}개",
+        subtitle = "전체 ${total}개 중 ${completed}개 완료",
+        progress = completed.toFloat() / total.coerceAtLeast(1),
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
+internal fun SectionHeader(
     title: String,
     count: Int,
-    color: Color,
+    overdue: Boolean = false,
     expanded: Boolean,
     onToggle: () -> Unit
 ) {
-    // TickTick section header: compact bold label + gray count on the left,
-    // a small collapse chevron on the right. Overdue keeps its red label.
+    val palette = ThemeState.palette
+    val ink = if (overdue) palette.plannerError else palette.textPrimary
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onToggle() }
-            .padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+            .heightIn(min = 46.dp)
+            .clickable(onClick = onToggle)
+            .padding(start = 18.dp, end = 16.dp, top = 8.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (color == OverdueRed) OverdueRed else if (ThemeState.styleSkin.isCozy) ThemeState.accentColor else TextPrimary
-        )
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title,
+                modifier = Modifier.weight(1f, fill = false),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.titleSmall,
+                color = ink
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.background(palette.surfaceVariant, RoundedCornerShape(50))
+                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                color = if (overdue) ink else palette.plannerSecondary
+            )
+        }
         Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = count.toString(),
-            fontSize = 13.sp,
-            modifier = if (ThemeState.styleSkin.isCozy) Modifier.background(ThemeState.palette.card, RoundedCornerShape(50))
-                .padding(horizontal = 7.dp, vertical = 1.dp) else Modifier,
-            color = if (ThemeState.styleSkin.isCozy) ThemeState.accentColor else TextTertiary
-        )
-        Spacer(modifier = Modifier.weight(1f))
         Icon(
             imageVector = if (expanded) Icons.Default.KeyboardArrowDown
                 else Icons.Default.KeyboardArrowRight,
             contentDescription = if (expanded) "접기" else "펼치기",
-            tint = TextTertiary,
-            modifier = Modifier.size(18.dp)
+            tint = palette.plannerSecondary,
+            modifier = Modifier.size(20.dp)
         )
     }
 }

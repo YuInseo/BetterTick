@@ -25,12 +25,14 @@ fun MarkdownText(
     fontSize: TextUnit = TextUnit.Unspecified,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
-    textDecoration: TextDecoration? = null
+    textDecoration: TextDecoration? = null,
+    fontWeight: FontWeight? = null
 ) {
     Text(
         text = parseMarkdown(text, color),
         modifier = modifier,
         fontSize = fontSize,
+        fontWeight = fontWeight,
         maxLines = maxLines,
         overflow = overflow,
         style = MaterialTheme.typography.bodyLarge.copy(
