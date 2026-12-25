@@ -127,14 +127,40 @@ class StyleSkinTest {
         }
     }
 
+    @Test fun skinHeadersAndCalendarPreviewsStayReadable() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            val card = if (!skin.isCozy && !dark) Color.White else p.card
+            val page = if (!skin.isCozy && !dark) Color(0xFFF3F4F6) else p.background
+            assertTrue(contrast(p.textSecondary.readableOn(page), page) >= 4.5)
+            skin.accent(dark)?.let { accent ->
+                for (stop in skin.headerColors(dark)) {
+                    val motif = accent.copy(alpha = if (dark) .13f else .11f).compositeOver(stop)
+                    assertTrue("$skin header", contrast(p.textPrimary, motif) >= 4.5)
+                    assertTrue("$skin action", contrast(accent, motif) >= 3.0)
+                }
+            }
+            for (accent in listOfNotNull(skin.accent(dark), Color.White, Color.Black, Color(0xFFD5DBDB), TickBlue)) {
+                val selected = accent.copy(alpha = .08f).compositeOver(card)
+                assertTrue(contrast(accent.readableOn(selected), selected) >= 4.5)
+                assertTrue(contrast(accent.controlOn(selected), selected) >= 3.0)
+                assertTrue(contrast(p.textSecondary.readableOn(selected), selected) >= 4.5)
+            }
+        }
+    }
+
     @Test fun calendarLabelsKeepContrastInEveryStyle() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val palette = skin.palette(dark)
             for (style in CalendarChipStyle.entries) for (done in listOf(false, true)) {
-                for (base in listOf(Color.White, Color.Black, Color.Yellow, TickBlue, PriorityHigh, Color(0xFF26A69A))) {
+                for (base in listOfNotNull(skin.accent(dark), Color.White, Color.Black, Color.Yellow,
+                    Color(0xFFD5DBDB), TickBlue, PriorityHigh, Color(0xFF26A69A))) {
                     val chip = calendarChipColors(base, done, false, style, palette, skin.isCozy)
                     assertTrue("$skin $dark $style $done $base",
                         contrast(chip.content, chip.background.compositeOver(palette.background)) >= 4.5)
+                    if (style == CalendarChipStyle.OUTLINED) {
+                        assertTrue("$skin $dark stripe", contrast(requireNotNull(chip.bar), chip.background) >= 3.0)
+                    }
                 }
             }
         }

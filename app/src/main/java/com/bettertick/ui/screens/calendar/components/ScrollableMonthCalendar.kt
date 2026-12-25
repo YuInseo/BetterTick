@@ -397,6 +397,8 @@ private fun DayCell(
     val leaveInk = leaveTypes.firstOrNull()?.let { calendarLeaveInk(it, ThemeState.isDark) }
     // Only the 1st of a month subscribes to the scrolling state.
     val showMonthChip = date.dayOfMonth == 1 && monthChips?.value == true
+    // Give enlarged digits room inside the selection border without moving the week below.
+    val badgeWidth = with(LocalDensity.current) { maxOf(30.dp, 14.sp.toDp() * 1.25f + 7.dp) }
 
     Column(
         modifier = modifier
@@ -420,7 +422,7 @@ private fun DayCell(
         // never shifts when the "4월" chip appears — only the text swaps.
         Box(
             modifier = Modifier
-                .size(30.dp)
+                .size(width = badgeWidth, height = 30.dp)
                 .then(
                     when {
                         isSelected && leaveInk != null -> Modifier
@@ -437,7 +439,9 @@ private fun DayCell(
         ) {
             Text(
                 text = if (showMonthChip) "${date.monthValue}월" else date.dayOfMonth.toString(),
-                fontSize = if (showMonthChip) 11.sp else 14.sp,
+                fontSize = if (showMonthChip) with(LocalDensity.current) {
+                    minOf(11.sp.toDp(), (badgeWidth - 5.dp) / 2.2f).toSp()
+                } else 14.sp,
                 lineHeight = 17.sp,
                 modifier = if (leaveTypes.isEmpty()) Modifier else Modifier.semantics {
                     stateDescription = leaveTypes.joinToString(", ")

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import com.bettertick.ui.theme.controlOn
 import com.bettertick.ui.theme.readableOn
 import androidx.compose.ui.graphics.toArgb
 import com.bettertick.data.model.Tag
@@ -33,9 +34,9 @@ enum class CalendarColorBy(val key: String, val label: String, val description: 
 
 /** 캘린더 ⋮ > 옵션 보기 > 스타일 — how task chips/blocks are painted. */
 enum class CalendarChipStyle(val key: String, val label: String, val description: String) {
-    FILLED("filled", "채우기", "색상으로 채운 블록"),
-    TINTED("tinted", "연한 배경", "연한 색 배경에 색상 글씨"),
-    OUTLINED("outlined", "테두리", "왼쪽 색 막대와 연한 배경")
+    FILLED("filled", "채우기", "색으로 채운 배경"),
+    TINTED("tinted", "연한 배경", "옅은 배경에 색 글씨"),
+    OUTLINED("outlined", "테두리", "왼쪽에 색 막대 표시")
 }
 
 /**
@@ -289,14 +290,16 @@ internal fun skinFilledChip(
 ): ChipColors {
     if (completed) {
         val faded = base.copy(alpha = if (palette.isDark) .14f else .08f).compositeOver(palette.background)
-        return ChipColors(faded, palette.textSecondary)
+        return ChipColors(faded, palette.textSecondary.readableOn(faded))
     }
     if (focused && palette.focusAccent != null) {
         return ChipColors(palette.focusAccent, palette.background, bar = base)
     }
-    // Keep the category hue, but let the page colour lead instead of boosting saturation.
-    val fill = base.copy(alpha = if (palette.isDark) .34f else .25f).compositeOver(palette.background)
-    return ChipColors(fill, palette.textPrimary)
+    // A light card keeps pastels clear. Dark chips stay close to the page.
+    val fill = if (palette.isDark) base.copy(alpha = .34f).compositeOver(palette.background)
+        else base.copy(alpha = .27f).compositeOver(palette.card)
+    val ink = base.copy(alpha = if (palette.isDark) .24f else .38f).compositeOver(palette.textPrimary)
+    return ChipColors(fill, ink.readableOn(fill))
 }
 
 /**
@@ -322,7 +325,9 @@ internal fun calendarChipColors(
         style == CalendarChipStyle.FILLED -> Color.White
         else -> base
     }
-    val bar = if (style == CalendarChipStyle.OUTLINED) base.copy(alpha = if (completed) .45f else 1f) else null
+    val bar = if (style == CalendarChipStyle.OUTLINED) {
+        base.copy(alpha = if (completed) .45f else 1f).controlOn(fill)
+    } else null
     return ChipColors(fill, ink.readableOn(fill), bar)
 }
 

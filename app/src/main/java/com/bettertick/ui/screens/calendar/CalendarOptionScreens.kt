@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -72,7 +73,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -90,7 +93,9 @@ import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.controlOn
 import com.bettertick.ui.theme.priorityColor
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.util.DateUtils.toLocalDate
 import java.time.LocalDate
 import java.time.LocalTime
@@ -634,30 +639,35 @@ fun CalendarStyleScreen(onBack: () -> Unit) {
         OptionCard {
             CalendarChipStyle.entries.forEach { style ->
                 val sel = style == CalendarPrefs.chipStyle
+                val accent = ThemeState.accentColor
+                val fill = if (sel) accent.copy(alpha = .08f).compositeOver(GroupedCard) else GroupedCard
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { CalendarPrefs.updateChipStyle(style) }
-                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                        .background(fill)
+                        .selectable(selected = sel, role = Role.RadioButton) { CalendarPrefs.updateChipStyle(style) }
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(style.label, fontSize = 16.sp, color = if (sel) ThemeState.accentColor else TextPrimary)
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(style.label, fontSize = 16.sp, color = if (sel) accent.readableOn(fill) else TextPrimary,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium)
                         Spacer(Modifier.height(2.dp))
-                        Text(style.description, fontSize = 12.sp, color = TextTertiary)
+                        Text(style.description, style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary.readableOn(fill))
                     }
                     StylePreviewChip(style)
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(8.dp))
                     Box(Modifier.width(22.dp)) {
-                        if (sel) Icon(Icons.Default.Check, null, tint = ThemeState.accentColor)
+                        if (sel) Icon(Icons.Default.Check, null, tint = accent.controlOn(fill))
                     }
                 }
             }
         }
         Text(
-            "캘린더의 월·주·일 보기에서 할일이 표시되는 모양을 바꿉니다.",
+            "월·주·일 보기에 모두 적용돼요.",
             fontSize = 13.sp,
-            color = TextTertiary,
+            color = TextSecondary.readableOn(GroupedBackground),
             modifier = Modifier.padding(horizontal = 20.dp)
         )
     }
@@ -665,25 +675,23 @@ fun CalendarStyleScreen(onBack: () -> Unit) {
 
 @Composable
 private fun StylePreviewChip(style: CalendarChipStyle) {
-    val base = ThemeState.accentColor
-    // Colors as if [style] were active, without mutating the prefs.
-    val colors = when (style) {
-        CalendarChipStyle.FILLED -> ChipColors(base, Color.White)
-        CalendarChipStyle.TINTED -> ChipColors(base.copy(alpha = 0.18f), base)
-        CalendarChipStyle.OUTLINED -> ChipColors(base.copy(alpha = 0.12f), base, base)
-    }
-    Row(
+    val colors = calendarChipColors(
+        ThemeState.accentColor, completed = false, focused = false, style = style,
+        palette = ThemeState.palette, cozy = ThemeState.styleSkin.isCozy
+    )
+    Box(
         modifier = Modifier
             .width(64.dp)
-            .height(22.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(colors.background),
-        verticalAlignment = Alignment.CenterVertically
+            .heightIn(min = 26.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.background)
+            .drawBehind {
+                colors.bar?.let { drawRect(it, size = size.copy(width = 3.dp.toPx())) }
+            },
+        contentAlignment = Alignment.Center
     ) {
-        if (colors.bar != null) {
-            Box(Modifier.width(3.dp).height(22.dp).background(colors.bar))
-        }
-        Text("할일", fontSize = 11.sp, color = colors.content, modifier = Modifier.padding(horizontal = 6.dp))
+        Text("할 일", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium,
+            color = colors.content, modifier = Modifier.padding(vertical = 4.dp))
     }
 }
 
