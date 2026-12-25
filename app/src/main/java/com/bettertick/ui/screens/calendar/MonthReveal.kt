@@ -4,7 +4,9 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -25,6 +27,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
+import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
 import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.components.rememberMonthCalendarGrid
@@ -44,6 +47,7 @@ internal class MonthReveal(
     private val threshold: Float,
     private val scope: CoroutineScope,
     private val availableHeight: () -> Int,
+    val day: DayExpansion,
     private val onExpanded: () -> Unit
 ) {
     private var offset by mutableFloatStateOf(0f)
@@ -125,33 +129,43 @@ internal fun MonthWithAgenda(
     val density = LocalDensity.current
     val stripHeight = with(density) { weekStripHeight().roundToPx() }
     val latestExpand by rememberUpdatedState(onExpanded)
+    var weekdayHeight by remember { mutableIntStateOf(0) }
     var height by remember { mutableIntStateOf(0) }
     val reveal = key(date, density) {
         val scope = rememberCoroutineScope()
-        remember { MonthReveal(with(density) { 56.dp.toPx() }, scope, { height - stripHeight }) { latestExpand() } }
+        remember(stripHeight) {
+            val day = DayExpansion(scope, with(density) { 38.dp.toPx() }) { (weekdayHeight + stripHeight).toFloat() }
+            MonthReveal(with(density) { 56.dp.toPx() }, scope, { height - stripHeight }, day) { latestExpand() }
+        }
     }
     val weekTop = if (date != null) grid.weekTopPx(date, lookup) else 0f
-    Box(modifier.clipToBounds().onSizeChanged { height = it.height }) {
-        if (date == null || reveal.visible) {
-            val month = remember { date?.let(YearMonth::from) ?: initialMonth() }
-            val anchor = remember { date ?: lastDate?.takeIf { YearMonth.from(it) == month } }
-            val preview = date != null
-            val layer = if (preview) with(reveal) {
-                Modifier.monthLayer(weekTop).clearAndSetSemantics {}
-            } else Modifier
-            ScrollableMonthCalendar(
-                months, null, lookup, month,
-                onDateSelected = { if (!preview) onDateSelected(it) },
-                onVisibleMonthChanged = onVisibleMonthChanged,
-                modifier = Modifier.fillMaxSize().then(layer),
-                grid = grid,
-                initialDate = anchor,
-                preview = preview
-            )
-        }
-        if (date != null) {
-            SideEffect { lastDate = date }
-            dayContent(date, reveal, with(reveal) { Modifier.weekLayer(weekTop) })
+    val day = reveal.day
+    BackHandler(enabled = day.full) { day.showWeek() }
+    val hidden = if (day.full) Modifier.clearAndSetSemantics {} else Modifier
+    Column(with(day) { modifier.dayViewport() }) {
+        Box(Modifier.onSizeChanged { weekdayHeight = it.height }.then(hidden)) { CalendarWeekdays() }
+        Box(Modifier.weight(1f).fillMaxSize().clipToBounds().onSizeChanged { height = it.height }) {
+            if (date == null || reveal.visible) {
+                val month = remember { date?.let(YearMonth::from) ?: initialMonth() }
+                val anchor = remember { date ?: lastDate?.takeIf { YearMonth.from(it) == month } }
+                val preview = date != null
+                val layer = if (preview) with(reveal) {
+                    Modifier.monthLayer(weekTop).clearAndSetSemantics {}
+                } else Modifier
+                ScrollableMonthCalendar(
+                    months, null, lookup, month,
+                    onDateSelected = { if (!preview) onDateSelected(it) },
+                    onVisibleMonthChanged = onVisibleMonthChanged,
+                    modifier = Modifier.fillMaxSize().then(layer),
+                    grid = grid,
+                    initialDate = anchor,
+                    preview = preview
+                )
+            }
+            if (date != null) {
+                SideEffect { lastDate = date }
+                dayContent(date, reveal, with(reveal) { Modifier.weekLayer(weekTop).then(hidden) })
+            }
         }
     }
 }

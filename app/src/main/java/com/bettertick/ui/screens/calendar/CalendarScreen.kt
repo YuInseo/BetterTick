@@ -101,7 +101,6 @@ import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.rememberCalendarAlbum
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.components.WeekRow
-import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
 import com.bettertick.ui.screens.calendar.components.weekStripHeight
 import com.bettertick.ui.screens.calendar.components.WeekTimelineView
 import com.bettertick.ui.screens.calendar.components.YearView
@@ -176,7 +175,14 @@ fun CalendarScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
 
     // ── 옵션 보기 / 필터 보기 범위 applied to everything the calendar draws ──
-    val todayDate = java.time.LocalDate.now()
+    val todayDate by androidx.compose.runtime.produceState(java.time.LocalDate.now()) {
+        while (true) {
+            val now = java.time.ZonedDateTime.now()
+            value = now.toLocalDate()
+            val midnight = value.plusDays(1).atStartOfDay(now.zone)
+            kotlinx.coroutines.delay(java.time.Duration.between(now, midnight).toMillis().coerceAtLeast(1L))
+        }
+    }
     val filterKey = listOf<Any>(
         CalendarPrefs.showCompleted, CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter, CalendarPrefs.rotationOnly
     )
@@ -448,8 +454,6 @@ fun CalendarScreen(
             colors = TopAppBarDefaults.topAppBarColors(containerColor = if (ThemeState.styleSkin.isCozy) Color.Transparent else DarkBackground)
         )
 
-        if (viewMode == CalendarViewMode.MONTH) CalendarWeekdays()
-
         val date = selectedDate
         when (viewMode) {
             CalendarViewMode.WEEK, CalendarViewMode.THREE_DAY, CalendarViewMode.DAY -> {
@@ -539,7 +543,6 @@ fun CalendarScreen(
                     onExpanded = { viewModel.clearSelection() },
                     modifier = Modifier.weight(1f).fillMaxWidth()
                 ) { currentDate, reveal, weekLayer ->
-                    val today = remember { java.time.LocalDate.now() }
                     var activeDrag by remember { mutableStateOf<ActiveDrag?>(null) }
                     val dateBounds = remember { mutableStateMapOf<java.time.LocalDate, Rect>() }
                     var pendingRecurringMove by remember {
@@ -551,7 +554,7 @@ fun CalendarScreen(
                         if (activeDrag == null) displayedAnchor = currentDate
                     }
                     val selectedWeek = remember(displayedAnchor) { weekContaining(displayedAnchor) }
-                    val hoveredDate: java.time.LocalDate? = activeDrag?.let { drag ->
+                    val hoveredDate: java.time.LocalDate? = activeDrag?.takeUnless { reveal.day.full }?.let { drag ->
                         dateBounds.entries.firstOrNull { (_, r) -> r.contains(drag.currentOffset) }?.key
                     }
                     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -583,7 +586,7 @@ fun CalendarScreen(
                             DragAwareWeekStrip(
                                 modifier = weekLayer,
                                 week = selectedWeek,
-                                today = today,
+                                today = todayDate,
                                 selectedDate = currentDate,
                                 lookup = displayLookup,
                                 activeDrag = activeDrag,
@@ -595,6 +598,9 @@ fun CalendarScreen(
                             SelectedDatePanel(
                                 tasks = lookup.tasksOn(currentDate),
                                 selectedDate = currentDate,
+                                today = todayDate,
+                                headingModifier = Modifier.expandDayOnDrag(reveal),
+                                onShowWeek = if (reveal.day.full) reveal.day::showWeek else null,
                                 onShowMonth = reveal::expand,
                                 onToggleComplete = { task ->
                                     viewModel.toggleTaskCompleteOn(task, currentDate)
@@ -630,7 +636,7 @@ fun CalendarScreen(
                                 onStatusAction = { task, action -> viewModel.applyStatus(task, action, currentDate) },
                                 onDragTaskRelease = { task ->
                                     val drop = activeDrag?.currentOffset
-                                    if (drop != null) {
+                                    if (drop != null && !reveal.day.full) {
                                         val targetDate = dateBounds.entries
                                             .firstOrNull { (_, r) -> r.contains(drop) }?.key
                                         if (targetDate != null) {

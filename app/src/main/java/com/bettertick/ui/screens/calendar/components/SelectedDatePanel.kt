@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import com.bettertick.data.model.isShiftTask
 import androidx.compose.material.icons.outlined.CalendarViewMonth
+import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoStrip
@@ -157,7 +158,10 @@ fun SelectedDatePanel(
     onUnnest: (Task, LocalDate) -> Unit = { _, _ -> },
     tags: List<Tag> = emptyList(),
     onCreateTag: suspend (String) -> String = { "" },
-    onShowMonth: (() -> Unit)? = null
+    onShowMonth: (() -> Unit)? = null,
+    onShowWeek: (() -> Unit)? = null,
+    headingModifier: Modifier = Modifier,
+    today: LocalDate = LocalDate.now()
 ) {
     val cozy = ThemeState.styleSkin.isCozy
     val listPadding = remember { PaddingValues(vertical = 0.dp) }
@@ -291,7 +295,7 @@ fun SelectedDatePanel(
     val album = LocalCalendarAlbum.current
     val photos = album?.byDay?.get(selectedDate).orEmpty()
     Column(modifier = modifier.fillMaxWidth()) {
-        SelectedDateHeading(selectedDate, onShowMonth)
+        SelectedDateHeading(selectedDate, today, onShowMonth, onShowWeek, headingModifier)
 
         // Each root and its descendants form one card. Keep row-level lazy keys
         // and drag bounds so crossing a card gap still supports reorder/nesting.
@@ -975,20 +979,38 @@ private fun EmptyState(compact: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
+internal fun relativeDayLabel(date: LocalDate, today: LocalDate): String? =
+    when (date.toEpochDay() - today.toEpochDay()) {
+        -2L -> "그제"
+        -1L -> "어제"
+        0L -> "오늘"
+        1L -> "내일"
+        2L -> "모레"
+        else -> null
+    }
+
 private val detailDateFormat = DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SelectedDateHeading(date: LocalDate, onShowMonth: (() -> Unit)?) {
+private fun SelectedDateHeading(
+    date: LocalDate,
+    today: LocalDate,
+    onShowMonth: (() -> Unit)?,
+    onShowWeek: (() -> Unit)?,
+    modifier: Modifier = Modifier
+) {
+    val changeView = onShowWeek ?: onShowMonth
+    val badge = relativeDayLabel(date, today)
     val palette = ThemeState.palette
     val accent = ThemeState.accentColor
     val weekdayInk = palette.textSecondary.readableOn(palette.background)
     val label = remember(date) { date.format(detailDateFormat) }
     Row(
-        modifier = Modifier.fillMaxWidth().padding(
+        modifier = modifier.fillMaxWidth().padding(
             start = 14.dp, end = 12.dp,
-            top = if (onShowMonth == null) 9.dp else 0.dp,
-            bottom = if (onShowMonth == null) 8.dp else 4.dp
+            top = if (changeView == null) 9.dp else 0.dp,
+            bottom = if (changeView == null) 8.dp else 4.dp
         ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1009,12 +1031,12 @@ private fun SelectedDateHeading(date: LocalDate, onShowMonth: (() -> Unit)?) {
                 Text(label.substringAfterLast(' '), style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium, color = weekdayInk)
             }
-            if (date == LocalDate.now()) {
-                val focus = palette.focusAccent ?: accent
+            if (badge != null) {
+                val focus = if (date == today) palette.focusAccent ?: accent else accent
                 val fill = palette.labelFill(focus)
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "오늘",
+                    text = badge,
                     color = focus.readableOn(fill),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
@@ -1031,23 +1053,25 @@ private fun SelectedDateHeading(date: LocalDate, onShowMonth: (() -> Unit)?) {
                 Icon(Icons.Outlined.AddPhotoAlternate, "사진 추가 및 관리", tint = accent.readableOn(palette.background))
             }
         }
-        if (onShowMonth == null) {
+        if (changeView == null) {
             Box(Modifier.weight(.5f).height(1.dp).background(DividerColor))
         } else {
+            val action = if (onShowWeek != null) "주 보기" else "월 보기"
+            val icon = if (onShowWeek != null) Icons.Outlined.ViewWeek else Icons.Outlined.CalendarViewMonth
             val fill = if (ThemeState.styleSkin.isCozy) palette.background else palette.labelFill(accent)
             if (album != null && LocalDensity.current.fontScale > 1.3f) {
-                androidx.compose.material3.IconButton(onClick = onShowMonth) {
-                    Icon(Icons.Outlined.CalendarViewMonth, "월 보기", tint = accent.readableOn(palette.background))
+                androidx.compose.material3.IconButton(onClick = changeView) {
+                    Icon(icon, action, tint = accent.readableOn(palette.background))
                 }
             } else TextButton(
-                onClick = onShowMonth,
+                onClick = changeView,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.textButtonColors(containerColor = fill, contentColor = accent.readableOn(fill))
             ) {
-                Icon(Icons.Outlined.CalendarViewMonth, contentDescription = null, modifier = Modifier.size(17.dp))
+                Icon(icon, contentDescription = null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("월 보기", maxLines = 1, style = MaterialTheme.typography.labelMedium,
+                Text(action, maxLines = 1, style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold)
             }
         }

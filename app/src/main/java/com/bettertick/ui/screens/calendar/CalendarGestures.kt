@@ -53,13 +53,16 @@ internal suspend fun PointerInputScope.detectCalendarPinch(onZoom: (Float) -> Un
 @Composable
 internal fun Modifier.expandMonthOnDrag(reveal: MonthReveal, enabled: Boolean = true): Modifier {
     if (!enabled) return this
-    val drag = remember(reveal) {
-        MonthDrag({ reveal.travel }, reveal::pull, reveal::expand)
+    val day = reveal.day
+    val fromDay = day.full
+    val drag = remember(reveal, fromDay) {
+        if (fromDay) MonthDrag(day.travel, day::showWeekPixels, null)
+        else MonthDrag({ reveal.travel }, reveal::pull, reveal::expand)
     }
     return nestedScroll(drag).pointerInput(drag) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
-            drag.reset(reveal.hold())
+            drag.reset(if (fromDay) day.hold() else reveal.hold())
             try {
                 val start = awaitVerticalTouchSlopOrCancellation(down.id) { change, overSlop ->
                     change.consume()
@@ -76,7 +79,9 @@ internal fun Modifier.expandMonthOnDrag(reveal: MonthReveal, enabled: Boolean = 
                     awaitPointerEvent(PointerEventPass.Final)
                 }
             } finally {
-                reveal.release()
+                if (fromDay) {
+                    if (day.full) day.release()
+                } else reveal.release()
             }
         }
     }
@@ -85,7 +90,7 @@ internal fun Modifier.expandMonthOnDrag(reveal: MonthReveal, enabled: Boolean = 
 internal class MonthDrag(
     private val travel: () -> Float,
     private val onPull: (Float) -> Unit,
-    private val onExpand: () -> Unit
+    private val onExpand: (() -> Unit)?
 ) : NestedScrollConnection {
     private var distance = 0f
     private var opened = false
@@ -102,7 +107,7 @@ internal class MonthDrag(
         if (next == distance) return
         distance = next
         onPull(distance)
-        if (distance >= end) {
+        if (distance >= end && onExpand != null) {
             opened = true
             onExpand()
         }

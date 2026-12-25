@@ -293,7 +293,9 @@ internal fun skinFilledChip(
         return ChipColors(faded, palette.textSecondary.readableOn(faded))
     }
     if (focused && palette.focusAccent != null) {
-        return ChipColors(palette.focusAccent, palette.background, bar = base)
+        // Keep the date accent on the date. The task keeps its own category hue.
+        val fill = base.copy(alpha = .40f).compositeOver(palette.background)
+        return ChipColors(fill, palette.textPrimary.readableOn(fill), bar = base.controlOn(fill))
     }
     // A light card keeps pastels clear. Dark chips stay close to the page.
     val fill = if (palette.isDark) base.copy(alpha = .34f).compositeOver(palette.background)

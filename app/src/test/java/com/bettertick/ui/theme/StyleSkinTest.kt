@@ -67,7 +67,7 @@ class StyleSkinTest {
         }
     }
 
-    @Test fun selectedDayHeadingAndMonthButtonStayReadable() {
+    @Test fun relativeDayBadgesCalendarButtonsAndHoveredTabsStayReadable() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)
             assertTrue(contrast(p.textPrimary, p.background) >= 4.5)
@@ -75,9 +75,12 @@ class StyleSkinTest {
             assertTrue(contrast(p.textPrimary, p.card) >= 4.5)
             for (saved in listOf(Color.White, Color.Black, TickBlue, Color(0xFFD5DBDB))) {
                 val accent = skin.accent(dark) ?: saved
+                val bar = if (skin.isCozy) p.surface else p.background
+                assertTrue("$skin $dark hovered tab", contrast(accent.readableOn(bar), bar) >= 4.5)
+                assertTrue(contrast(accent.readableOn(p.background), p.background) >= 4.5)
                 for (color in listOfNotNull(accent, p.focusAccent)) {
                     val fill = p.labelFill(color)
-                    assertTrue("$skin $dark today and month", contrast(color.readableOn(fill), fill) >= 4.5)
+                    assertTrue("$skin $dark relative date and calendar view", contrast(color.readableOn(fill), fill) >= 4.5)
                 }
                 assertTrue(contrast(accent.readableOn(p.card, 3f), p.card) >= 3)
             }
@@ -313,7 +316,7 @@ class StyleSkinTest {
         }
     }
 
-    @Test fun onlyFocusedActiveTasksInDarkLavenderUseGold() {
+    @Test fun focusedTasksKeepTheirCategoryHueAndReserveGoldForTheDate() {
         val gold = Color(0xFFFFD464)
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)
@@ -322,11 +325,18 @@ class StyleSkinTest {
             val focused = skinFilledChip(base, false, p, focused = true)
             assertNotEquals(gold, base)
             assertNotEquals(gold, normal.background)
+            assertNotEquals(gold, focused.background)
             assertEquals(skinFilledChip(base, true, p), skinFilledChip(base, true, p, focused = true))
             if (skin == StyleSkin.LAVENDER && dark) {
-                assertEquals(gold, focused.background)
-                assertEquals(base, focused.bar)
-                assertTrue(contrast(focused.content, gold) >= 7.0)
+                assertEquals(gold, p.focusAccent)
+                assertNotEquals(normal.background, focused.background)
+                assertTrue(focused.background.blue > focused.background.red)
+                for (hue in listOf(base, Color(0xFF84B799), Color(0xFFE66C6C), Color.Black, Color.White)) {
+                    val chip = skinFilledChip(hue, false, p, focused = true)
+                    assertNotEquals(gold, chip.background)
+                    assertTrue(contrast(chip.content, chip.background) >= 4.5)
+                    assertTrue(contrast(requireNotNull(chip.bar), chip.background) >= 3.0)
+                }
             } else assertEquals(normal, focused)
         }
     }

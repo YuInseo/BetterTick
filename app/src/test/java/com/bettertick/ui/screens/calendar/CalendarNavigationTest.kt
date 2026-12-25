@@ -5,11 +5,28 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.unit.Velocity
 import kotlinx.coroutines.runBlocking
 import com.bettertick.ui.screens.calendar.components.MonthCalendarGrid
+import com.bettertick.ui.screens.calendar.components.relativeDayLabel
 import java.time.LocalDate
 import org.junit.Assert.*
 import org.junit.Test
 
 class CalendarNavigationTest {
+    @Test fun relativeDayBadgesUseCalendarDaysAcrossNewYearAndLeapDay() {
+        for (today in listOf(LocalDate.of(2027, 1, 1), LocalDate.of(2028, 3, 1))) {
+            val labels = (-3L..3L).map { relativeDayLabel(today.plusDays(it), today) }
+            assertEquals(listOf(null, "그제", "어제", "오늘", "내일", "모레", null), labels)
+        }
+    }
+
+    @Test fun weekCanBePulledBackAfterReachingTheEndWithoutOpeningMonth() {
+        val visible = mutableListOf<Float>()
+        val drag = MonthDrag({ 100f }, visible::add, null)
+        drag.move(145f)
+        drag.move(-28f)
+        drag.move(-90f)
+        assertEquals(listOf(100f, 72f, 0f), visible)
+    }
+
     @Test fun returningFromDateFindsCorrectWeekEvenAcrossMonthBoundary() {
         val start = LocalDate.of(2026, 11, 30)
         val weeks = List(6) { w -> List(7) { d -> start.plusDays((w * 7 + d).toLong()) } }
