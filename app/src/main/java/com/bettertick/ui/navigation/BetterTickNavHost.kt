@@ -9,6 +9,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.heightIn
 import com.bettertick.ui.theme.TextPrimary
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -120,7 +125,13 @@ internal fun BottomNavTab(
     val cozy = ThemeState.styleSkin.isCozy
     val colors = MaterialTheme.colorScheme
     val selection = if (cozy) colors.secondaryContainer else palette.labelFill(accent)
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val pressed by interactions.collectIsPressedAsState()
+    val focused by interactions.collectIsFocusedAsState()
+    val activeTint = accent.readableOn(if (cozy) palette.surface else palette.background)
     val tint = when {
+        !selected && (hovered || pressed || focused) -> activeTint
         !selected -> palette.plannerSecondary
         cozy -> colors.onSecondaryContainer
         else -> accent.readableOn(selection, 3f)
@@ -129,14 +140,18 @@ internal fun BottomNavTab(
     Column(
         modifier = modifier
             .heightIn(min = if (cozy) 56.dp else 52.dp)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .selectable(
+                selected = selected, role = Role.Tab, onClick = onClick,
+                interactionSource = interactions, indication = null
+            )
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Box(
             Modifier.size(width = 48.dp, height = if (cozy) 28.dp else 34.dp)
-                .background(if (selected) selection else Color.Transparent, CircleShape),
+                .background(if (selected) selection else Color.Transparent, CircleShape)
+                .then(if (focused) Modifier.border(1.5.dp, tint, CircleShape) else Modifier),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = if (cozy) null else name,

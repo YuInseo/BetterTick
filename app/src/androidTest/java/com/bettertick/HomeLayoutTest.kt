@@ -40,6 +40,7 @@ import com.bettertick.ui.components.TickFab
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
 import com.bettertick.ui.screens.calendar.LocalChipShowTime
+import com.bettertick.ui.screens.calendar.skinFilledChip
 import com.bettertick.ui.screens.calendar.detectCalendarPinch
 import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
@@ -287,7 +288,10 @@ class HomeLayoutTest {
                 fun checkFrame(dark: Boolean, label: String, skin: StyleSkin = StyleSkin.PEACH) {
                     val palette = skin.palette(dark)
                     val expected = palette.background.toArgb()
-                    val focus = palette.focusAccent?.toArgb()
+                    val focus = palette.focusAccent?.let {
+                        val base = requireNotNull(skin.accent(dark))
+                        skinFilledChip(base, false, palette, focused = true).background.toArgb()
+                    }
                     val column = week.indexOf(selected.value ?: day)
                     awaitCondition("Wrong background beside the calendar in $label") {
                         val frame = automation.takeScreenshot() ?: return@awaitCondition false
@@ -295,7 +299,7 @@ class HomeLayoutTest {
                             if (frame.getPixel(3, frame.height / 2) != expected) return@awaitCondition false
                             if (focus == null) return@awaitCondition true
                             // Sample the grid away from the header, add button and navigation.
-                            // A full yellow calendar or a stale highlight after selection must fail.
+                            // Only the current column may have the stronger task tint.
                             val columns = (0..6).filter { i ->
                                 val center = (2 * i + 1) * frame.width / 14
                                 (frame.height / 6 until frame.height * 3 / 4 step 3).any { y ->

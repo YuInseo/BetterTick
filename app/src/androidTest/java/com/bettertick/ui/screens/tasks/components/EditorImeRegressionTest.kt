@@ -50,8 +50,8 @@ import com.bettertick.ui.screens.calendar.photos.PhotoGroup
 import com.bettertick.ui.screens.calendar.photos.DayPhotoSheet
 import com.bettertick.ui.screens.calendar.photos.calendarJpeg
 import com.bettertick.ui.screens.calendar.DragAwareWeekStrip
-import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
+import com.bettertick.ui.screens.calendar.expandDayOnDrag
 import com.bettertick.ui.screens.calendar.expandMonthOnDrag
 import com.bettertick.ui.screens.calendar.components.WeekRow
 import com.bettertick.ui.screens.calendar.components.calendarLeaveInk
@@ -1058,6 +1058,83 @@ class EditorImeRegressionTest {
         compose.runOnIdle { assertTrue(opened) }
     }
 
+    @Test fun dateHeadingTracksFingerAndReturnsToWeekBeforeMonth() {
+        val friday = LocalDate.of(2026, 12, 25)
+        val week = (0L..6L).map(friday.minusDays(5)::plusDays)
+        val month = java.time.YearMonth.from(friday)
+        val tasks = List(32) { Task(id = "day-$it", title = "항목 $it") }
+        val lookup = TaskDateLookup(mapOf(friday to tasks))
+        val today = mutableStateOf(friday)
+        val selected = mutableStateOf<LocalDate?>(friday)
+        compose.setContent {
+            BetterTickTheme {
+                MonthWithAgenda(
+                    listOf(month), selected.value, { month }, lookup, {}, {},
+                    onExpanded = { selected.value = null }, modifier = Modifier.fillMaxSize()
+                ) { date, reveal, layer ->
+                    Column(Modifier.fillMaxSize().expandMonthOnDrag(reveal)) {
+                        DragAwareWeekStrip(layer, week, today.value, date, lookup, null, null, {}, { _, _ -> })
+                        SelectedDatePanel(tasks, date, {}, {},
+                            Modifier.fillMaxWidth().weight(1f).then(with(reveal) { Modifier.agendaLayer() }).testTag("agenda"),
+                            today = today.value, headingModifier = Modifier.expandDayOnDrag(reveal),
+                            onShowWeek = if (reveal.day.full) reveal.day::showWeek else null,
+                            onShowMonth = reveal::expand)
+                    }
+                }
+            }
+        }
+        val root = compose.onRoot()
+        val unit = compose.activity.resources.displayMetrics.density
+        fun heading() = compose.onNodeWithText("12월 25일 금요일").fetchSemanticsNode().boundsInRoot
+        val resting = heading()
+        val panel = compose.onNodeWithTag("agenda")
+        val shortHeight = panel.fetchSemanticsNode().boundsInRoot.height
+        for ((offset, label) in listOf("그제", "어제", "오늘", "내일", "모레").withIndex()) {
+            compose.runOnIdle { today.value = friday.plusDays(2L - offset) }
+            compose.onNodeWithText(label).assertIsDisplayed()
+        }
+        compose.runOnIdle { today.value = friday }
+        fun drag(y: Float) = root.performTouchInput { moveBy(Offset(0f, y * unit)) }
+        fun lift() = root.performTouchInput { up() }
+        fun start() {
+            val point = heading().center
+            root.performTouchInput { down(point) }
+        }
+        start()
+        drag(-24f)
+        lift()
+        assertEquals(resting.top, heading().top, 2f)
+        start()
+        drag(-64f)
+        val held = heading().top
+        assertTrue(held in resting.top - 65f * unit..resting.top - 44f * unit)
+        compose.mainClock.advanceTimeBy(350)
+        assertEquals(held, heading().top, 2f)
+        drag(14f)
+        assertEquals(held + 14f * unit, heading().top, 2f)
+        drag(-28f)
+        lift()
+        compose.onNodeWithText("주 보기").assertIsDisplayed()
+        val full = heading().top
+        assertTrue(resting.top - full > 100f * unit)
+        assertEquals(resting.top - full, panel.fetchSemanticsNode().boundsInRoot.height - shortHeight, 2f)
+        start()
+        drag(64f)
+        assertTrue(heading().top in full + 44f * unit..full + 65f * unit)
+        drag(140f)
+        lift()
+        compose.onNodeWithText("월 보기").assertIsDisplayed()
+        assertEquals(resting.top, heading().top, 2f)
+        start()
+        drag(-88f)
+        lift()
+        panel.performTouchInput { swipeUp() }
+        compose.onNodeWithText("주 보기").performClick()
+        assertEquals(resting.top, heading().top, 2f)
+        compose.onNodeWithText("월 보기").performClick()
+        panel.assertDoesNotExist()
+    }
+
     @Test fun monthOpensBeforeFingerLiftsOnWeekAndAgenda() {
         val first = LocalDate.of(2026, 12, 13)
         val week = (0L..6L).map(first::plusDays)
@@ -1072,7 +1149,6 @@ class EditorImeRegressionTest {
         compose.setContent {
             BetterTickTheme {
                 Column(Modifier.fillMaxSize()) {
-                    CalendarWeekdays()
                     MonthWithAgenda(
                         listOf(month), if (expanded.value) null else first, { month }, lookup,
                         onDateSelected = {}, onVisibleMonthChanged = { reports++ },
@@ -1082,6 +1158,8 @@ class EditorImeRegressionTest {
                             DragAwareWeekStrip(weekLayer, week, first, date, lookup, null, null, {}, { _, _ -> })
                             SelectedDatePanel(tasks.take(count.value), date, {}, {},
                                 Modifier.fillMaxWidth().weight(1f).then(with(reveal) { Modifier.agendaLayer() }).testTag("agenda"),
+                                headingModifier = Modifier.expandDayOnDrag(reveal),
+                                onShowWeek = if (reveal.day.full) reveal.day::showWeek else null,
                                 onShowMonth = reveal::expand)
                         }
                     }
