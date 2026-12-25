@@ -329,6 +329,10 @@ fun TaskDetailSheet(
     var duration by remember(task.id) { mutableStateOf(task.durationMinutes) }
     var repeatRule by remember(task.id) { mutableStateOf(task.repeatRule) }
     var repeatEnd by remember(task.id) { mutableStateOf(task.repeatEnd) }
+    // Time-only edits keep this occurrence on screen, including its dated notes and pay preview.
+    val displayedOccurrence = occurrenceDate?.takeIf {
+        !repeatRule.isNullOrBlank() && dueTimestamp?.toLocalDate() == openedTask.dueDate?.toLocalDate()
+    }
     var tagIds by remember(task.id) { mutableStateOf(task.tagIds) }
     var priority by remember(task.id) { mutableStateOf(task.priority) }
     var reminders by remember(task.id) { mutableStateOf(task.reminders) }
@@ -462,9 +466,7 @@ fun TaskDetailSheet(
                 ) {
                     Icon(Icons.Outlined.CalendarToday, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
                     // 날짜와 시간을 두 줄로 — 아이콘 4개와 같이 있어도 어색하게 꺾이지 않게.
-                    val dueLabel = formatDueLabel(dueTimestamp, duration, occurrenceDate.takeIf {
-                        !repeatRule.isNullOrBlank() && dueTimestamp == task.dueDate
-                    })
+                    val dueLabel = formatDueLabel(dueTimestamp, duration, displayedOccurrence)
                     val dayPart = dueLabel.substringBefore(" · ")
                     val timePart = dueLabel.substringAfter(" · ", "")
                     Column {
@@ -775,8 +777,7 @@ fun TaskDetailSheet(
             }
 
             TaskNoteEditor(blocks = blocks, day = dayKey, focusId = focusBlockId,
-                payDate = occurrenceDate?.takeIf { dayKey != null && dueTimestamp == task.dueDate }
-                    ?: dueTimestamp?.toLocalDate(),
+                payDate = displayedOccurrence ?: dueTimestamp?.toLocalDate(),
                 pagePath = listOf(shownListName) + breadcrumb + title.ifBlank { "제목 없음" },
                 pageChoices = { subPages.value.choices(setOf(task.id)) },
                 workspace = remember(task.id) { NoteWorkspace(setOf(task.id)) { subPages.value.observePages() } },
@@ -982,15 +983,17 @@ fun TaskDetailSheet(
         // 14:00 default. The callback returns everything we need to rebuild
         // the timestamp and commit a new durationMinutes.
         val zoned = dueTimestamp?.toDate()?.toInstant()?.atZone(ZoneId.systemDefault())
-        val initialDate = occurrenceDate?.takeIf { !repeatRule.isNullOrBlank() && dueTimestamp == task.dueDate }
-            ?: zoned?.toLocalDate() ?: LocalDate.now()
+        val initialDate = displayedOccurrence ?: zoned?.toLocalDate() ?: LocalDate.now()
+        val initialRepeat = parseRepeatRule(repeatRule)
+        val initialEnd = parseRepeatEnd(repeatEnd)
         val initialTime = zoned?.toLocalTime()?.takeIf { it != LocalTime.MIDNIGHT }
         TaskDatePickerSheet(
             initialDate = initialDate,
             initialTime = initialTime,
             initialDurationMinutes = duration,
-            initialRepeat = parseRepeatRule(repeatRule),
-            initialRepeatEnd = parseRepeatEnd(repeatEnd),
+            initialRepeat = initialRepeat,
+            initialRepeatEnd = initialEnd,
+            seriesStart = zoned?.toLocalDate()?.takeIf { !repeatRule.isNullOrBlank() },
             initialReminders = if (initialTime != null || reminders.isNotEmpty()) reminders else null,
             onRemindersChosen = { reminders = it },
             onDismiss = { showDatePicker = false },
@@ -1006,11 +1009,13 @@ fun TaskDetailSheet(
                 // time row) — store midnight so toLocalTime() reads as
                 // MIDNIGHT and the UI knows to hide the hour label.
                 val mergedLocal = date.atTime(time ?: LocalTime.MIDNIGHT)
-                val merged = mergedLocal.atZone(ZoneId.systemDefault()).toInstant()
-                dueTimestamp = Timestamp(Date.from(merged))
+                if (mergedLocal != zoned?.toLocalDateTime()) {
+                    dueTimestamp = Timestamp(Date.from(mergedLocal.atZone(ZoneId.systemDefault()).toInstant()))
+                }
                 duration = durationMinutes
-                repeatRule = repeat.toRule()
-                repeatEnd = end.toPersisted()
+                // Preserve the stored form of custom rules when only the time or alarm changed.
+                if (repeat != initialRepeat) repeatRule = repeat.toRule()
+                if (end != initialEnd || repeatRule == null) repeatEnd = end.toPersisted()
                 showDatePicker = false
             },
             onShiftPatternRequested = { date ->

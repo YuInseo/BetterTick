@@ -41,6 +41,17 @@ class StyleSkinTest {
             val primary = skin.accent(dark) ?: TickBlue
             val accent = primary.readableOn(p.surface)
             val fill = p.labelFill(accent)
+            val card = p.surfaceVariant
+            for (ink in listOf(p.textPrimary, p.textSecondary)) {
+                assertTrue("duration info", contrast(ink.readableOn(card), card) >= 4.5)
+            }
+            for (ink in listOf(primary, p.textSecondary, p.textTertiary, Color.White, Color.Black)) {
+                assertTrue("all day switch", contrast(ink.controlOn(card), card) >= 3.0)
+            }
+            assertTrue("series change title", contrast(p.textPrimary, p.surface) >= 4.5)
+            assertTrue("series change scope", contrast(p.textSecondary.readableOn(p.surface), p.surface) >= 4.5)
+            assertTrue("series confirmation", contrast(accent, p.surface) >= 4.5)
+            assertTrue("invalid repeat end", contrast(OverdueRed.readableOn(p.surface), p.surface) >= 4.5)
             assertTrue(contrast(accent.readableOn(fill), fill) >= 4.5)
             assertTrue(contrast(p.textSecondary.readableOn(p.surface).readableOn(fill), fill) >= 4.5)
             assertTrue(contrast(skin.onAccent(dark).readableOn(primary), primary) >= 4.5)
