@@ -1152,6 +1152,45 @@ class EditorImeRegressionTest {
         compose.onNode(hasScrollToIndexAction()).assertIsDisplayed()
     }
 
+    @Test fun photoMarkerStaysOnItsDateWithoutMovingNumbersOrTasks() {
+        val week = (20..26).map { LocalDate.of(2026, 12, it) }
+        val day = week[5]
+        val album = CalendarAlbum(mapOf(day to listOf(
+            CalendarPhoto("first", day, "1"), CalendarPhoto("second", day, "1")
+        )), { null }) { _, _ -> }
+        val lookup = TaskDateLookup(mapOf(day to listOf(Task(id = "trip", title = "산책"))))
+        val visible = mutableStateOf(false)
+        val scale = mutableStateOf(1f)
+        var tapped: LocalDate? = null
+        compose.setContent {
+            val density = Density(LocalDensity.current.density, scale.value)
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides density,
+                LocalCalendarAlbum provides if (visible.value) album else null) {
+                BetterTickTheme {
+                    Box(Modifier.widthIn(max = 320.dp).padding(top = 36.dp)) {
+                        WeekRow(week, 0, listOf(week), day, day, lookup, { tapped = it })
+                    }
+                }
+            }
+        }
+        fun bounds(text: String) = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val marker = compose.onNodeWithContentDescription("사진 2장", useUnmergedTree = true)
+        for (font in listOf(1f, 1.3f, 2f)) {
+            compose.runOnIdle { scale.value = font; visible.value = false }
+            marker.assertDoesNotExist()
+            val date = bounds("25")
+            val task = bounds("산책")
+            compose.runOnIdle { visible.value = true; tapped = null }
+            val icon = marker.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue((date.center - bounds("25").center).getDistance() <= 1f)
+            assertEquals(task, bounds("산책"))
+            assertTrue(icon.center.x > date.center.x && icon.bottom < date.center.y)
+            assertTrue(icon.right <= (date.center.x + bounds("26").center.x) / 2 + 1f)
+            marker.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(day, tapped) }
+        }
+    }
+
     @Test fun monthWeekRowKeepsLeaveColorOnSelectedDateAndClearsItWhenLeaveIsRemoved() {
         val first = LocalDate.of(2026, 12, 13)
         val week = (0L..6L).map(first::plusDays)

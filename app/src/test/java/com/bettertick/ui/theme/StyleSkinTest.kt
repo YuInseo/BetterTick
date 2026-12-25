@@ -37,8 +37,8 @@ class StyleSkinTest {
             assertTrue(contrast(p.textPrimary, p.surfaceVariant) >= 4.5)
             assertTrue(contrast(p.textSecondary.readableOn(p.surface), p.surface) >= 4.5)
             assertTrue(contrast(p.textSecondary.readableOn(p.surfaceVariant), p.surfaceVariant) >= 3)
-            for (accent in listOfNotNull(skin.accent(dark), Color.White, Color.Black, Color(0xFFD5DBDB), TickBlue)) {
-                assertTrue(contrast(accent.readableOn(p.background), p.background) >= 3)
+            for (accent in listOfNotNull(skin.accent(dark), p.focusAccent, Color.White, Color.Black, Color(0xFFD5DBDB), TickBlue)) {
+                assertTrue("photo marker on $skin, dark=$dark", contrast(accent.readableOn(p.background), p.background) >= 4.5)
                 assertTrue(contrast(p.surface, accent.readableOn(p.surface)) >= 4.5)
             }
         }
