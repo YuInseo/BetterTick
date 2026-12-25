@@ -40,6 +40,11 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.MonthWithAgenda
+import com.bettertick.ui.screens.calendar.photos.CalendarAlbum
+import com.bettertick.ui.screens.calendar.photos.CalendarPhoto
+import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
+import com.bettertick.ui.screens.calendar.photos.PhotoViewer
+import com.bettertick.ui.screens.calendar.photos.calendarJpeg
 import com.bettertick.ui.screens.calendar.DragAwareWeekStrip
 import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
@@ -859,6 +864,64 @@ class EditorImeRegressionTest {
             assertEquals("배스", notes.first().grid?.rows?.single()?.values?.get("name"))
         }
         compose.onAllNodesWithText("연결할 데이터베이스").assertCountEquals(0)
+    }
+
+    @Test fun calendarPhotosStayOnTheirDayAndRequireConfirmationBeforeRemoval() {
+        val date = LocalDate.of(2026, 12, 25)
+        val photo = CalendarPhoto("fixture", date, "1")
+        val day = mutableStateOf(date)
+        val preview = mutableStateOf(false)
+        var opened: LocalDate? = null
+        var removed: CalendarPhoto? = null
+        val album = CalendarAlbum(mapOf(date to listOf(photo)), { com.bettertick.R.drawable.skin_peach_kitten }) { selected, id ->
+            opened = selected
+            preview.value = id != null
+        }
+        compose.setContent {
+            val large = Density(LocalDensity.current.density, fontScale = 2f)
+            androidx.compose.runtime.CompositionLocalProvider(LocalCalendarAlbum provides album, LocalDensity provides large) {
+                BetterTickTheme {
+                    SelectedDatePanel(emptyList(), day.value, {}, {},
+                        Modifier.widthIn(max = 320.dp).fillMaxSize(), onShowMonth = {})
+                    if (preview.value) PhotoViewer(listOf(photo), 0, album.image,
+                        onClose = { preview.value = false }, onRemove = { removed = it; preview.value = false })
+                }
+            }
+        }
+        val thumb = compose.onNodeWithContentDescription("12월 25일 사진 1 크게 보기")
+        thumb.assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("사진 삭제").performClick()
+        compose.onNodeWithText("취소").performClick()
+        compose.runOnIdle { assertNull(removed) }
+        compose.onNodeWithContentDescription("사진 삭제").performClick()
+        compose.onNodeWithText("휴지통으로 이동").performClick()
+        compose.runOnIdle { assertEquals(photo, removed); day.value = date.plusDays(1) }
+        thumb.assertDoesNotExist()
+        compose.onNodeWithContentDescription("사진 추가 및 관리").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(day.value, opened) }
+    }
+
+    @Test fun calendarPhotoImportKeepsTheSourceAndBoundsTheJpeg() {
+        val context = instrumentation.targetContext
+        val root = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File.createTempFile("sample-", ".png", root)
+        try {
+            val bitmap = Bitmap.createBitmap(2560, 1280, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+            val source = file.readBytes()
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+            val result = calendarJpeg(context.contentResolver, uri)
+            assertArrayEquals(source, file.readBytes())
+            val image = android.graphics.BitmapFactory.decodeByteArray(result, 0, result.size)
+            assertEquals(2048, image.width)
+            assertEquals(1024, image.height)
+            assertTrue(android.graphics.Color.red(image.getPixel(0, 0)) >= 250)
+            image.recycle()
+        } finally {
+            file.delete()
+        }
     }
 
     @Test fun selectedDayKeepsDateAndClockLabelsReadableWithLargeText() {

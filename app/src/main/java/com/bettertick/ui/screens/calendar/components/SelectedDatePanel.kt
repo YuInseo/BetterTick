@@ -30,6 +30,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.alpha
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -37,6 +39,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import com.bettertick.data.model.isShiftTask
 import androidx.compose.material.icons.outlined.CalendarViewMonth
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
+import com.bettertick.ui.screens.calendar.photos.PhotoStrip
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DragHandle
@@ -283,6 +288,8 @@ fun SelectedDatePanel(
     val insertBeforeId = insertAt?.let { others.getOrNull(it)?.id }
     val insertAfterId = if (insertAt == others.size) others.lastOrNull()?.id else null
 
+    val album = LocalCalendarAlbum.current
+    val photos = album?.byDay?.get(selectedDate).orEmpty()
     Column(modifier = modifier.fillMaxWidth()) {
         SelectedDateHeading(selectedDate, onShowMonth)
 
@@ -295,7 +302,7 @@ fun SelectedDatePanel(
                 // Bounded so the list scrolls instead of running off the bottom.
                 .weight(1f, fill = false)
         ) {
-            if (active.isEmpty() && done.isEmpty()) {
+            if (active.isEmpty() && done.isEmpty() && photos.isEmpty()) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     // Reserve space below the card so its last line can scroll clear of both actions.
                     val compact = maxHeight < 220.dp + with(LocalDensity.current) { 44.sp.toDp() }
@@ -310,7 +317,14 @@ fun SelectedDatePanel(
                     )
                 }
             } else {
+                val agendaState = rememberLazyListState()
+                // Drive can finish loading after the first task is already anchored at the top.
+                LaunchedEffect(selectedDate, photos.isNotEmpty()) {
+                    if (photos.isNotEmpty() && agendaState.firstVisibleItemIndex == 1 &&
+                        agendaState.firstVisibleItemScrollOffset == 0) agendaState.scrollToItem(0)
+                }
                 LazyColumn(
+                    state = agendaState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .onGloballyPositioned { c ->
@@ -320,6 +334,9 @@ fun SelectedDatePanel(
                     verticalArrangement = Arrangement.spacedBy(0.dp),
                     contentPadding = listPadding
                 ) {
+                    if (album != null && photos.isNotEmpty()) {
+                        item(key = "photos-$selectedDate") { PhotoStrip(photos, album) }
+                    }
                     itemsIndexed(shown, key = { _, task -> task.id }, contentType = { _, _ -> "active-task" }) { activeIdx, task ->
                         DisposableEffect(task.id) {
                             onDispose { rowBounds.remove(task.id) }
@@ -1008,11 +1025,21 @@ private fun SelectedDateHeading(date: LocalDate, onShowMonth: (() -> Unit)?) {
                 )
             }
         }
+        val album = LocalCalendarAlbum.current
+        if (album != null) {
+            androidx.compose.material3.IconButton(onClick = { album.open(date, null) }) {
+                Icon(Icons.Outlined.AddPhotoAlternate, "사진 추가 및 관리", tint = accent.readableOn(palette.background))
+            }
+        }
         if (onShowMonth == null) {
             Box(Modifier.weight(.5f).height(1.dp).background(DividerColor))
         } else {
             val fill = if (ThemeState.styleSkin.isCozy) palette.background else palette.labelFill(accent)
-            TextButton(
+            if (album != null && LocalDensity.current.fontScale > 1.3f) {
+                androidx.compose.material3.IconButton(onClick = onShowMonth) {
+                    Icon(Icons.Outlined.CalendarViewMonth, "월 보기", tint = accent.readableOn(palette.background))
+                }
+            } else TextButton(
                 onClick = onShowMonth,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(12.dp),
