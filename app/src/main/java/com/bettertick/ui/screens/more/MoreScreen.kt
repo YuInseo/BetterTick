@@ -23,7 +23,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.BeachAccess
+import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -77,6 +82,7 @@ import com.bettertick.ui.theme.skinHeader
 import com.bettertick.update.AppUpdater
 import com.bettertick.update.AutoUpdates
 import com.bettertick.ui.screens.calendar.OptionSwitchRow
+import com.bettertick.ui.screens.tasks.LeavePrefs
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,7 +98,8 @@ fun MoreScreen(
     onNavigateToSmartLists: () -> Unit = {},
     onNavigateToDateTime: () -> Unit = {},
     onNavigateToSounds: () -> Unit = {},
-    onNavigateToGeneral: () -> Unit = {}
+    onNavigateToGeneral: () -> Unit = {},
+    onOpenCategory: (SettingsCategory) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -143,7 +150,23 @@ fun MoreScreen(
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             SettingsCard { ProfileRow(userName, userPhotoUrl, onNavigateToAccount) }
-            SettingsCard { SettingsItem(Icons.Outlined.Tune, "일반", onNavigateToGeneral, showDivider = false) }
+            SettingsCard {
+                SettingsItem(Icons.Outlined.Tune, "일반", onNavigateToGeneral, showDivider = false,
+                    subtitle = "시작 화면 · 할 일 · 메모")
+            }
+
+            SettingsSectionLabel("회사와 근무")
+            SettingsCard {
+                SettingsItem(Icons.Outlined.Apartment, SettingsCategory.WORKPLACES.title,
+                    { onOpenCategory(SettingsCategory.WORKPLACES) }, showDivider = false,
+                    subtitle = LeavePrefs.workplaceOn(java.time.LocalDate.now())?.name ?: "현재 근무지 없음")
+                SettingsItem(Icons.Outlined.BeachAccess, SettingsCategory.LEAVE.title,
+                    { onOpenCategory(SettingsCategory.LEAVE) }, subtitle = "지급 기준 · 이월")
+                SettingsItem(Icons.Outlined.AccountBalanceWallet, SettingsCategory.PAY.title,
+                    { onOpenCategory(SettingsCategory.PAY) })
+                SettingsItem(Icons.Outlined.ViewAgenda, SettingsCategory.SHIFTS.title,
+                    { onOpenCategory(SettingsCategory.SHIFTS) })
+            }
 
             SettingsSectionLabel("화면과 목록")
             SettingsCard {
@@ -151,14 +174,15 @@ fun MoreScreen(
                     Icons.Outlined.Palette, "외관", onNavigateToAppearance, showDivider = false,
                     appearance = if (skin.isCozy) skin.label else ThemeState.themeName
                 )
+                SettingsItem(Icons.Outlined.Colorize, SettingsCategory.COLORS.title, { onOpenCategory(SettingsCategory.COLORS) })
                 SettingsItem(Icons.Outlined.ViewWeek, "탭 바", onNavigateToTabBar)
                 SettingsItem(Icons.Outlined.AutoAwesome, "스마트 목록", onNavigateToSmartLists)
+                SettingsItem(Icons.Outlined.Widgets, "위젯", onNavigateToWidgets)
             }
             SettingsSectionLabel("일정과 알림")
             SettingsCard {
                 SettingsItem(Icons.Outlined.AccessTime, "날짜 & 시간", onNavigateToDateTime, showDivider = false)
                 SettingsItem(Icons.Outlined.MusicNote, "사운드 & 알림", onNavigateToSounds)
-                SettingsItem(Icons.Outlined.Widgets, "위젯", onNavigateToWidgets)
             }
             SettingsSectionLabel("앱 관리")
             SettingsCard {
@@ -342,7 +366,10 @@ private fun SettingsItem(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = TextPrimary)
             if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary.readableOn(GroupedCard))
+                Text(subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading),
+                    color = TextSecondary.readableOn(GroupedCard),
+                    maxLines = if (checking) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             }
             if (stacked && appearance != null) ActiveAppearance(appearance)
         }
@@ -377,7 +404,7 @@ private fun SettingsChevron() {
 }
 
 @Composable
-private fun SettingsSectionLabel(title: String) {
+internal fun SettingsSectionLabel(title: String) {
     Text(
         title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
         color = TextSecondary.readableOn(GroupedBackground),

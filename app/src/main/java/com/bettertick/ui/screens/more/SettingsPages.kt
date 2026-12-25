@@ -8,6 +8,8 @@ import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -20,18 +22,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import com.bettertick.ui.components.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.ui.screens.calendar.OptionCard
@@ -49,7 +59,10 @@ import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.screens.tasks.TaskListPrefs
 import com.bettertick.ui.theme.AppPrefs
 import com.bettertick.ui.theme.DefaultDueDate
+import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.GroupedCard
+import com.bettertick.ui.theme.controlOn
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
@@ -77,17 +90,17 @@ fun <T> OptionChoiceRow(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+            val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f || label(value).length > 13
             Column(Modifier.weight(1f)) {
                 Text(title, fontSize = 16.sp, color = TextPrimary)
-                if (stacked) Text(label(value), fontSize = 14.sp, color = TextSecondary)
+                if (stacked) Text(label(value), fontSize = 14.sp, color = TextSecondary.readableOn(GroupedCard))
                 if (subtitle != null) {
                     Spacer(Modifier.height(2.dp))
-                    Text(subtitle, fontSize = 12.sp, color = TextTertiary, lineHeight = 17.sp)
+                    Text(subtitle, fontSize = 12.sp, color = TextTertiary.readableOn(GroupedCard), lineHeight = 17.sp)
                 }
             }
-            if (!stacked) Text(label(value), fontSize = 14.sp, color = TextSecondary)
-            Icon(Icons.Default.KeyboardArrowDown, null, tint = TextTertiary, modifier = Modifier.size(20.dp))
+            if (!stacked) Text(label(value), fontSize = 14.sp, color = TextSecondary.readableOn(GroupedCard))
+            Icon(Icons.Default.KeyboardArrowDown, null, tint = TextTertiary.controlOn(GroupedCard), modifier = Modifier.size(20.dp))
         }
         Box(Modifier.align(Alignment.TopEnd)) {
             DropdownMenu(
@@ -98,8 +111,8 @@ fun <T> OptionChoiceRow(
                 options.forEach { o ->
                     val sel = o == value
                     DropdownMenuItem(
-                        text = { Text(label(o), color = if (sel) ThemeState.accentColor else TextPrimary) },
-                        trailingIcon = { if (sel) Icon(Icons.Default.Check, null, tint = ThemeState.accentColor) },
+                        text = { Text(label(o), color = if (sel) ThemeState.accentColor.readableOn(GroupedCard) else TextPrimary) },
+                        trailingIcon = { if (sel) Icon(Icons.Default.Check, null, tint = ThemeState.accentColor.controlOn(GroupedCard)) },
                         onClick = { onPick(o); open = false }
                     )
                 }
@@ -289,8 +302,101 @@ private fun ringtoneTitle(context: android.content.Context, uri: String?): Strin
 
 // ── 설정 > 일반 ──────────────────────────────────────────────────────────
 
+enum class SettingsCategory(val route: String, val title: String) {
+    WORKPLACES("settings_workplaces", "근무지 · 휴가 기록"),
+    LEAVE("settings_leave", "휴가 설정"),
+    PAY("salary_settings", "월급 · 가계부"),
+    SHIFTS("settings_shifts", "근무 블록 색상"),
+    COLORS("settings_colors", "내 색상"),
+    SWIPES("settings_swipes", "스와이프 동작"),
+    VARIABLES("settings_variables", "메모 변수")
+}
+
+@Composable
+internal fun SettingsCategoryScreen(
+    category: SettingsCategory,
+    onBack: () -> Unit,
+    onOpenLeave: (String, java.time.LocalDate) -> Unit
+) {
+    when (category) {
+        SettingsCategory.WORKPLACES -> WorkplacesScreen(onBack)
+        SettingsCategory.LEAVE -> LeaveOverviewScreen(onBack, onOpenLeave)
+        SettingsCategory.PAY -> SalarySettingsScreen(onBack)
+        SettingsCategory.VARIABLES -> com.bettertick.ui.screens.tasks.components.NoteVariableSettings(onBack)
+        SettingsCategory.SHIFTS -> OptionPage(category.title, onBack) {
+            SettingsHint("근무 종류를 눌러 달력, 위젯, 할 일 목록에 표시할 색을 고르세요.")
+            OptionCard {
+                var open by rememberSaveable { mutableStateOf<String?>(null) }
+                LeavePrefs.COLOR_KINDS.forEach { kind ->
+                    ShiftColorRow(kind, expanded = open == kind) { open = if (open == kind) null else kind }
+                }
+            }
+        }
+        SettingsCategory.COLORS -> OptionPage(category.title, onBack) {
+            SettingsHint("목록, 태그, 습관, 달력, 근무 블록과 테마에 함께 쓸 색을 모아두세요.")
+            OptionCard { UserColorsManager() }
+            SettingsHint("색을 누르면 목록에서 뺄 수 있어요. 이미 적용한 색은 유지돼요.")
+        }
+        SettingsCategory.SWIPES -> OptionPage(category.title, onBack) {
+            SettingsHint("할 일을 밀었을 때 나타나는 버튼을 순서대로 정해요.")
+            SettingsSectionLabel("오른쪽으로 밀 때")
+            SwipeChoices(TaskListPrefs.swipeRight, TaskListPrefs::updateSwipeRight)
+            SettingsSectionLabel("왼쪽으로 밀 때")
+            SwipeChoices(TaskListPrefs.swipeLeft, TaskListPrefs::updateSwipeLeft)
+        }
+    }
+}
+
+@Composable
+private fun SettingsHint(text: String) {
+    Text(text, fontSize = 13.sp, color = TextSecondary.readableOn(GroupedBackground), lineHeight = 19.sp,
+        modifier = Modifier.padding(horizontal = 4.dp))
+}
+
+@Composable
+private fun SwipeChoices(actions: List<SwipeAction>, update: (Int, SwipeAction) -> Unit) {
+    OptionCard {
+        actions.forEachIndexed { index, action ->
+            OptionChoiceRow(
+                title = "버튼 ${index + 1}", value = action, options = SwipeAction.entries,
+                label = { it.label }, onPick = { update(index, it) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LeaveOverviewScreen(onBack: () -> Unit, onOpenLeave: (String, java.time.LocalDate) -> Unit) {
+    // Viewing a previous employer's history must not redirect these shortcuts to its rules.
+    val workplace = LeavePrefs.currentWorkplace
+    if (LeavePrefs.editingId != workplace.id) {
+        LaunchedEffect(workplace.id) { LeavePrefs.selectEditing(workplace.id) }
+        return
+    }
+    val day = LeavePrefs.referenceDay()
+    OptionPage(SettingsCategory.LEAVE.title, onBack) {
+        SettingsSectionLabel(workplace.name)
+        OptionCard {
+            LeaveKinds.forEach { type ->
+                LeaveSummaryRow(type, day) { onOpenLeave(type, day) }
+            }
+        }
+        SettingsHint("휴가별로 지급 주기와 일수, 이월 여부를 정해요.")
+        SettingsSectionLabel("달력 표시")
+        OptionCard {
+            OptionSwitchRow(
+                title = "스케줄 보기 버튼",
+                subtitle = "달력 왼쪽 아래에서 남은 휴가를 바로 확인해요.",
+                checked = LeavePrefs.showScheduleButton,
+                onCheckedChange = LeavePrefs::updateShowScheduleButton
+            )
+        }
+    }
+}
+
 @Composable
 fun GeneralSettingsScreen(
+    onOpenCategory: (SettingsCategory) -> Unit,
     onBack: () -> Unit,
     onExportTasks: (() -> Unit)? = null,
     /** Gets the picked CSV's text; returns how many tasks were added. */
@@ -312,199 +418,71 @@ fun GeneralSettingsScreen(
         }
         android.widget.Toast.makeText(importContext, message, android.widget.Toast.LENGTH_LONG).show()
     }
-    var leaveType by remember { mutableStateOf<String?>(null) }
-    var showWorkplaces by remember { mutableStateOf(false) }
-    var showSalary by remember { mutableStateOf(false) }
-    var showVariables by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    if (showVariables) {
-        androidx.activity.compose.BackHandler { showVariables = false }
-        com.bettertick.ui.screens.tasks.components.NoteVariableSettings { showVariables = false }
-        return
-    }
-    leaveType?.let { type ->
-        androidx.activity.compose.BackHandler { leaveType = null }
-        LeaveTypeSettingsScreen(type = type, onBack = { leaveType = null })
-        return
-    }
-    if (showSalary) {
-        androidx.activity.compose.BackHandler { showSalary = false }
-        SalarySettingsScreen(onBack = { showSalary = false })
-        return
-    }
-    if (showWorkplaces) {
-        androidx.activity.compose.BackHandler { showWorkplaces = false }
-        WorkplacesScreen(onBack = { showWorkplaces = false })
-        return
-    }
     val tabs = listOf(
         "tasks" to "할일", "calendar" to "캘린더", "matrix" to "아이젠하워 매트릭스",
         "focus" to "뽀모도로", "habits" to "습관", "money" to "가계부"
     )
     OptionPage(title = "일반", onBack = onBack) {
+        SettingsSectionLabel("앱 기본 설정")
         OptionCard {
             OptionChoiceRow(
                 title = "시작 화면",
-                subtitle = "앱을 열 때 처음 보여줄 탭",
                 value = AppPrefs.startTab,
                 options = tabs.map { it.first },
                 label = { key -> tabs.firstOrNull { it.first == key }?.second ?: key },
                 onPick = AppPrefs::updateStartTab
             )
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Text("언어", fontSize = 16.sp, color = TextPrimary)
+                Text("한국어 (시스템)", fontSize = 14.sp, color = TextSecondary.readableOn(GroupedCard))
+            }
         }
+        SettingsSectionLabel("할 일")
         OptionCard {
             OptionChoiceRow(
-                title = "새 할일의 기본 날짜",
+                title = "새 할 일의 기본 날짜",
                 value = AppPrefs.defaultDueDate,
                 options = DefaultDueDate.entries,
                 label = { it.label },
                 onPick = AppPrefs::updateDefaultDueDate
             )
             OptionSwitchRow(
-                title = "새 할일을 맨 위에 추가",
-                subtitle = "사용자 지정 정렬에서 새 할일을 목록 맨 위에 둡니다.",
+                title = "새 할 일을 맨 위에 추가",
+                subtitle = "사용자 지정 정렬에 적용돼요.",
                 checked = AppPrefs.newTaskOnTop,
                 onCheckedChange = AppPrefs::updateNewTaskOnTop
             )
-            OptionNavRow("메모 변수", subtitle = "월급이나 날짜에 이름을 붙여 할 일 메모에서 불러와요.") {
-                showVariables = true
+            OptionNavRow(SettingsCategory.SWIPES.title) { onOpenCategory(SettingsCategory.SWIPES) }
+        }
+        SettingsSectionLabel("메모")
+        OptionCard {
+            OptionNavRow(SettingsCategory.VARIABLES.title, subtitle = "월급이나 날짜를 메모에 연결해요.") {
+                onOpenCategory(SettingsCategory.VARIABLES)
             }
             OptionSwitchRow(
                 title = "하위 페이지 유지",
-                subtitle = "하위 페이지를 연 채로 닫으면, 다음에 그 할일을 열 때 그 하위 페이지가 다시 열립니다. 끄면 항상 상위 페이지부터 열립니다.",
+                subtitle = "할 일을 다시 열면 마지막으로 보던 페이지가 열려요.",
                 checked = AppPrefs.reopenLastSubPage,
                 onCheckedChange = AppPrefs::updateReopenLastSubPage
             )
         }
-        Text(
-            "휴가 일수 · ${LeavePrefs.currentWorkplace.name}",
-            fontSize = 13.sp, color = TextSecondary,
-            modifier = Modifier.padding(start = 20.dp)
-        )
-        OptionCard {
-            OptionNavRow(
-                "근무지 · 휴가 기록",
-                value = LeavePrefs.currentWorkplace.name,
-                subtitle = "회사마다 휴가 규칙을 따로 정하고, 회사별로 쓴 휴가를 봅니다."
-            ) { showWorkplaces = true }
-            OptionSwitchRow(
-                title = "스케줄 보기 버튼",
-                subtitle = "캘린더 화면 오른쪽 아래에 남은 휴가를 보는 버튼을 띄웁니다.",
-                checked = LeavePrefs.showScheduleButton,
-                onCheckedChange = { LeavePrefs.updateShowScheduleButton(it) }
-            )
-            val today = java.time.LocalDate.now()
-            listOf("지휴", "특휴", "연차", "병가").forEach { type ->
-                LeaveSummaryRow(type = type, today = today, onClick = {
-                    // The rows here are the current workplace's rules.
-                    LeavePrefs.selectEditing(LeavePrefs.currentWorkplace.id)
-                    leaveType = type
-                })
-            }
-        }
-        Text(
-            "근무(주/야/비/휴) 할일의 병가·지휴·연차 버튼에 남은 일수가 표시됩니다. 항목을 눌러 주기와 일수, 연도별 일수를 정하세요.",
-            fontSize = 13.sp, color = TextTertiary, lineHeight = 18.sp,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
-        Text(
-            "월급 · ${LeavePrefs.currentWorkplace.name}",
-            fontSize = 13.sp, color = TextSecondary,
-            modifier = Modifier.padding(start = 20.dp)
-        )
-        OptionCard {
-            val thisMonth = java.time.YearMonth.now()
-            val salaryRules = com.bettertick.ui.screens.tasks.SalaryPrefs.rulesIn(thisMonth)
-            OptionNavRow(
-                "월급 · 가계부",
-                value = if (salaryRules.isEmpty) "설정 안 함"
-                else com.bettertick.ui.screens.tasks.won(salaryRules.total(thisMonth)),
-                subtitle = "회사별 월급(매달·분기·매년·한 번·공제·달별 금액)과 용돈 같은 매달 고정 수입·지출을 정합니다."
-            ) { showSalary = true }
-        }
-        Text(
-            "근무 블록 색상",
-            fontSize = 13.sp, color = TextSecondary,
-            modifier = Modifier.padding(start = 20.dp)
-        )
-        OptionCard {
-            var open by remember { mutableStateOf<String?>(null) }
-            LeavePrefs.COLOR_KINDS.forEach { kind ->
-                ShiftColorRow(
-                    kind = kind,
-                    expanded = open == kind,
-                    onToggle = { open = if (open == kind) null else kind }
-                )
-            }
-        }
-        Text(
-            "달력·위젯·목록에서 근무 종류마다 쓰는 색입니다. 항목을 눌러 색을 고르세요.",
-            fontSize = 13.sp, color = TextTertiary, lineHeight = 18.sp,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
-        Text(
-            "색상 관리 · 내 색상",
-            fontSize = 13.sp, color = TextSecondary,
-            modifier = Modifier.padding(start = 20.dp)
-        )
-        OptionCard { UserColorsManager() }
-        Text(
-            "컬러 피커로 추가한 색은 목록·태그·습관·캘린더·근무 블록·테마 색 고르기에 모두 함께 나옵니다. 색을 누르면 삭제할 수 있어요.",
-            fontSize = 13.sp, color = TextTertiary, lineHeight = 18.sp,
-            modifier = Modifier.padding(horizontal = 20.dp)
-        )
-        Text(
-            "스와이프 동작",
-            fontSize = 13.sp, color = TextSecondary,
-            modifier = Modifier.padding(start = 20.dp)
-        )
-        OptionCard {
-            TaskListPrefs.swipeRight.forEachIndexed { i, a ->
-                OptionChoiceRow(
-                    title = "오른쪽으로 스와이프 ${i + 1}",
-                    subtitle = if (i == 0) "할일을 오른쪽으로 밀면 왼쪽에 나타나는 버튼" else null,
-                    value = a,
-                    options = SwipeAction.entries,
-                    label = { it.label },
-                    onPick = { TaskListPrefs.updateSwipeRight(i, it) }
-                )
-            }
-            TaskListPrefs.swipeLeft.forEachIndexed { i, a ->
-                OptionChoiceRow(
-                    title = "왼쪽으로 스와이프 ${i + 1}",
-                    subtitle = if (i == 0) "할일을 왼쪽으로 밀면 오른쪽에 나타나는 버튼" else null,
-                    value = a,
-                    options = SwipeAction.entries,
-                    label = { it.label },
-                    onPick = { TaskListPrefs.updateSwipeLeft(i, it) }
-                )
-            }
-        }
-        if (onExportTasks != null) {
+        if (onExportTasks != null || onImportTasks != null) {
+            SettingsSectionLabel("데이터")
             OptionCard {
-                OptionNavRow("할일 내보내기 (CSV)", value = "공유", onClick = onExportTasks)
+                if (onExportTasks != null) {
+                    OptionNavRow("할 일 내보내기", value = "CSV", onClick = onExportTasks)
+                }
                 if (onImportTasks != null) {
-                    OptionNavRow("할일 가져오기 (CSV)", value = "파일 선택") {
+                    OptionNavRow("할 일 가져오기", value = "CSV") {
                         importPicker.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
                     }
                 }
             }
         }
-        OptionCard {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
-            ) {
-                Text("언어", fontSize = 16.sp, color = TextPrimary, modifier = Modifier.weight(1f))
-                Text("한국어 (시스템)", fontSize = 14.sp, color = TextSecondary)
-                Spacer(Modifier.width(4.dp))
-            }
-        }
     }
 }
 
-
-// ── 설정 > 일반 > 색상 관리 ────────────────────────────────────────────────
+// ── 설정 > 내 색상 ────────────────────────────────────────────────
 
 /** 내 색상: add with the color picker, tap one to delete it. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -513,7 +491,7 @@ private fun UserColorsManager() {
     var adding by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Int?>(null) }
     val circle = androidx.compose.foundation.shape.CircleShape
-    androidx.compose.foundation.layout.FlowRow(
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -527,7 +505,7 @@ private fun UserColorsManager() {
                 .clickable { adding = true },
             contentAlignment = Alignment.Center
         ) {
-            Icon(androidx.compose.material.icons.Icons.Default.Add, contentDescription = "색 추가", tint = ThemeState.accentColor)
+            Icon(Icons.Default.Add, contentDescription = "색 추가", tint = ThemeState.accentColor.controlOn(GroupedCard))
         }
         com.bettertick.ui.theme.UserColors.colors.forEach { argb ->
             Box(
@@ -561,7 +539,7 @@ private fun UserColorsManager() {
     }
 }
 
-// ── 설정 > 일반 > 근무 블록 색상 ───────────────────────────────────────────
+// ── 설정 > 회사와 근무 > 근무 블록 색상 ───────────────────────────────────────────
 
 private val ShiftColorChoices: List<Long> = listOf(
     0xFFE5483F, 0xFFF2994A, 0xFFF2C94C, 0xFF8BC34A, 0xFF35B36A, 0xFF26A69A,
@@ -570,6 +548,7 @@ private val ShiftColorChoices: List<Long> = listOf(
 
 /** One shift kind: its name and current color; tapping opens the swatches. */
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun ShiftColorRow(kind: String, expanded: Boolean, onToggle: () -> Unit) {
     val circle = androidx.compose.foundation.shape.CircleShape
     val current = com.bettertick.ui.screens.tasks.components.shiftColor(kind) ?: ThemeState.accentColor
@@ -587,37 +566,36 @@ private fun ShiftColorRow(kind: String, expanded: Boolean, onToggle: () -> Unit)
                 fontSize = 16.sp, color = TextPrimary, modifier = Modifier.weight(1f)
             )
             if (custom) {
-                Text("직접 선택", fontSize = 13.sp, color = TextSecondary)
+                Text("직접 선택", fontSize = 13.sp, color = TextSecondary.readableOn(GroupedCard))
                 Spacer(Modifier.width(10.dp))
             }
             Box(Modifier.size(22.dp).background(current, circle))
+            Spacer(Modifier.width(8.dp))
+            Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                null, tint = TextSecondary.controlOn(GroupedCard), modifier = Modifier.size(20.dp))
         }
         if (expanded) {
             val choices = ShiftColorChoices +
                 com.bettertick.ui.theme.UserColors.colors.map { it.toLong() and 0xFFFFFFFFL }.filterNot { it in ShiftColorChoices }
-            choices.chunked(6).forEach { line ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
-                ) {
-                    line.forEach { argb ->
-                        val c = androidx.compose.ui.graphics.Color(argb)
-                        Box(
-                            Modifier
-                                .size(34.dp)
-                                .background(c, circle)
-                                .clickable { LeavePrefs.updateShiftColor(kind, argb.toInt()) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (c == current) {
-                                Icon(
-                                    Icons.Default.Check, contentDescription = "선택됨",
-                                    tint = androidx.compose.ui.graphics.Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                maxItemsInEachRow = 6,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center
+            ) {
+                choices.forEach { argb ->
+                    val c = Color(argb)
+                    val label = com.bettertick.ui.theme.UserColors.hex(argb.toInt())
+                    Box(
+                        Modifier.size(48.dp).clip(circle)
+                            .selectable(selected = c == current, role = Role.RadioButton) {
+                                LeavePrefs.updateShiftColor(kind, argb.toInt())
                             }
+                            .semantics { contentDescription = label }
+                            .padding(7.dp).background(c, circle),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (c == current) {
+                            Icon(Icons.Default.Check, null, tint = Color.White.readableOn(c), modifier = Modifier.size(20.dp))
                         }
                     }
                 }
@@ -625,7 +603,7 @@ private fun ShiftColorRow(kind: String, expanded: Boolean, onToggle: () -> Unit)
             Text(
                 "기본 색으로",
                 fontSize = 14.sp,
-                color = if (custom) ThemeState.accentColor else TextTertiary,
+                color = (if (custom) ThemeState.accentColor else TextTertiary).readableOn(GroupedCard),
                 modifier = Modifier
                     .clickable(enabled = custom) { LeavePrefs.updateShiftColor(kind, null) }
                     .padding(horizontal = 20.dp, vertical = 10.dp)
@@ -634,7 +612,7 @@ private fun ShiftColorRow(kind: String, expanded: Boolean, onToggle: () -> Unit)
     }
 }
 
-// ── 설정 > 일반 > 휴가 일수 ────────────────────────────────────────────────
+// ── 설정 > 회사와 근무 > 휴가 설정 ────────────────────────────────────────────────
 
 private fun daysLabel(type: String, days: Int): String {
     if (days <= 0) return "설정 안 함"
@@ -656,31 +634,25 @@ private fun LeaveSummaryRow(type: String, today: java.time.LocalDate, onClick: (
         LeavePeriod.SERVICE_YEAR -> LeavePrefs.serviceQuota(type, LeavePrefs.serviceYear(today)) != null
         else -> LeavePrefs.yearQuota(type, today.year) != null
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(type, fontSize = 16.sp, color = TextPrimary)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                (if (LeavePrefs.isAuto(type)) "빨간날 근무 자동 · " else "") +
-                    "${LeavePrefs.periodOf(type).label} · ${LeavePrefs.periodName(type, today)} ${formatLeaveDays(used)}일 사용" +
-                    (if (LeavePrefs.remaining(type, today) != null) " · ${LeavePrefs.remainingLabel(type, today)}" else "") +
-                    (if (custom) " · 기간별 별도 설정" else ""),
-                fontSize = 12.sp, color = TextTertiary
-            )
-        }
-        Text(when {
-            carried > 0 -> "총 ${formatLeaveDays(q + carried)}일"
-            LeavePrefs.remaining(type, today) != null && q == 0 -> "0일"
-            else -> daysLabel(type, q)
-        }, fontSize = 14.sp, color = TextSecondary)
-        Icon(Icons.Default.KeyboardArrowDown, null, tint = TextTertiary, modifier = Modifier.size(20.dp))
+    val remaining = LeavePrefs.remainingLabel(type, today)
+    val detail = listOfNotNull(
+        LeavePrefs.periodName(type, today),
+        if (LeavePrefs.isAuto(type)) "자동 계산" else null,
+        if (custom) "기간별 설정" else null,
+        if (LeavePrefs.carryEnabled(type, today) == true) "이월 사용" else null
+    ).joinToString(" · ")
+    val total = when {
+        carried > 0 -> "총 ${formatLeaveDays(q + carried)}일"
+        remaining != null && q == 0 -> "0일"
+        else -> daysLabel(type, q)
     }
+    val usage = when {
+        remaining != null -> "$total · ${formatLeaveDays(used)}일 사용"
+        used > 0 -> "${formatLeaveDays(used)}일 사용"
+        else -> null
+    }
+    OptionNavRow(type, value = remaining ?: "일수 설정",
+        subtitle = listOfNotNull(detail, usage).joinToString("\n"), onClick = onClick)
 }
 
 /** One leave kind: 주기, 기본 일수 and optional 연도별 일수. */

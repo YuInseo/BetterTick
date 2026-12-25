@@ -156,7 +156,7 @@ fun OptionCard(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 fun OptionNavRow(title: String, value: String? = null, subtitle: String? = null, onClick: () -> Unit) {
-    val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f
+    val stacked = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f || (value?.length ?: 0) > 13
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -167,17 +167,17 @@ fun OptionNavRow(title: String, value: String? = null, subtitle: String? = null,
         Column(Modifier.weight(1f).padding(end = 8.dp)) {
             Text(title, fontSize = 16.sp, color = TextPrimary)
             if (stacked && value != null) {
-                Text(value, fontSize = 14.sp, color = TextSecondary)
+                Text(value, fontSize = 14.sp, color = TextSecondary.readableOn(GroupedCard))
             }
             if (subtitle != null) {
-                Text(subtitle, fontSize = 12.sp, color = TextTertiary, lineHeight = 17.sp)
+                Text(subtitle, fontSize = 12.sp, color = TextTertiary.readableOn(GroupedCard), lineHeight = 17.sp)
             }
         }
         if (!stacked && value != null) {
-            Text(value, fontSize = 14.sp, color = TextSecondary)
+            Text(value, fontSize = 14.sp, color = TextSecondary.readableOn(GroupedCard))
             Spacer(Modifier.width(4.dp))
         }
-        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = TextTertiary, modifier = Modifier.size(22.dp))
+        Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = TextTertiary.controlOn(GroupedCard), modifier = Modifier.size(22.dp))
     }
 }
 
@@ -222,7 +222,7 @@ fun OptionSwitchRow(
             }
             if (subtitle != null) {
                 Spacer(Modifier.height(2.dp))
-                Text(subtitle, fontSize = 12.sp, color = TextTertiary, lineHeight = 16.sp)
+                Text(subtitle, fontSize = 12.sp, color = TextTertiary.readableOn(GroupedCard), lineHeight = 16.sp)
             }
         }
         Spacer(Modifier.width(12.dp))

@@ -61,6 +61,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bettertick.data.model.Task
+import com.bettertick.ui.screens.more.SettingsCategory
 import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.repository.putOverlayTask
 import com.bettertick.ui.screens.tasks.toTask
@@ -193,6 +194,7 @@ class EditorImeRegressionTest {
                         onSignOut = { signedOut = true },
                         onNavigateToAccount = { opened = "계정" },
                         onNavigateToGeneral = { opened = "일반" },
+                        onOpenCategory = { opened = it.title },
                         onNavigateToAppearance = { opened = "외관" },
                         onNavigateToTabBar = { opened = "탭 바" },
                         onNavigateToWidgets = { opened = "위젯" },
@@ -202,26 +204,34 @@ class EditorImeRegressionTest {
                     )
                 }
             }
-            compose.onNodeWithText("진주색").assertIsDisplayed()
+            snapshot("work_pearl")
+            compose.onNodeWithText("진주색").performScrollTo().assertIsDisplayed()
             compose.onNodeWithContentDescription("일반").assertDoesNotExist()
             snapshot("pearl")
             compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.PEACH) }
-            compose.onNodeWithText(StyleSkin.PEACH.label).assertIsDisplayed()
+            compose.onNodeWithText(displayName.value).performScrollTo()
+            snapshot("work_peach")
+            compose.onNodeWithText(StyleSkin.PEACH.label).performScrollTo().assertIsDisplayed()
             snapshot("peach")
             compose.runOnUiThread {
                 ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
                 ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
             }
-            compose.onNodeWithText(StyleSkin.LAVENDER.label).assertIsDisplayed()
+            compose.onNodeWithText(displayName.value).performScrollTo()
+            snapshot("work_lavender")
+            compose.onNodeWithText(StyleSkin.LAVENDER.label).performScrollTo().assertIsDisplayed()
             snapshot("lavender")
             compose.runOnUiThread {
                 displayName.value = "하늘의 작은 정원에서 보내는 하루"
                 ThemeState.applyStyleSkin(StyleSkin.SAGE)
             }
+            compose.onNodeWithText(displayName.value).performScrollTo()
             snapshot("long")
             compose.onNodeWithText(displayName.value).performClick()
             compose.runOnIdle { assertEquals("계정", opened) }
-            for (label in listOf("일반", "외관", "탭 바", "스마트 목록", "날짜 & 시간", "사운드 & 알림", "위젯")) {
+            compose.onNodeWithText("회사와 근무").performScrollTo().assertIsDisplayed()
+            for (label in listOf("근무지 · 휴가 기록", "휴가 설정", "월급 · 가계부", "근무 블록 색상", "내 색상",
+                "일반", "외관", "탭 바", "스마트 목록", "날짜 & 시간", "사운드 & 알림", "위젯")) {
                 compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
                 compose.runOnIdle { assertEquals(label, opened) }
             }
@@ -245,6 +255,124 @@ class EditorImeRegressionTest {
                 ThemeState.applyStyleSkin(oldSkin)
             }
         }
+    }
+
+    @Test fun settingsCategoriesKeepWorkAndGeneralControlsReachable() {
+        val prefs = com.bettertick.ui.screens.tasks.LeavePrefs
+        prefs.init(compose.activity.applicationContext)
+        val original = prefs.editingId
+        val now = LocalDate.now()
+        val company = prefs.addWorkplace("달빛 출판사", now.withDayOfMonth(1), null)
+        val page = mutableStateOf<SettingsCategory?>(null)
+        var leave: Pair<String, LocalDate>? = null
+        try {
+            prefs.selectEditing(company.id)
+            prefs.updateQuota("연차", 15)
+            prefs.selectEditing(original)
+            compose.setContent {
+                BetterTickTheme {
+                    val category = page.value
+                    if (category == null) {
+                        com.bettertick.ui.screens.more.GeneralSettingsScreen(
+                            onOpenCategory = { page.value = it }, onBack = {},
+                            onExportTasks = {}, onImportTasks = { 0 })
+                    } else {
+                        com.bettertick.ui.screens.more.SettingsCategoryScreen(
+                            category, onBack = { page.value = null }, onOpenLeave = { type, day -> leave = type to day })
+                    }
+                }
+            }
+            fun row(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+            fun back() = compose.onNodeWithContentDescription("뒤로").performClick()
+            fun snap(name: String) {
+                compose.onRoot().captureToImage()
+                capture("settings_$name")
+            }
+            row("시작 화면")
+            snap("general")
+            compose.onNodeWithText("월급 · 가계부").assertDoesNotExist()
+            compose.onNodeWithText("근무지 · 휴가 기록").assertDoesNotExist()
+            row("스와이프 동작").performClick()
+            row("오른쪽으로 밀 때")
+            row("왼쪽으로 밀 때")
+            snap("swipes")
+            back()
+            row("메모 변수").performClick()
+            row("변수 만들기")
+            back()
+            row("하위 페이지 유지")
+            row("할 일 내보내기")
+            row("할 일 가져오기")
+            compose.runOnIdle { page.value = SettingsCategory.WORKPLACES }
+            row("현재 근무지")
+            snap("employers")
+            row(company.name).performClick()
+            row("근무 시작일")
+            row("휴가 규칙")
+            row("연차").performClick()
+            compose.onNodeWithText("연차 · " + company.name).assertIsDisplayed()
+            back()
+            row("휴가 기록")
+            back()
+            row("근무지 추가")
+            compose.runOnIdle {
+                prefs.selectEditing(original)
+                page.value = SettingsCategory.LEAVE
+            }
+            row(company.name)
+            snap("leave")
+            compose.onNodeWithText("남은 휴가 이월").assertDoesNotExist()
+            listOf("지휴", "특휴", "연차", "병가").forEach { type ->
+                row(type).performClick()
+                compose.runOnIdle {
+                    assertEquals(type to now, leave)
+                    assertEquals(company.id, prefs.editingId)
+                }
+            }
+            row("스케줄 보기 버튼")
+            compose.runOnIdle { page.value = SettingsCategory.SHIFTS }
+            row("주간").performClick()
+            row("기본 색으로")
+            compose.onNodeWithContentDescription("#F2C94C").assertIsDisplayed()
+            snap("shifts")
+            prefs.COLOR_KINDS.forEach { row(com.bettertick.data.model.shiftKindName(it)) }
+            compose.runOnIdle { page.value = SettingsCategory.COLORS }
+            compose.onNodeWithContentDescription("색 추가").performScrollTo().assertIsDisplayed()
+        } finally {
+            compose.runOnIdle {
+                prefs.deleteWorkplace(company.id)
+                prefs.selectEditing(original)
+            }
+        }
+    }
+
+    @Test fun paySettingsSeparateWorkplaceAndRecurringMoney() {
+        var exited = false
+        compose.setContent {
+            BetterTickTheme {
+                com.bettertick.ui.screens.more.SettingsCategoryScreen(SettingsCategory.PAY,
+                    onBack = { exited = true }, onOpenLeave = { _, _ -> })
+            }
+        }
+        fun row(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+        fun back() = compose.onNodeWithContentDescription("뒤로").performClick()
+        row("월급날")
+        compose.onRoot().captureToImage()
+        capture("settings_pay")
+        val pages = listOf("지급과 공제" to "항목 추가", "군 복무 월급" to "군 복무 월급",
+            "월별 금액 수정" to "달 추가", "연간 미리보기" to "연간 합계",
+            "고정 수입·지출" to "고정 수입 추가 (용돈 등)")
+        for ((title, detail) in pages) {
+            row(title).performClick()
+            if (title == "군 복무 월급") {
+                compose.onNode(isToggleable()).performScrollTo().assertIsDisplayed()
+            } else row(detail)
+            back()
+            compose.runOnIdle { assertFalse(exited) }
+            compose.onNodeWithText("월급 · 가계부").assertIsDisplayed()
+        }
+        back()
+        compose.runOnIdle { assertTrue(exited) }
     }
 
     @Test fun colorPreviewReflectsSavedAccentAndKeepsChangesLocalUntilApply() {

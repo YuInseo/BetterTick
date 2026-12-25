@@ -1,5 +1,6 @@
 package com.bettertick.ui.screens.more
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +52,9 @@ import com.bettertick.ui.screens.tasks.SalaryRepeat
 import com.bettertick.ui.screens.tasks.quarterMonths
 import com.bettertick.ui.screens.tasks.won
 import com.bettertick.ui.theme.DividerColor
+import com.bettertick.ui.theme.GroupedBackground
+import com.bettertick.ui.theme.GroupedCard
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
@@ -59,13 +65,22 @@ internal val PayRed = Color(0xFFE5483F)
 
 internal fun ymLabel(m: YearMonth) = "${m.year}년 ${m.monthValue}월"
 
+private enum class PayPage(val title: String) {
+    HOME(SettingsCategory.PAY.title),
+    ITEMS("지급과 공제"),
+    MILITARY("군 복무 월급"),
+    MONTHS("월별 금액 수정"),
+    PREVIEW("연간 미리보기"),
+    RECURRING("고정 수입·지출")
+}
+
 /**
- * 설정 > 일반 > 월급. Each 근무지 has its own 월급날, items (매달 / 분기마다 /
+ * 설정 > 회사와 근무 > 월급. Each 근무지 has its own 월급날, items (매달 / 분기마다 /
  * 매년 정한 달 / 한 번만, each with an optional 기간) and 달별 총액 직접 입력.
  */
 @Composable
 fun SalarySettingsScreen(onBack: () -> Unit) {
-    var wpId by remember { mutableStateOf(SalaryPrefs.workplaceFor(YearMonth.now())?.id ?: LeavePrefs.currentWorkplace.id) }
+    var wpId by rememberSaveable { mutableStateOf(SalaryPrefs.workplaceFor(YearMonth.now())?.id ?: LeavePrefs.currentWorkplace.id) }
     if (LeavePrefs.workplaces.none { it.id == wpId }) wpId = LeavePrefs.currentWorkplace.id
     val wp = LeavePrefs.workplaces.first { it.id == wpId }
     val rules = SalaryPrefs.rulesFor(wpId)
@@ -74,207 +89,242 @@ fun SalarySettingsScreen(onBack: () -> Unit) {
     var editPayday by remember { mutableStateOf(false) }
     var pickOverrideMonth by remember { mutableStateOf(false) }
     var editOverride by remember { mutableStateOf<YearMonth?>(null) }
-    var previewYear by remember { mutableStateOf(YearMonth.now().year) }
+    var previewYear by rememberSaveable { mutableStateOf(YearMonth.now().year) }
     var addRecurring by remember { mutableStateOf<Boolean?>(null) }
     var editRecurring by remember { mutableStateOf<com.bettertick.ui.screens.tasks.RecurringMoney?>(null) }
     var pickEnlist by remember { mutableStateOf(false) }
     var editRank by remember { mutableStateOf<Int?>(null) } // -1 = 새 계급
     val mil = rules.military
 
-    OptionPage(title = "월급 · 가계부", onBack = onBack) {
-        PaySectionLabel("근무지")
-        OptionCard {
-            OptionChoiceRow(
-                title = "설정할 근무지",
-                subtitle = wp.rangeLabel,
-                value = wpId,
-                options = LeavePrefs.workplaces.sortedByDescending { it.start ?: java.time.LocalDate.MIN }.map { it.id },
-                label = { id -> LeavePrefs.workplaces.firstOrNull { it.id == id }?.name ?: id },
-                onPick = { wpId = it }
-            )
-            OptionNavRow(
-                "월급날",
-                value = if (rules.payday >= 31) "매달 말일" else "매달 ${rules.payday}일"
-            ) { editPayday = true }
-        }
-
-        PaySectionLabel("군 복무 월급")
-        OptionCard {
-            OptionSwitchRow(
-                title = "군 복무 월급",
-                subtitle = if (mil.enabled) "끄면 계급 설정은 남고 월급 계산에서만 빠집니다."
-                else "군 복무·사회복무요원이면 켜세요. 입대일로 계급별 월급을 달마다 계산합니다.",
-                checked = mil.enabled,
-                onCheckedChange = { on ->
-                    // 입대일이 없으면 이 근무지의 시작일을 입대일로 쓴다.
-                    val enlist = mil.enlist ?: wp.start
-                    SalaryPrefs.updateMilitary(wpId) { it.copy(enabled = on, enlist = enlist) }
-                    if (on && enlist == null) pickEnlist = true
+    var page by rememberSaveable(wpId) { mutableStateOf(PayPage.HOME) }
+    val pages = rememberSaveableStateHolder()
+    fun open(destination: PayPage) { page = destination }
+    val back: () -> Unit = { if (page == PayPage.HOME) onBack() else open(PayPage.HOME) }
+    BackHandler(enabled = page != PayPage.HOME, onBack = back)
+    pages.SaveableStateProvider(page.name) {
+        OptionPage(title = page.title, onBack = back) {
+            if (page != PayPage.HOME && page != PayPage.RECURRING) SettingsSectionLabel(wp.name)
+            when (page) {
+                PayPage.HOME -> {
+                    OptionCard {
+                        OptionChoiceRow(
+                            title = "설정할 근무지",
+                            subtitle = wp.rangeLabel,
+                            value = wpId,
+                            options = LeavePrefs.workplaces.sortedByDescending { it.start ?: java.time.LocalDate.MIN }.map { it.id },
+                            label = { id -> LeavePrefs.workplaces.firstOrNull { it.id == id }?.name ?: id },
+                            onPick = { wpId = it }
+                        )
+                        OptionNavRow(
+                            "월급날",
+                            value = if (rules.payday >= 31) "매달 말일" else "매달 ${rules.payday}일"
+                        ) { editPayday = true }
+                    }
+                    val month = YearMonth.now()
+                    val recurring = com.bettertick.ui.screens.tasks.MoneyPrefs.book.recurring
+                    SettingsSectionLabel("월급 관리")
+                    OptionCard {
+                        OptionNavRow(PayPage.ITEMS.title,
+                            value = if (rules.items.isEmpty()) null else "${rules.items.size}개",
+                            subtitle = "기본급 · 수당 · 세금") { open(PayPage.ITEMS) }
+                        OptionNavRow(PayPage.MILITARY.title, value = when {
+                            !mil.enabled -> "사용 안 함"
+                            mil.enlist == null -> "입대일 필요"
+                            else -> mil.rankIn(month)?.name ?: "사용 중"
+                        }) { open(PayPage.MILITARY) }
+                        OptionNavRow(PayPage.MONTHS.title, subtitle = "실제 받은 금액이 다른 달만 수정해요.") {
+                            open(PayPage.MONTHS)
+                        }
+                        OptionNavRow(PayPage.PREVIEW.title,
+                            subtitle = if (rules.isEmpty) "월별 · 분기별 합계"
+                            else "${month.monthValue}월 예상 월급 · ${won(rules.total(month))}") { open(PayPage.PREVIEW) }
+                    }
+                    SettingsSectionLabel("가계부")
+                    OptionCard {
+                        OptionNavRow(PayPage.RECURRING.title, value = if (recurring.isEmpty()) null else "${recurring.size}개",
+                            subtitle = "근무지와 관계없이 매달 반복돼요.") { open(PayPage.RECURRING) }
+                    }
                 }
-            )
-            if (mil.enabled) {
-                val presets = listOf(
-                    "육군·해병대 18개월" to listOf(2, 6, 6, 4),
-                    "해군 20개월" to listOf(2, 6, 6, 6),
-                    "공군·사회복무요원 21개월" to listOf(2, 6, 6, 7)
-                )
-                val currentPreset = presets.firstOrNull { (_, months) ->
-                    mil.ranks.map { it.months } == months
-                }?.first ?: "직접 설정 (${mil.totalMonths}개월)"
-                OptionChoiceRow(
-                    title = "복무 형태",
-                    value = currentPreset,
-                    options = presets.map { it.first },
-                    label = { it },
-                    onPick = { name ->
-                        val months = presets.first { it.first == name }.second
-                        SalaryPrefs.updateMilitary(wpId) { m ->
-                            val base = if (m.ranks.size == months.size) m.ranks
-                            else com.bettertick.ui.screens.tasks.DefaultMilitaryRanks
-                            m.copy(ranks = base.mapIndexed { i, r -> r.copy(months = months[i]) })
+                PayPage.ITEMS -> {
+                    OptionCard {
+                        if (rules.items.isEmpty()) {
+                            Text(
+                                "기본급, 수당, 분기 상여, 명절 상여, 세금·보험 공제를 항목으로 추가하세요.",
+                                fontSize = 13.sp, color = TextSecondary.readableOn(GroupedCard), lineHeight = 18.sp,
+                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                            )
+                        }
+                        rules.items.forEach { item ->
+                            PayRow(
+                                title = item.name,
+                                subtitle = item.scheduleLabel,
+                                amount = item.signed,
+                                onClick = { editItem = item }
+                            )
+                        }
+                        OptionNavRow("항목 추가") { editItem = SalaryItem(id = "", name = "", amount = 0) }
+                    }
+                    PayHint("매달: 기본급처럼 매달 나오는 돈 (시작·끝 달을 정하면 그 기간만). 분기마다: 분기의 첫째·둘째·셋째 달. 매년 정한 달: 명절 상여처럼 해마다 같은 달. 한 번만: 그 달에만.")
+                }
+                PayPage.MILITARY -> {
+                    OptionCard {
+                        OptionSwitchRow(
+                            title = "계급별 월급 계산",
+                            subtitle = if (mil.enabled) "끄면 계급 설정은 남고 월급 계산에서만 빠집니다."
+                            else "군 복무·사회복무요원이면 켜세요. 입대일로 계급별 월급을 달마다 계산합니다.",
+                            checked = mil.enabled,
+                            onCheckedChange = { on ->
+                                // 입대일이 없으면 이 근무지의 시작일을 입대일로 쓴다.
+                                val enlist = mil.enlist ?: wp.start
+                                SalaryPrefs.updateMilitary(wpId) { it.copy(enabled = on, enlist = enlist) }
+                                if (on && enlist == null) pickEnlist = true
+                            }
+                        )
+                        if (mil.enabled) {
+                            val presets = listOf(
+                                "육군·해병대 18개월" to listOf(2, 6, 6, 4),
+                                "해군 20개월" to listOf(2, 6, 6, 6),
+                                "공군·사회복무요원 21개월" to listOf(2, 6, 6, 7)
+                            )
+                            val currentPreset = presets.firstOrNull { (_, months) ->
+                                mil.ranks.map { it.months } == months
+                            }?.first ?: "직접 설정 (${mil.totalMonths}개월)"
+                            OptionChoiceRow(
+                                title = "복무 형태",
+                                value = currentPreset,
+                                options = presets.map { it.first },
+                                label = { it },
+                                onPick = { name ->
+                                    val months = presets.first { it.first == name }.second
+                                    SalaryPrefs.updateMilitary(wpId) { m ->
+                                        val base = if (m.ranks.size == months.size) m.ranks
+                                        else com.bettertick.ui.screens.tasks.DefaultMilitaryRanks
+                                        m.copy(ranks = base.mapIndexed { i, r -> r.copy(months = months[i]) })
+                                    }
+                                }
+                            )
+                            OptionNavRow("입대일", value = mil.enlist?.toString() ?: "설정 안 함") { pickEnlist = true }
+                            mil.discharge?.let { end ->
+                                val today = java.time.LocalDate.now()
+                                val left = java.time.temporal.ChronoUnit.DAYS.between(today, end)
+                                PayInfoRow("전역일 (자동)", "$end" + if (left >= 0) " · D-$left" else " · 전역")
+                                val now = mil.rankIn(YearMonth.from(today))
+                                val next = mil.rankStarts().firstOrNull { it.second.isAfter(today) }
+                                if (now != null) {
+                                    PayInfoRow(
+                                        "지금 계급",
+                                        now.name + (next?.let { " · ${it.second} ${it.first.name} 진급" } ?: "")
+                                    )
+                                }
+                            }
+                            PayDivider()
+                            val starts = mil.rankStarts().map { it.second }
+                            mil.ranks.forEachIndexed { i, r ->
+                                OptionNavRow(
+                                    r.name,
+                                    value = won(r.pay),
+                                    subtitle = "${r.months}개월" + (starts.getOrNull(i)?.let { " · ${it}부터" } ?: "")
+                                ) { editRank = i }
+                            }
+                            OptionNavRow("계급 추가") { editRank = -1 }
+                            OptionSwitchRow(
+                                title = "입대·전역한 달은 일할 계산",
+                                subtitle = "그 달에 복무한 날수만큼만 받습니다.",
+                                checked = mil.prorate,
+                                onCheckedChange = { on -> SalaryPrefs.updateMilitary(wpId) { it.copy(prorate = on) } }
+                            )
+                            OptionNavRow("기본값으로 (육군 18개월 · 2025년 봉급)") {
+                                SalaryPrefs.updateMilitary(wpId) { it.copy(ranks = com.bettertick.ui.screens.tasks.DefaultMilitaryRanks) }
+                            }
                         }
                     }
-                )
-                OptionNavRow("입대일", value = mil.enlist?.toString() ?: "설정 안 함") { pickEnlist = true }
-                mil.discharge?.let { end ->
-                    val today = java.time.LocalDate.now()
-                    val left = java.time.temporal.ChronoUnit.DAYS.between(today, end)
-                    PayInfoRow("전역일 (자동)", "$end" + if (left >= 0) " · D-$left" else " · 전역")
-                    val now = mil.rankIn(YearMonth.from(today))
-                    val next = mil.rankStarts().firstOrNull { it.second.isAfter(today) }
-                    if (now != null) {
-                        PayInfoRow(
-                            "지금 계급",
-                            now.name + (next?.let { " · ${it.second} ${it.first.name} 진급" } ?: "")
-                        )
+                    if (mil.enabled) {
+                        PayHint("입대한 달이 이병 1개월째이고, 다음 계급은 그 개월 수를 채운 뒤 1일에 진급합니다. 기본값(이병 75만·일병 90만·상병 120만·병장 150만, 2·6·6·4개월)은 직접 고칠 수 있어요. 복무 형태를 고르거나, 진급 누락 등은 계급별 개월 수를 직접 바꾸세요. 이 근무지 기간은 입대일~전역일로 맞춰집니다.")
                     }
                 }
-                PayDivider()
-                val starts = mil.rankStarts().map { it.second }
-                mil.ranks.forEachIndexed { i, r ->
-                    OptionNavRow(
-                        r.name,
-                        value = won(r.pay),
-                        subtitle = "${r.months}개월" + (starts.getOrNull(i)?.let { " · ${it}부터" } ?: "")
-                    ) { editRank = i }
-                }
-                OptionNavRow("계급 추가") { editRank = -1 }
-                OptionSwitchRow(
-                    title = "입대·전역한 달은 일할 계산",
-                    subtitle = "그 달에 복무한 날수만큼만 받습니다.",
-                    checked = mil.prorate,
-                    onCheckedChange = { on -> SalaryPrefs.updateMilitary(wpId) { it.copy(prorate = on) } }
-                )
-                OptionNavRow("기본값으로 (육군 18개월 · 2025년 봉급)") {
-                    SalaryPrefs.updateMilitary(wpId) { it.copy(ranks = com.bettertick.ui.screens.tasks.DefaultMilitaryRanks) }
-                }
-            }
-        }
-        if (mil.enabled) {
-            PayHint("입대한 달이 이병 1개월째이고, 다음 계급은 그 개월 수를 채운 뒤 1일에 진급합니다. 기본값(이병 75만·일병 90만·상병 120만·병장 150만, 2·6·6·4개월)은 직접 고칠 수 있어요. 복무 형태를 고르거나, 진급 누락 등은 계급별 개월 수를 직접 바꾸세요. 이 근무지 기간은 입대일~전역일로 맞춰집니다.")
-        }
-
-        PaySectionLabel("항목 · 지급과 공제")
-        OptionCard {
-            if (rules.items.isEmpty()) {
-                Text(
-                    "기본급, 수당, 분기 상여, 명절 상여, 세금·보험 공제를 항목으로 추가하세요.",
-                    fontSize = 13.sp, color = TextTertiary, lineHeight = 18.sp,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                )
-            }
-            rules.items.forEach { item ->
-                PayRow(
-                    title = item.name,
-                    subtitle = item.scheduleLabel,
-                    amount = item.signed,
-                    onClick = { editItem = item }
-                )
-            }
-            OptionNavRow("항목 추가") { editItem = SalaryItem(id = "", name = "", amount = 0) }
-        }
-        PayHint("매달: 기본급처럼 매달 나오는 돈 (시작·끝 달을 정하면 그 기간만). 분기마다: 분기의 첫째·둘째·셋째 달. 매년 정한 달: 명절 상여처럼 해마다 같은 달. 한 번만: 그 달에만.")
-
-        PaySectionLabel("달별 직접 입력")
-        OptionCard {
-            rules.monthOverrides.keys.sortedDescending().forEach { m ->
-                PayRow(
-                    title = ymLabel(m),
-                    subtitle = "항목 합계 ${won(rules.autoTotal(m))} 대신",
-                    amount = rules.monthOverrides.getValue(m),
-                    onClick = { editOverride = m }
-                )
-            }
-            OptionNavRow("달 추가") { pickOverrideMonth = true }
-        }
-        PayHint("실제로 받은 금액이 다르면 그 달만 총액을 직접 넣으세요. 항목 계산 대신 이 금액을 씁니다.")
-
-        PaySectionLabel("매달 고정 수입·지출 (용돈·월세·구독)")
-        OptionCard {
-            com.bettertick.ui.screens.tasks.MoneyPrefs.book.recurring.forEach { r ->
-                PayRow(
-                    title = r.name,
-                    subtitle = "${r.category} · ${r.scheduleLabel}",
-                    amount = r.signed,
-                    onClick = { editRecurring = r }
-                )
-            }
-            OptionNavRow("고정 수입 추가 (용돈 등)") { addRecurring = true }
-            OptionNavRow("고정 지출 추가 (월세·통신비 등)") { addRecurring = false }
-        }
-        PayHint("근무지와 상관없이 매달 들어오고 나가는 돈입니다. 한 번뿐인 수입·지출은 '가계부' 탭에서 바로 추가하세요.")
-
-        PaySectionLabel("미리보기")
-        OptionCard {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { previewYear-- }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "이전 해", tint = TextSecondary)
-                }
-                Text(
-                    "${previewYear}년 · ${wp.name}",
-                    fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary,
-                    textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
-                )
-                IconButton(onClick = { previewYear++ }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "다음 해", tint = TextSecondary)
-                }
-            }
-            (1..4).forEach { q ->
-                val months = quarterMonths(previewYear, q)
-                PayDivider()
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("${q}분기", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary, modifier = Modifier.weight(1f))
-                    Text(won(months.sumOf { rules.total(it) }), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                }
-                months.forEach { m ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 36.dp, end = 20.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "${m.monthValue}월" + if (rules.override(m) != null) " · 직접 입력" else "",
-                            fontSize = 13.sp, color = TextSecondary, modifier = Modifier.weight(1f)
-                        )
-                        Text(won(rules.total(m)), fontSize = 13.sp, color = TextSecondary)
+                PayPage.MONTHS -> {
+                    OptionCard {
+                        rules.monthOverrides.keys.sortedDescending().forEach { m ->
+                            PayRow(
+                                title = ymLabel(m),
+                                subtitle = "항목 합계 ${won(rules.autoTotal(m))} 대신",
+                                amount = rules.monthOverrides.getValue(m),
+                                onClick = { editOverride = m }
+                            )
+                        }
+                        OptionNavRow("달 추가") { pickOverrideMonth = true }
                     }
+                    PayHint("실제로 받은 금액이 다르면 그 달만 총액을 직접 넣으세요. 항목 계산 대신 이 금액을 씁니다.")
+                }
+                PayPage.PREVIEW -> {
+                    OptionCard {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { previewYear-- }) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "이전 해", tint = TextSecondary)
+                            }
+                            Text(
+                                "${previewYear}년 · ${wp.name}",
+                                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary,
+                                textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
+                            )
+                            IconButton(onClick = { previewYear++ }) {
+                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "다음 해", tint = TextSecondary)
+                            }
+                        }
+                        (1..4).forEach { q ->
+                            val months = quarterMonths(previewYear, q)
+                            PayDivider()
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${q}분기", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary, modifier = Modifier.weight(1f))
+                                Text(won(months.sumOf { rules.total(it) }), fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                            }
+                            months.forEach { m ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(start = 36.dp, end = 20.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "${m.monthValue}월" + if (rules.override(m) != null) " · 직접 입력" else "",
+                                        fontSize = 13.sp, color = TextSecondary, modifier = Modifier.weight(1f)
+                                    )
+                                    Text(won(rules.total(m)), fontSize = 13.sp, color = TextSecondary)
+                                }
+                            }
+                        }
+                        PayDivider()
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("연간 합계", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextPrimary, modifier = Modifier.weight(1f))
+                            Text(
+                                won((1..12).sumOf { rules.total(YearMonth.of(previewYear, it)) }),
+                                fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ThemeState.accentColor.readableOn(GroupedCard)
+                            )
+                        }
+                    }
+                    PayHint("이 근무지 규칙만으로 계산한 금액입니다. 근무 기간 밖의 달은 '가계부' 탭에서 0원으로 나옵니다.")
+                }
+                PayPage.RECURRING -> {
+                    OptionCard {
+                        com.bettertick.ui.screens.tasks.MoneyPrefs.book.recurring.forEach { r ->
+                            PayRow(
+                                title = r.name,
+                                subtitle = "${r.category} · ${r.scheduleLabel}",
+                                amount = r.signed,
+                                onClick = { editRecurring = r }
+                            )
+                        }
+                        OptionNavRow("고정 수입 추가 (용돈 등)") { addRecurring = true }
+                        OptionNavRow("고정 지출 추가 (월세·통신비 등)") { addRecurring = false }
+                    }
+                    PayHint("근무지와 상관없이 매달 들어오고 나가는 돈입니다. 한 번뿐인 수입·지출은 '가계부' 탭에서 바로 추가하세요.")
                 }
             }
-            PayDivider()
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("연간 합계", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = TextPrimary, modifier = Modifier.weight(1f))
-                Text(
-                    won((1..12).sumOf { rules.total(YearMonth.of(previewYear, it)) }),
-                    fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ThemeState.accentColor
-                )
-            }
         }
-        PayHint("이 근무지 규칙만으로 계산한 금액입니다. 근무 기간 밖의 달은 '가계부' 탭에서 0원으로 나옵니다.")
     }
 
     addRecurring?.let { inc ->
@@ -351,15 +401,10 @@ fun SalarySettingsScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun PaySectionLabel(text: String) {
-    Text(text, fontSize = 13.sp, color = TextSecondary, modifier = Modifier.padding(start = 20.dp))
-}
-
-@Composable
 private fun PayHint(text: String) {
     Text(
-        text, fontSize = 13.sp, color = TextTertiary, lineHeight = 18.sp,
-        modifier = Modifier.padding(horizontal = 20.dp)
+        text, fontSize = 13.sp, color = TextSecondary.readableOn(GroupedBackground), lineHeight = 19.sp,
+        modifier = Modifier.padding(horizontal = 6.dp)
     )
 }
 
