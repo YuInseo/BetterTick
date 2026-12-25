@@ -21,8 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Photo
+import androidx.compose.ui.res.painterResource
+import com.bettertick.R
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -425,12 +425,18 @@ private fun DayCell(
         Spacer(modifier = Modifier.height(4.dp))
         // Keep the same badge box in both states so the day cell
         // never shifts when the "4월" chip appears — only the text swaps.
-        Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
-            val count = LocalCalendarAlbum.current?.byDay?.get(date)?.size ?: 0
-            val compact = count > 0 && LocalDensity.current.fontScale > 1.4f
+        val count = LocalCalendarAlbum.current?.byDay?.get(date)?.size ?: 0
+        val markerSize = when {
+            count == 0 -> 0.dp
+            LocalDensity.current.fontScale > 1.6f -> 10.dp
+            LocalDensity.current.fontScale > 1.2f -> 12.dp
+            else -> 14.dp
+        }
+        // Anchor the photo to the date's corner, independent of the column width.
+        // The four dp above the badge are already reserved in every week row.
+        Box(Modifier.width(badgeWidth + markerSize).height(30.dp), contentAlignment = Alignment.Center) {
             Box(
                 modifier = Modifier
-                    .offset(x = if (compact) (-2).dp else 0.dp)
                     .size(width = badgeWidth, height = 30.dp)
                     .then(
                         when {
@@ -470,12 +476,12 @@ private fun DayCell(
                 )
             }
             if (count > 0) {
-                Icon(Icons.Outlined.Photo, "사진 ${count}장",
+                Icon(painterResource(R.drawable.ic_calendar_photo_mark), "사진 ${count}장",
                     modifier = Modifier.align(Alignment.TopEnd)
-                        .offset(y = if (compact) (-4).dp else 0.dp)
-                        .size(if (compact) 9.dp else 11.dp)
-                        .background(palette.background, RoundedCornerShape(3.dp)),
-                    tint = primary.readableOn(palette.background))
+                        .offset(y = (-4).dp)
+                        .size(markerSize)
+                        .background(palette.background, RoundedCornerShape(32)),
+                    tint = dateAccent.readableOn(palette.background))
             }
         }
 

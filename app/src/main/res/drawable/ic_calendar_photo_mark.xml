@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="14dp"
+    android:height="14dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <!-- The sun and hills reveal the same background as the rim. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M5,2.25H11Q14.5,2.25 14.5,5.75V10.25Q14.5,13.75 11,13.75H5Q1.5,13.75 1.5,10.25V5.75Q1.5,2.25 5,2.25Z
+            M4,5.75a1.35,1.35 0,1 0,2.7 0a1.35,1.35 0,1 0,-2.7 0Z
+            M3.25,10.55L5.3,8.55Q5.85,8 6.42,8.53L7.38,9.45L9.9,6.63Q10.52,5.97 11.13,6.65L12.75,8.52V10.13Q12.75,12 10.88,12H5.05Q3.44,12 3.25,10.55Z" />
+</vector>
