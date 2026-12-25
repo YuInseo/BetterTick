@@ -1,26 +1,17 @@
 package com.bettertick.ui.screens.more
 
-import com.bettertick.ui.theme.skinHeader
-import com.bettertick.ui.theme.SkinHeaderInk
-import com.bettertick.ui.theme.ThemeState
-import androidx.compose.ui.graphics.Color
-import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.unit.sp
-import androidx.compose.material3.Switch
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,18 +23,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.AccessTime
 import androidx.compose.material.icons.outlined.AutoAwesome
-import androidx.compose.material.icons.outlined.ViewWeek
-import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewWeek
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -55,17 +49,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import coil.compose.AsyncImage
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
 import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.GroupedCard
 import com.bettertick.ui.theme.OverdueRed
+import com.bettertick.ui.theme.PlannerTitle
+import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.controlOn
+import com.bettertick.ui.theme.labelFill
+import com.bettertick.ui.theme.readableOn
+import com.bettertick.ui.theme.skinHeader
 import com.bettertick.update.AppUpdater
 import kotlinx.coroutines.launch
 
@@ -89,12 +96,24 @@ fun MoreScreen(
     var confirmSignOut by remember { mutableStateOf(false) }
     var checkingUpdate by remember { mutableStateOf(false) }
     val currentVersion = remember { AppUpdater.currentVersionName(context) }
+    val skin = ThemeState.styleSkin
     if (confirmSignOut) {
         AlertDialog(onDismissRequest = { confirmSignOut = false },
             title = { Text("로그아웃할까요?") },
             text = { Text("계정에 다시 로그인하면 동기화된 기록을 이어서 볼 수 있어요.") },
-            confirmButton = { TextButton(onClick = { confirmSignOut = false; onSignOut() }) { Text("로그아웃", color = OverdueRed) } },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("취소") } })
+            containerColor = GroupedCard,
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSignOut = false
+                    onSignOut()
+                }) { Text("로그아웃", color = OverdueRed.readableOn(GroupedCard)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSignOut = false }) {
+                    Text("취소", color = ThemeState.accentColor.readableOn(GroupedCard))
+                }
+            }
+        )
     }
     Column(
         modifier = Modifier
@@ -103,78 +122,29 @@ fun MoreScreen(
     ) {
         TopAppBar(
             modifier = Modifier.skinHeader(),
-            title = {
-                Text(
-                    text = "설정",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = SkinHeaderInk
-                )
-            },
-            colors = TopAppBarDefaults.topAppBarColors(containerColor = if (ThemeState.styleSkin.isCozy) Color.Transparent else GroupedBackground)
+            title = { PlannerTitle("설정") },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = if (skin.isCozy) Color.Transparent else GroupedBackground
+            )
         )
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = if (LocalDensity.current.fontScale > 1.3f) 12.dp else 16.dp)
+                .padding(top = if (skin.isCozy) 12.dp else 2.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            // Profile card
-            SettingsCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onNavigateToAccount() }
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Avatar
-                    if (!userPhotoUrl.isNullOrEmpty()) {
-                        AsyncImage(
-                            model = userPhotoUrl,
-                            contentDescription = "Profile photo",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
-                    } else {
-                        Box(Modifier.size(56.dp).clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center) {
-                            Text(userName.firstOrNull()?.uppercaseChar()?.toString() ?: "B",
-                                fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(16.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = userName.ifEmpty { "내 계정" },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text("계정 · 기기 · 동기화", style = MaterialTheme.typography.bodySmall, color = TextSecondary,
-                            modifier = Modifier.padding(top = 4.dp))
-                    }
-                    Icon(
-                        Icons.Default.ChevronRight,
-                        contentDescription = null,
-                        tint = TextSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            // 일반 first: the settings people open most.
+            SettingsCard { ProfileRow(userName, userPhotoUrl, onNavigateToAccount) }
             SettingsCard { SettingsItem(Icons.Outlined.Tune, "일반", onNavigateToGeneral, showDivider = false) }
 
             SettingsSectionLabel("화면과 목록")
             SettingsCard {
-                SettingsItem(Icons.Outlined.Palette, "외관", onNavigateToAppearance, showDivider = false)
+                SettingsItem(
+                    Icons.Outlined.Palette, "외관", onNavigateToAppearance, showDivider = false,
+                    appearance = if (skin.isCozy) skin.label else ThemeState.themeName
+                )
                 SettingsItem(Icons.Outlined.ViewWeek, "탭 바", onNavigateToTabBar)
                 SettingsItem(Icons.Outlined.AutoAwesome, "스마트 목록", onNavigateToSmartLists)
             }
@@ -187,11 +157,12 @@ fun MoreScreen(
             SettingsSectionLabel("앱 관리")
             // Update check
             SettingsCard {
-                UpdateCheckItem(
-                    currentVersion = currentVersion,
+                SettingsItem(
+                    Icons.Outlined.SystemUpdate, "업데이트 확인", showDivider = false,
+                    subtitle = if (checkingUpdate) "확인 중…" else "현재 v$currentVersion",
                     checking = checkingUpdate,
                     onClick = {
-                        if (checkingUpdate) return@UpdateCheckItem
+                        if (checkingUpdate) return@SettingsItem
                         checkingUpdate = true
                         scope.launch {
                             try {
@@ -218,40 +189,66 @@ fun MoreScreen(
                 )
             }
 
-            // Logout
             SettingsCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { confirmSignOut = true }
-                        .padding(vertical = 16.dp),
-                    horizontalArrangement = Arrangement.Center
+                Box(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { confirmSignOut = true }
+                        .heightIn(min = 52.dp).padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "로그아웃",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = OverdueRed,
-                        textAlign = TextAlign.Center
-                    )
+                    Text("로그아웃", style = MaterialTheme.typography.bodyLarge, color = OverdueRed.readableOn(GroupedCard))
                 }
             }
-
-            Spacer(modifier = Modifier.height(104.dp))
         }
     }
 }
 
 @Composable
-private fun SettingsCard(
-    content: @Composable () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(GroupedCard)
-    ) {
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(GroupedCard)) {
         content()
+    }
+}
+
+@Composable
+private fun ProfileRow(userName: String, photoUrl: String?, onClick: () -> Unit) {
+    val accent = ThemeState.accentColor
+    val fill = ThemeState.palette.labelFill(accent)
+    val initial = userName.trimStart().firstOrNull()?.takeIf { it.isLetterOrDigit() }
+    val compact = LocalDensity.current.fontScale > 1.3f
+    val fallback: @Composable () -> Unit = {
+        Box(Modifier.fillMaxSize().background(fill), contentAlignment = Alignment.Center) {
+            if (initial != null) {
+                Text(initial.uppercaseChar().toString(), style = MaterialTheme.typography.headlineSmall,
+                    color = accent.readableOn(fill), maxLines = 1)
+            } else {
+                Icon(Icons.Outlined.Person, null, Modifier.size(26.dp), tint = accent.controlOn(fill))
+            }
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .clickable(role = Role.Button, onClickLabel = "계정 설정 열기", onClick = onClick)
+            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(if (compact) 44.dp else 50.dp).clip(CircleShape).clearAndSetSemantics {}) {
+            if (photoUrl.isNullOrBlank()) fallback()
+            else SubcomposeAsyncImage(
+                model = photoUrl, contentDescription = null, contentScale = ContentScale.Crop,
+                loading = { fallback() }, error = { fallback() }, modifier = Modifier.fillMaxSize()
+            )
+        }
+        Spacer(Modifier.width(if (compact) 10.dp else 14.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                userName.ifBlank { "내 계정" },
+                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                color = TextPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis
+            )
+            Text("계정 · 기기 · 동기화", style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary.readableOn(GroupedCard))
+        }
+        SettingsChevron()
     }
 }
 
@@ -260,91 +257,69 @@ private fun SettingsItem(
     icon: ImageVector,
     title: String,
     onClick: () -> Unit,
-    showDivider: Boolean = true
+    showDivider: Boolean = true,
+    appearance: String? = null,
+    subtitle: String? = null,
+    checking: Boolean = false
 ) {
-    if (showDivider) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f),
-        modifier = Modifier.padding(start = 64.dp, end = 16.dp))
+    val palette = ThemeState.palette
+    val accent = ThemeState.accentColor
+    val fill = palette.labelFill(accent)
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    if (showDivider) HorizontalDivider(color = palette.divider, modifier = Modifier.padding(start = 60.dp, end = 14.dp))
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+        modifier = Modifier.fillMaxWidth()
+            .clickable(enabled = !checking, role = Role.Button, onClick = onClick)
+            .heightIn(min = 54.dp).padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            icon,
-            contentDescription = title,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(32.dp).clip(RoundedCornerShape(9.dp))
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)).padding(6.dp)
+            icon, contentDescription = null, tint = accent.controlOn(fill),
+            modifier = Modifier.size(34.dp).background(fill, RoundedCornerShape(11.dp)).padding(6.dp)
         )
-        Spacer(modifier = Modifier.width(16.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f)
-        )
-        Icon(
-            Icons.Default.ChevronRight,
-            contentDescription = null,
-            tint = TextSecondary,
-            modifier = Modifier.size(20.dp)
-        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, color = TextPrimary)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextSecondary.readableOn(GroupedCard))
+            }
+            if (stacked && appearance != null) ActiveAppearance(appearance)
+        }
+        if (!stacked && appearance != null) ActiveAppearance(appearance)
+        Spacer(Modifier.width(6.dp))
+        if (checking) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = accent.controlOn(GroupedCard)
+            )
+        } else SettingsChevron()
     }
 }
 
 @Composable
-private fun UpdateCheckItem(
-    currentVersion: String,
-    checking: Boolean,
-    onClick: () -> Unit
-) {
+private fun ActiveAppearance(name: String) {
+    val accent = ThemeState.accentColor
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = !checking) { onClick() }
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(
-            Icons.Outlined.SystemUpdate,
-            contentDescription = "업데이트 확인",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(24.dp)
+        Box(
+            Modifier.size(12.dp).background(accent, CircleShape)
+                .border(1.dp, accent.controlOn(GroupedCard), CircleShape)
         )
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "업데이트 확인",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = "현재 v$currentVersion",
-                style = MaterialTheme.typography.labelMedium,
-                color = TextSecondary
-            )
-        }
-        if (checking) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.primary
-            )
-        } else {
-            Icon(
-                Icons.Default.ChevronRight,
-                contentDescription = null,
-                tint = TextSecondary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        Text(name, style = MaterialTheme.typography.labelLarge, color = accent.readableOn(GroupedCard))
     }
+}
+
+@Composable
+private fun SettingsChevron() {
+    Icon(Icons.Default.ChevronRight, null, tint = TextSecondary.controlOn(GroupedCard), modifier = Modifier.size(20.dp))
 }
 
 @Composable
 private fun SettingsSectionLabel(title: String) {
-    Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextSecondary,
-        modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+    Text(
+        title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+        color = TextSecondary.readableOn(GroupedBackground),
+        modifier = Modifier.semantics { heading() }.padding(start = 4.dp, top = 8.dp)
+    )
 }
