@@ -427,8 +427,14 @@ class HomeLayoutTest {
             awaitCondition("month header moves forward with the calendar") {
                 find(automation.rootInActiveWindow) { it.text?.toString() in setOf("2026-02", "2026-03", "2026-04", "2026-05", "2026-06") } != null
             }
-            repeat(4) { swipe(h * 3 / 10, h * 8 / 10) }
+            // Fling distance varies with emulator load. Two forward flicks can
+            // cover more than four reverse drags. Stop at the actual return to January.
+            for (attempt in 1..8) {
+                if (visible.value == january) break
+                swipe(h * 3 / 10, h * 8 / 10)
+            }
             bounds("January heading returns after reversing scroll") { it.text?.toString() == "2026-01" }
+            assertEquals(january, visible.value)
             assertEquals("A one-finger fling is not a pinch", 0, pinchCalls.get())
         }
     }

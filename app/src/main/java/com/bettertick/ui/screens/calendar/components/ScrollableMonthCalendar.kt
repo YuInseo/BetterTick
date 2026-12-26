@@ -81,6 +81,8 @@ import java.time.YearMonth
 private val DayCellBorderColor: Color
     get() = TextTertiary.copy(alpha = if (ThemeState.styleSkin.isCozy) 0.19f else 0.35f)
 
+private data class MonthLanding(val month: YearMonth, val firstWeek: Int, val offset: Int = 0)
+
 /**
  * Vertically scrollable calendar rendered week-by-week. Borders are drawn per
  * cell edge so each month's cells form a single continuous L-shaped outline
@@ -112,7 +114,9 @@ internal fun ScrollableMonthCalendar(
     val latestVisibleMonth = rememberUpdatedState(onVisibleMonthChanged)
     val monthScores = remember(weeks) { VisibleMonthScores(weeks) }
     var visibleMonth by remember(grid) { mutableStateOf(initialMonth) }
-    var landing by remember(grid) { mutableStateOf<YearMonth?>(null) }
+    var landing by remember(grid) {
+        mutableStateOf<MonthLanding?>(MonthLanding(initialMonth, grid.startIndex(initialMonth, initialDate)))
+    }
 
     // When a date is selected, animate the calendar so the week containing
     // that date sits at the top of the viewport — the bottom card then has
@@ -140,17 +144,17 @@ internal fun ScrollableMonthCalendar(
                 val visible = minOf(item.offset + item.size, viewportEnd) - maxOf(item.offset, viewportStart)
                 monthScores.add(item.index, visible)
             }
-            // On a tall display the following month can have more cells than February.
-            // Keep the swiped-to month in the title until the list moves vertically.
+            // A sparse February can occupy less of the screen than March. Keep the
+            // requested month at its actual opening week, including a late-day reveal.
             landing?.takeIf {
-                listState.firstVisibleItemIndex == grid.startIndex(it, null) &&
-                    listState.firstVisibleItemScrollOffset == 0
-            } ?: monthScores.dominantMonth()
+                visibleItems.isNotEmpty() && listState.firstVisibleItemIndex == it.firstWeek &&
+                    listState.firstVisibleItemScrollOffset == it.offset
+            }?.month ?: monthScores.dominantMonth()
         }
             .filterNotNull()
             .distinctUntilChanged()
             .collect { month ->
-                if (month != landing) landing = null
+                if (month != landing?.month) landing = null
                 visibleMonth = month
                 latestVisibleMonth.value(month)
             }
@@ -167,7 +171,8 @@ internal fun ScrollableMonthCalendar(
         onDragStart = { listState.stopScroll() },
         onLanding = { month, page ->
             visibleMonth = month
-            landing = month
+            // The previous page can be a cached list opened partway through the month.
+            landing = MonthLanding(month, page.firstVisibleItemIndex, page.firstVisibleItemScrollOffset)
             listState = page
         }, modifier = modifier
     ) { pageState, active, pageLayer ->
