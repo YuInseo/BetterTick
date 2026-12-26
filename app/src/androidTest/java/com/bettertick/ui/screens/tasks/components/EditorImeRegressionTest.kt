@@ -19,6 +19,7 @@ import androidx.glance.appwidget.compose
 import com.bettertick.widget.QuickAddWidget
 import com.bettertick.widget.calendar.ReminderWidget
 import com.bettertick.widget.theme.WidgetPalette
+import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -106,6 +107,8 @@ import com.bettertick.data.model.noteGrid
 import com.bettertick.data.model.occursOn
 import com.bettertick.ui.theme.BetterTickTheme
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.PlannerTitle
+import com.bettertick.ui.theme.skinHeader
 import com.bettertick.ui.theme.TickBlue
 import com.google.firebase.Timestamp
 import org.junit.After
@@ -3072,6 +3075,78 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("12월 31일 목요일").assertIsDisplayed()
         returnToWeek()
         arrow.assertIsDisplayed()
+    }
+
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test fun openingFebruaryKeepsTheRequestedMonthUntilTheCalendarMoves() {
+        val february = java.time.YearMonth.of(2026, 2)
+        val months = (-2L..6L).map(february::plusMonths)
+        val lookup = TaskDateLookup(emptyMap())
+        val visible = mutableStateOf<java.time.YearMonth?>(null)
+        val anchor = mutableStateOf<LocalDate?>(february.atDay(26))
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    val month = visible.value ?: february
+                    Column(Modifier.fillMaxSize().background(ThemeState.palette.background)
+                        .statusBarsPadding().navigationBarsPadding()) {
+                        androidx.compose.material3.TopAppBar(
+                            modifier = Modifier.skinHeader(),
+                            windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                            title = { PlannerTitle("${month.monthValue}월", year = month.year) },
+                            actions = {
+                                com.bettertick.ui.screens.calendar.CalendarHeaderActions(february.atDay(26), {}, {}, {})
+                            }
+                        )
+                        com.bettertick.ui.screens.calendar.components.CalendarWeekdays()
+                        androidx.compose.runtime.key(anchor.value) {
+                            com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar(
+                                months, null, lookup, february, { fail("unexpected day selection") }, { visible.value = it },
+                                Modifier.fillMaxWidth().weight(1f).testTag("months"), initialDate = anchor.value
+                            )
+                        }
+                    }
+                }
+            }
+            val calendar = compose.onNodeWithTag("months")
+            fun check(stage: String, expected: java.time.YearMonth) = compose.runOnIdle {
+                assertEquals(stage, expected, visible.value)
+            }
+            check("opened from Feb 26", february)
+            capture("opening_dark")
+            calendar.performTouchInput { swipeLeft() }
+            check("forward", february.plusMonths(1))
+            calendar.performTouchInput { swipeRight() }
+            check("back to cached February", february)
+            compose.runOnIdle {
+                ThemeState.applyTheme("진주색", TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.SAGE)
+                visible.value = null
+                anchor.value = null
+            }
+            check("opened from month start", february)
+            capture("opening_light")
+            calendar.performTouchInput { swipeUp() }
+            compose.runOnIdle { assertTrue(requireNotNull(visible.value) > february) }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
     }
 
     @Test fun monthSwipesFollowTheVisibleMonthAcrossNewYear() {
