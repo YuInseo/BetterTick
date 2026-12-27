@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.calendarEntryTitle
 import com.bettertick.data.model.FocusSession
 import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.screens.calendar.LocalTaskColor
@@ -105,7 +106,7 @@ fun WeekTimelineView(
 
     // Partition tasks into all-day (midnight dueDate) vs timed.
     data class PerDay(val allDay: List<Task>, val timed: List<Task>)
-    val byDay: Map<LocalDate, PerDay> = remember(weekDates, allTasks) {
+    val byDay: Map<LocalDate, PerDay> = remember(weekDates, allTasks, occurrenceFilter) {
         weekDates.associateWith { d ->
             val dayTasks = allTasks.filter { it.occursOn(d) && occurrenceFilter(it, d) }.map { it.forDay(d) }.filter { !it.isAbandoned }
             val (allDay, timed) = dayTasks.partition { task ->
@@ -113,7 +114,7 @@ fun WeekTimelineView(
                     ?.atZone(ZoneId.systemDefault())?.toLocalTime()
                 lt == null || lt == LocalTime.MIDNIGHT
             }
-            PerDay(allDay, timed)
+            PerDay(CalendarPrefs.shiftsFirst(d, allDay), timed)
         }
     }
     val maxAllDayRows = byDay.values.maxOfOrNull { it.allDay.size } ?: 0
@@ -304,7 +305,7 @@ private fun AllDayStrip(
                             Box(Modifier.width(3.dp).fillMaxHeight().background(colors.bar))
                         }
                         Text(
-                            text = task.title,
+                            text = task.calendarEntryTitle(d),
                             fontSize = 10.sp,
                             color = colors.content,
                             maxLines = 1,
@@ -591,7 +592,7 @@ private fun TimedBlock(task: Task, date: LocalDate, onTaskClick: (Task, LocalDat
         }
         Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
             Text(
-                text = task.title,
+                text = task.calendarEntryTitle(date),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.content,

@@ -96,7 +96,6 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bettertick.data.model.Task
-import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
 import com.bettertick.ui.screens.calendar.components.ActiveDrag
 import com.bettertick.ui.screens.calendar.components.ListCalendarView
@@ -256,16 +255,15 @@ fun CalendarScreen(
     val filteredByDate = remember(tasksByDate, filterKey, occurrenceFilter, dayOrders) {
         tasksByDate.mapValues { (d, l) ->
             CalendarPrefs.applyDayOrder(d, l.filter { CalendarPrefs.passesFilter(it) && occurrenceFilter(it, d) })
-                // 근무(주/야/비/휴) blocks always on top; order kept within each group.
-                .sortedBy { if (it.usesWorkPresentation()) 0 else 1 }
         }
     }
     // Panel lists keep real tasks only; grid chips may add check items.
     val lookup = remember(filteredByDate) { TaskDateLookup(filteredByDate) }
     val displayLookup = remember(filteredByDate, checkItems) {
         if (!checkItems) lookup
-        else TaskDateLookup(filteredByDate.mapValues { (_, l) ->
-            l.flatMap { listOf(it) + it.checkItemEntries() }.filter { CalendarPrefs.passesFilter(it) }
+        else TaskDateLookup(filteredByDate.mapValues { (date, l) ->
+            CalendarPrefs.shiftsFirst(date,
+                l.flatMap { listOf(it) + it.checkItemEntries() }.filter { CalendarPrefs.passesFilter(it) })
         })
     }
     val colorIndex = remember(calLists, calTags) { CalendarColorIndex(calLists, calTags) }

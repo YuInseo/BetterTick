@@ -56,7 +56,7 @@ import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.data.model.formatLeaveDays
 import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.data.model.leaveOn
-import com.bettertick.data.model.shiftTitleOn
+import com.bettertick.data.model.calendarEntryTitle
 import com.bettertick.data.model.shiftKindOn
 import com.bettertick.data.model.isShiftTask
 import com.bettertick.ui.screens.calendar.CalendarPrefs
@@ -227,7 +227,7 @@ fun TaskItem(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MarkdownText(
-                    text = if (isShift) task.shiftTitleOn(shiftDay) else task.title,
+                    text = task.calendarEntryTitle(shownDate),
                     modifier = Modifier.weight(1f, fill = false),
                     color = if (isDone) secondary else TextPrimary,
                     fontSize = if (compactRow) 15.sp else 16.sp,

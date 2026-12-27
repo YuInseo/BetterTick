@@ -29,8 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.calendarEntryTitle
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.forDay
+import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.screens.tasks.components.VariablePreview
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.TextSecondary
@@ -57,14 +59,14 @@ fun ListCalendarView(
 ) {
     val groupedTasks: List<Pair<LocalDate, List<Task>>> = remember(allTasks, today, occurrenceFilter) {
         val endDate = today.plusMonths(12)
-        val byDate = mutableMapOf<LocalDate, MutableList<Task>>()
+        val byDate = mutableListOf<Pair<LocalDate, List<Task>>>()
         var day = today
         while (!day.isAfter(endDate)) {
             val dayTasks = allTasks.filter { it.occursOn(day) && occurrenceFilter(it, day) }.map { it.forDay(day) }.filter { !it.isAbandoned }
-            if (dayTasks.isNotEmpty()) byDate[day] = dayTasks.toMutableList()
+            if (dayTasks.isNotEmpty()) byDate.add(day to CalendarPrefs.shiftsFirst(day, dayTasks))
             day = day.plusDays(1)
         }
-        byDate.entries.sortedBy { it.key }.map { it.key to it.value.toList() }
+        byDate
     }
 
     val listState = rememberLazyListState()
@@ -195,7 +197,7 @@ private fun ListTaskRow(task: Task, date: LocalDate, onUpdate: ((Task) -> Unit)?
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = task.title,
+                text = task.calendarEntryTitle(date),
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onBackground.copy(alpha = alpha),
                 maxLines = 1
