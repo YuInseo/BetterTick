@@ -26,6 +26,21 @@ class DashboardShiftsTest {
         assertEquals(listOf("today", "week_shifts", "mini_calendar", "money"), worker.blocks.map { it.first })
     }
 
+    @Test fun onlyAdjacentUncustomizedWeekAndMonthShareTheViewSwitch() {
+        val week = DashBlock(id = "w", type = DashBlockType.WEEK_SHIFTS)
+        val month = DashBlock(id = "m", type = DashBlockType.MINI_CALENDAR)
+        val other = DashBlock(id = "t", type = DashBlockType.TODAY)
+        val template = listOf(other, week, month)
+        assertTrue(template.isRosterPair(week))
+        assertTrue(template.isRosterPair(month))
+        assertFalse(template.isRosterPair(other))
+        for (blocks in listOf(
+            listOf(week), listOf(month), listOf(month, week), listOf(week, other, month),
+            listOf(week.copy(collapsed = true), month), listOf(week, month.copy(half = true)),
+            listOf(week.copy(title = "주간표"), month), listOf(week, month.copy(color = "pink"))
+        )) assertFalse(blocks.any { blocks.isRosterPair(it) })
+    }
+
     @Test fun registerOneDayAndEditOrClearEveryLeaveType() {
         val task = dashboardShiftDraft(null, day, "주", null).copy(id = "once")
         assertEquals(day, task.dueDate?.toLocalDate())

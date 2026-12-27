@@ -818,13 +818,17 @@ private fun DashBlockView(
 @Composable
 internal fun DashboardRosterBlock(
     block: DashBlock, today: LocalDate, tasks: List<Task>, onDay: (LocalDate) -> Unit,
-    onBalances: (LocalDate) -> Unit, fill: Boolean = false, onOpenCalendar: () -> Unit
+    onBalances: (LocalDate) -> Unit, fill: Boolean = false, paired: Boolean = false, onOpenCalendar: () -> Unit
 ) {
     val weekly = block.type == DashBlockType.WEEK_SHIFTS
-    val heading = block.title.ifBlank { if (weekly) "이번 주 근무" else null }
+    val heading = block.title.ifBlank { null }
     Card(heading, fill) {
-        if (weekly) DashboardWeek(today, tasks, onDay, onBalances, compact = block.half)
-        else DashboardMonth(today, tasks, onDay, onOpenCalendar, compact = block.half)
+        when {
+            paired && weekly -> DashboardBalances(today, today, tasks, onBalances)
+            paired -> DashboardCalendar(today, tasks, onDay, onOpenCalendar)
+            weekly -> DashboardWeek(today, tasks, onDay, onBalances, compact = block.half)
+            else -> DashboardMonth(today, tasks, onDay, onOpenCalendar, compact = block.half)
+        }
     }
 }
 
@@ -844,7 +848,9 @@ private fun DashBlockBody(
     val heading = block.title.ifBlank { null }
     val context = androidx.compose.ui.platform.LocalContext.current
     when (block.type) {
-        DashBlockType.TODAY -> Card(heading, fill) {
+        DashBlockType.TODAY -> if (tab.blocks.any { it.type == DashBlockType.WEEK_SHIFTS }) {
+            DashboardToday(block, today, tasks, data.onShiftDay, fill)
+        } else Card(heading, fill) {
             val shift = remember(tasks, today) { dashboardShifts(tasks, today).firstOrNull() }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -929,7 +935,8 @@ private fun DashBlockBody(
             }
         }
         DashBlockType.MINI_CALENDAR, DashBlockType.WEEK_SHIFTS ->
-            DashboardRosterBlock(block, today, tasks, data.onShiftDay, data.onBalances, fill) { onNavigate("calendar") }
+            DashboardRosterBlock(block, today, tasks, data.onShiftDay, data.onBalances, fill,
+                paired = tab.blocks.isRosterPair(block)) { onNavigate("calendar") }
         DashBlockType.UPCOMING -> Card(heading ?: "다가오는 일정", fill) {
             val items = remember(tasks, today) {
                 (1L..14L).flatMap { d ->

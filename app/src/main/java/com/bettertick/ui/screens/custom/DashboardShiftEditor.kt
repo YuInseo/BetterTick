@@ -7,13 +7,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,7 +44,7 @@ import java.time.format.DateTimeFormatter
 private val shiftOptions = (SHIFT_KINDS + "당직").distinct()
 private val shiftClock = DateTimeFormatter.ofPattern("HH:mm")
 
-private fun Task.shiftHours(): String? {
+internal fun Task.shiftHours(): String? {
     val start = dueDate?.toLocalDateTime()?.toLocalTime() ?: return null
     if (start == LocalTime.MIDNIGHT) return null
     val end = start.plusMinutes(durationMinutes.toLong())
@@ -88,14 +86,14 @@ internal fun DashboardShiftEditor(
         when {
             original == null -> null
             hasChildren && original.repeatRule.isNullOrBlank() ->
-                "연결된 하위 할 일을 보호하기 위해 여기서는 삭제할 수 없어요. 상세 보기에서 확인해 주세요."
+                "하위 할 일이 연결돼 있어요. 상세 보기에서 확인해 주세요."
             !original.canRemoveDashboardShift(day) ->
-                "완료 내역이나 메모 등 연결된 기록을 보호하기 위해 삭제할 수 없어요. 상세 보기에서 확인해 주세요."
+                "완료 내역이나 메모가 있는 근무는 여기서 삭제할 수 없어요."
             else -> null
         }
     }
     val removalNotice = if (hasChildren)
-        "이 날짜의 근무와 휴가만 삭제하고, 연결된 하위 할 일도 이날만 건너뛰어요. 다른 날짜는 유지돼요."
+        "근무와 휴가는 이날만 삭제하고, 하위 할 일도 이날만 건너뛰어요."
     else "선택한 근무와 해당 휴가 기록이 삭제돼요. 다른 날짜는 유지돼요."
     val hours = original?.shiftHours()
     val originalKind = original?.let { shiftKind(it.shiftKindOn(day)) }
@@ -106,8 +104,13 @@ internal fun DashboardShiftEditor(
     var confirmRest by remember(day, original) { mutableStateOf<String?>(null) }
     var busy by remember(day) { mutableStateOf(false) }
     var error by remember(day, original?.id) { mutableStateOf<String?>(null) }
-    val canSave = kind in shiftOptions && (kind in WORK_SHIFT_KINDS || leave == null) &&
-        (kind != originalKind || leave != originalLeave)
+    val dirty = kind != originalKind.orEmpty() || leave != originalLeave
+    val canSave = dirty && kind in shiftOptions && (kind in WORK_SHIFT_KINDS || leave == null)
+    var discardAction by remember(day) { mutableStateOf<(() -> Unit)?>(null) }
+    fun leaveDraft(action: () -> Unit) {
+        if (busy) return
+        if (dirty) discardAction = action else action()
+    }
 
     val scope = rememberCoroutineScope()
     fun submit(failure: String, operation: suspend () -> Unit) {
@@ -132,8 +135,7 @@ internal fun DashboardShiftEditor(
             onDismiss()
         }
     }
-    fun open(task: Task) {
-        if (busy) return
+    fun open(task: Task) = leaveDraft {
         onDismiss()
         onOpenTask(task, day.takeUnless { task.repeatRule.isNullOrBlank() })
     }
@@ -143,19 +145,34 @@ internal fun DashboardShiftEditor(
     val secondary = TextSecondary.readableOn(DarkSurface)
     val danger = OverdueRed.readableOn(DarkSurface)
     val typography = MaterialTheme.typography
+    val confirmHide by rememberUpdatedState<() -> Boolean> {
+        if (!busy && dirty) discardAction = onDismiss
+        !busy && !dirty
+    }
     ModalBottomSheet(
-        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissRequest = { leaveDraft(onDismiss) },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true,
-            confirmValueChange = { !busy || it != SheetValue.Hidden }),
+            confirmValueChange = { it != SheetValue.Hidden || confirmHide() }),
         containerColor = DarkSurface, contentColor = TextPrimary
     ) {
         Column(Modifier.fillMaxWidth().weight(1f, fill = false)
             .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(date, modifier = Modifier.weight(1f).semantics { heading() },
-                    style = typography.titleLarge, fontWeight = FontWeight.Bold)
-                IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Outlined.Close, "닫기") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(date, modifier = Modifier.semantics { heading() },
+                        style = typography.titleLarge, fontWeight = FontWeight.Bold)
+                    val summary = if (original == null) "새 근무 · 종일" else listOfNotNull(
+                        shiftKindName(originalKind.orEmpty()), originalLeave?.let(::leaveCaption),
+                        hours ?: "종일"
+                    ).joinToString("  ·  ")
+                    Text(summary, color = secondary, style = typography.bodyMedium,
+                        modifier = Modifier.padding(top = 4.dp))
+                }
+                IconButton(onClick = { leaveDraft(onDismiss) }, enabled = !busy) {
+                    Icon(Icons.Outlined.Close, "근무 편집 닫기", tint = secondary)
+                }
             }
+            Spacer(Modifier.height(16.dp))
             if (shifts.size > 1) {
                 Text("수정할 근무 선택", style = typography.labelLarge, color = secondary)
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -165,56 +182,72 @@ internal fun DashboardShiftEditor(
                             shift.dashboardLeave(day)?.let(::leaveCaption)).joinToString(" · ")
                         ShiftChoice(summary, shiftColor(code) ?: accent, shift.id == original?.id,
                             !busy, Modifier.fillMaxWidth().testTag("work-shift-${shift.id}")) {
-                            selectedId = shift.id
+                            if (shift.id != selectedId) leaveDraft { selectedId = shift.id }
                         }
                     }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    Text(if (original == null) "근무 등록" else "근무 변경", style = typography.titleMedium)
-                    val hint = when {
-                        original == null -> "이 날짜에만 종일 일정으로 등록해요."
-                        original.repeatRule.isNullOrBlank() -> hours ?: "종일"
-                        else -> "반복 중 이 날짜만 변경 · ${hours ?: "종일"}"
-                    }
-                    Text(if (hours != null) "$hint · 기존 시간 유지" else hint,
-                        style = typography.bodySmall, color = secondary)
-                }
-                if (original != null) TextButton(onClick = { open(original) }, enabled = !busy,
-                    modifier = Modifier.testTag("work-detail")) { Text("상세 보기", color = accent) }
+            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("근무", style = typography.titleMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f).semantics { heading() })
+                val scopeHint = listOfNotNull(
+                    if (!original?.repeatRule.isNullOrBlank()) "이 날짜만 변경" else null,
+                    if (hours != null) "기존 시간 유지" else null
+                ).joinToString(" · ")
+                if (scopeHint.isNotBlank()) Text(scopeHint, color = secondary, style = typography.bodySmall)
             }
-            ShiftChoiceGrid(shiftOptions, kind, !busy, isLeave = false) { next ->
+            ShiftKinds(kind, !busy) { next ->
                 error = null
-                if (next == null || next == kind) return@ShiftChoiceGrid
-                if (next !in WORK_SHIFT_KINDS && leave != null) confirmRest = next
-                else kind = next
+                if (next == kind) return@ShiftKinds
+                if (next !in WORK_SHIFT_KINDS && leave != null) confirmRest = next else kind = next
             }
-            if (kind in WORK_SHIFT_KINDS || leave != null) {
-                Text("휴가", style = typography.titleMedium, modifier = Modifier.padding(top = 16.dp))
-                Text(if (kind in WORK_SHIFT_KINDS) "전·후병가와 반차는 각각 4시간(0.5일)이에요."
-                    else "이 날짜에 ${leaveCaption(leave)} 기록이 있어요.", style = typography.bodySmall,
-                    color = secondary, modifier = Modifier.padding(bottom = 8.dp))
-                ShiftChoiceGrid(
-                    listOf(null) + if (kind in WORK_SHIFT_KINDS) SELECTABLE_LEAVE_TYPES else emptyList(),
-                    leave, !busy, isLeave = true
-                ) { choice ->
+            val showLeave = kind in WORK_SHIFT_KINDS || leave != null
+            Row(Modifier.padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("휴가", style = typography.titleMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f).semantics { heading() })
+                TextButton(onClick = { leaveDraft { onDismiss(); onBalances(day) } }, enabled = !busy,
+                    modifier = Modifier.testTag("work-balances"), contentPadding = PaddingValues(horizontal = 2.dp)) {
+                    Text("잔여·사용 내역", color = accent)
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = accent, modifier = Modifier.size(18.dp))
+                }
+            }
+            if (showLeave) {
+                LeaveChoices(leave, !busy, kind in WORK_SHIFT_KINDS) { choice ->
                     error = null
                     leave = choice
                 }
-            }
-            TextButton(onClick = { onDismiss(); onBalances(day) }, enabled = !busy,
-                modifier = Modifier.testTag("work-balances")) {
-                Text("휴가 잔여·사용 내역", color = accent)
-                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = accent)
+                val hint = when {
+                    kind !in WORK_SHIFT_KINDS -> "이날은 ${leaveCaption(leave)} 기록이 있어요."
+                    leave in HALF_DAY_LEAVE_TYPES -> "${leaveCaption(leave)} · 4시간 (0.5일)"
+                    else -> "전·후병가와 반차는 각각 4시간 (0.5일)"
+                }
+                Text(hint, color = secondary, style = typography.bodySmall,
+                    modifier = Modifier.padding(top = 8.dp))
+            } else {
+                Text(if (kind.isBlank()) "근무를 선택하면 휴가를 지정할 수 있어요." else "쉬는 날에는 휴가를 차감하지 않아요.",
+                    style = typography.bodySmall, color = secondary)
             }
             if (original != null) {
-                if (removalBlocked != null) Text(removalBlocked, style = typography.bodySmall, color = secondary)
-                else if (hasChildren) Text(removalNotice, style = typography.bodySmall, color = secondary)
-                TextButton(onClick = { confirmRemove = true }, enabled = !busy && removalBlocked == null,
-                    modifier = Modifier.testTag("work-remove")) {
-                    Text("이 날짜의 근무 삭제", color = if (removalBlocked != null) secondary else danger)
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider(color = DividerColor)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    TextButton(onClick = { open(original) }, enabled = !busy,
+                        modifier = Modifier.testTag("work-detail"), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Icon(Icons.Outlined.OpenInNew, null, tint = secondary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("상세 보기", color = secondary)
+                    }
+                    val removeInk = if (removalBlocked == null) danger else secondary
+                    TextButton(onClick = { confirmRemove = true }, enabled = !busy && removalBlocked == null,
+                        modifier = Modifier.testTag("work-remove"), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                        Icon(Icons.Outlined.DeleteOutline, null, tint = removeInk, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("근무 삭제", color = removeInk)
+                    }
                 }
+                if (removalBlocked != null || hasChildren) Text(removalBlocked ?: removalNotice,
+                    modifier = Modifier.padding(bottom = 8.dp), style = typography.bodySmall, color = secondary)
             }
             if (others.isNotEmpty()) {
                 HorizontalDivider(color = DividerColor)
@@ -238,15 +271,34 @@ internal fun DashboardShiftEditor(
             val chosenLeave = leave
             submit("저장하지 못했어요. 다시 시도해 주세요.") { onSave(original, selected, chosenLeave) }
         }, enabled = canSave && !busy,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth()
+            modifier = Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth()
                 .heightIn(min = 48.dp).testTag("work-save"),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = ThemeState.accentColor,
                 contentColor = ThemeState.onAccentColor.readableOn(ThemeState.accentColor))) {
-            Text(if (busy) "처리 중…" else if (original == null) "근무 등록" else "변경 저장")
+            val selection = listOfNotNull(shiftKindName(kind).takeIf { it.isNotBlank() },
+                leave?.let(::leaveCaption)).joinToString(" · ")
+            val action = if (original == null) "등록" else "저장"
+            Text(when {
+                busy -> "처리 중…"
+                canSave -> "$selection $action"
+                else -> "근무 $action"
+            }, style = typography.titleMedium, fontWeight = FontWeight.Bold)
         }
     }
 
+    discardAction?.let { proceed ->
+        AlertDialog(
+            onDismissRequest = { discardAction = null },
+            title = { Text("변경 내용을 버릴까요?") },
+            text = { Text("이날의 근무와 휴가 변경 내용은 아직 저장되지 않았어요.") },
+            confirmButton = {
+                TextButton(onClick = { discardAction = null; proceed() }) { Text("변경 취소", color = danger) }
+            },
+            dismissButton = { TextButton(onClick = { discardAction = null }) { Text("계속 편집") } },
+            containerColor = DarkSurface
+        )
+    }
     if (confirmRemove && original != null && removalBlocked == null) {
         val shift = listOfNotNull(shiftKindName(originalKind.orEmpty()), hours).joinToString(" · ")
         AlertDialog(
@@ -281,25 +333,55 @@ internal fun DashboardShiftEditor(
 }
 
 @Composable
-private fun ShiftChoiceGrid(
-    options: List<String?>, current: String?, enabled: Boolean, isLeave: Boolean, onSelect: (String?) -> Unit
-) {
+private fun ShiftKinds(current: String, enabled: Boolean, onSelect: (String) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
-        val columns = (maxWidth.value / (96 * LocalDensity.current.fontScale)).toInt().coerceIn(1, 3)
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            options.chunked(columns).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { code ->
-                        val label = if (isLeave) leaveCaption(code) else shiftKindName(code.orEmpty())
-                        val color = when {
-                            code == null -> ThemeState.accentColor
-                            isLeave -> leaveColor(code)
-                            else -> shiftColor(code) ?: ThemeState.accentColor
+        val width = maxWidth.value / LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val columns = if (width >= 312) 6 else if (width >= 162) 3 else 2
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            shiftOptions.chunked(columns).forEach { options ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    options.forEach { code ->
+                        val selected = current == code
+                        val color = shiftColor(code) ?: ThemeState.accentColor
+                        val fill = if (selected) ThemeState.palette.labelFill(color) else DarkSurface
+                        val ink = color.readableOn(fill)
+                        val icon = dashboardShiftIcon(code)
+                        val shape = RoundedCornerShape(14.dp)
+                        Column(Modifier.weight(1f).testTag("work-kind-$code")
+                            .clip(shape).background(fill)
+                            .then(if (selected) Modifier.border(1.dp, ink, shape) else Modifier)
+                            .selectable(selected, enabled = enabled, role = Role.RadioButton) { onSelect(code) }
+                            .heightIn(min = 64.dp).padding(vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(icon, null, tint = color.controlOn(fill), modifier = Modifier.size(22.dp))
+                            Text(shiftKindName(code), color = if (selected) ink else TextPrimary,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
                         }
-                        val tag = if (isLeave) "work-leave-${code ?: "none"}" else "work-kind-$code"
-                        ShiftChoice(label, color, current == code, enabled, Modifier.weight(1f).testTag(tag)) {
-                            onSelect(code)
-                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeaveChoices(current: String?, enabled: Boolean, working: Boolean, onSelect: (String?) -> Unit) {
+    val options: List<String?> = listOf(null) + if (working) SELECTABLE_LEAVE_TYPES else emptyList()
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(DarkSurfaceVariant).padding(4.dp).selectableGroup()) {
+        val width = maxWidth.value / LocalDensity.current.fontScale
+        val columns = if (!working || width < 150) 1 else if (width < 270) 2 else 3
+        Column {
+            options.chunked(columns).forEachIndexed { index, row ->
+                if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 10.dp),
+                    color = TextSecondary.copy(alpha = .16f))
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { type ->
+                        val color = type?.let(::leaveColor) ?: ThemeState.accentColor
+                        ShiftChoice(leaveCaption(type), color, current == type, enabled,
+                            Modifier.weight(1f).testTag("work-leave-${type ?: "none"}")) { onSelect(type) }
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -312,18 +394,16 @@ private fun ShiftChoiceGrid(
 private fun ShiftChoice(
     label: String, tint: Color, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    val fill = if (selected) ThemeState.palette.labelFill(tint) else DarkSurfaceVariant
+    val fill = ThemeState.palette.labelFill(tint)
     val ink = tint.readableOn(fill)
-    Row(modifier.clip(shape).background(fill)
-        .then(if (selected) Modifier.border(1.dp, ink, shape) else Modifier)
+    Row(modifier.clip(RoundedCornerShape(12.dp))
+        .then(if (selected) Modifier.background(fill) else Modifier)
         .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-        .heightIn(min = 48.dp).padding(horizontal = 6.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
         if (selected) Icon(Icons.Outlined.Check, null, tint = ink, modifier = Modifier.size(16.dp))
-        else Spacer(Modifier.size(8.dp).background(tint.controlOn(fill), CircleShape))
-        Text(label, color = if (selected) ink else TextPrimary.readableOn(fill),
+        Text(label, color = if (selected) ink else TextPrimary.readableOn(DarkSurfaceVariant),
             style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }
