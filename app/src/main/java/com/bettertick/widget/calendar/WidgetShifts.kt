@@ -27,6 +27,7 @@ import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.shiftKind
 import com.bettertick.data.model.shiftKindName
 import com.bettertick.data.model.shiftKindOn
+import com.bettertick.data.model.showOnSchedule
 import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.workShiftColor
@@ -50,10 +51,18 @@ internal fun Task.widgetShiftTitle(kind: String): String =
 internal fun reminderShiftKind(rows: List<Task>, day: LocalDate): String? =
     CalendarPrefs.shiftsFirst(day, rows).firstNotNullOfOrNull { it.widgetShiftKind(day) }
 
+/** Apply visibility to each occurrence before counting, choosing a chip or clipping rows. */
+internal fun widgetTasksOnDay(
+    tasks: List<Task>, day: LocalDate, showRotation: Boolean, showCompleted: Boolean
+): List<Task> = tasks.asSequence()
+    .filter { it.occursOn(day) && it.showOnSchedule(day, showRotation) }
+    .map { it.forDay(day) }
+    .filter { showCompleted || (!it.isCompleted && !it.isAbandoned) }
+    .toList()
+
 /** Prioritize the day's rotation before the weekly grid clips a busy date to three rows. */
-internal fun weeklyWidgetTasks(tasks: List<Task>, day: LocalDate): List<Task> {
-    val rows = tasks.asSequence().filter { it.occursOn(day) }.map { it.forDay(day) }
-        .filter { !it.isCompleted && !it.isAbandoned }.toList()
+internal fun weeklyWidgetTasks(tasks: List<Task>, day: LocalDate, showRotation: Boolean): List<Task> {
+    val rows = widgetTasksOnDay(tasks, day, showRotation, showCompleted = false)
     return CalendarPrefs.shiftsFirst(day, rows).take(3)
 }
 

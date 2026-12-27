@@ -16,6 +16,8 @@ import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.isShiftTask
 import com.bettertick.data.model.shiftKind
 import com.bettertick.data.model.shiftKindOn
+import com.bettertick.data.model.rotationKinds
+import com.bettertick.data.model.showOnSchedule
 import java.time.LocalDate
 import com.bettertick.ui.theme.PriorityHigh
 import com.bettertick.ui.theme.PriorityLow
@@ -55,6 +57,15 @@ object CalendarPrefs {
     var showDetails by mutableStateOf(true)
         private set
     var showCompleted by mutableStateOf(true)
+        private set
+    // These choices are local to each surface. Never filter the repository or the worker roster.
+    var showRotation by mutableStateOf(false)
+        private set
+    var showTaskRotation by mutableStateOf(false)
+        private set
+    var showWeeklyRotation by mutableStateOf(false)
+        private set
+    var showReminderRotation by mutableStateOf(false)
         private set
     var showCheckItems by mutableStateOf(false)
         private set
@@ -110,6 +121,10 @@ object CalendarPrefs {
         chipStyle = CalendarChipStyle.entries.firstOrNull { it.key == p.getString("chip_style", null) } ?: CalendarChipStyle.FILLED
         showDetails = p.getBoolean("show_details", true)
         showCompleted = p.getBoolean("show_completed", true)
+        showRotation = p.getBoolean("show_rotation", false)
+        showTaskRotation = p.getBoolean("show_task_rotation", false)
+        showWeeklyRotation = p.getBoolean("show_weekly_rotation", false)
+        showReminderRotation = p.getBoolean("show_reminder_rotation", false)
         showCheckItems = p.getBoolean("show_check_items", false)
         showRepeatCycles = p.getBoolean("show_repeat_cycles", true)
         showFocusRecords = p.getBoolean("show_focus_records", false)
@@ -194,6 +209,10 @@ object CalendarPrefs {
     fun updateChipStyle(v: CalendarChipStyle) { chipStyle = v; edit { putString("chip_style", v.key) } }
     fun updateShowDetails(v: Boolean) { showDetails = v; edit { putBoolean("show_details", v) } }
     fun updateShowCompleted(v: Boolean) { showCompleted = v; edit { putBoolean("show_completed", v) } }
+    fun updateShowRotation(v: Boolean) { showRotation = v; edit { putBoolean("show_rotation", v) } }
+    fun updateShowTaskRotation(v: Boolean) { showTaskRotation = v; edit { putBoolean("show_task_rotation", v) } }
+    fun updateShowWeeklyRotation(v: Boolean) { showWeeklyRotation = v; edit { putBoolean("show_weekly_rotation", v) } }
+    fun updateShowReminderRotation(v: Boolean) { showReminderRotation = v; edit { putBoolean("show_reminder_rotation", v) } }
     fun updateShowCheckItems(v: Boolean) { showCheckItems = v; edit { putBoolean("show_check_items", v) } }
     fun updateShowRepeatCycles(v: Boolean) { showRepeatCycles = v; edit { putBoolean("show_repeat_cycles", v) } }
     fun updateShowFocusRecords(v: Boolean) { showFocusRecords = v; edit { putBoolean("show_focus_records", v) } }
@@ -264,8 +283,6 @@ object CalendarPrefs {
         CalendarColorBy.PRIORITY -> priorityColorFor(task.priority)
     }
 
-    private val rotationKinds = setOf("주", "야", "비", "휴")
-
     /** With no date, keep series that can match at least one occurrence. */
     private fun isRotationShift(task: Task, day: LocalDate?): Boolean {
         if (!task.isShiftTask()) return false
@@ -276,6 +293,7 @@ object CalendarPrefs {
     /** Applies 필터 보기 범위 + 완료된 할일 보기. */
     fun passesFilter(task: Task, day: LocalDate? = null): Boolean {
         if (!showCompleted && task.isCompleted) return false
+        if (day != null && !task.showOnSchedule(day, showRotation)) return false
         if (com.bettertick.data.model.LegacyWorkFeatures.ENABLED && rotationOnly) return isRotationShift(task, day)
         if (task.listId in hiddenListIds) return false
         if (tagFilter.isNotEmpty() && task.tagIds.none { it in tagFilter }) return false

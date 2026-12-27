@@ -1,6 +1,7 @@
 package com.bettertick.ui.screens.custom
 
 import androidx.compose.foundation.background
+import com.bettertick.ui.theme.DiaryStamp
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -405,8 +406,10 @@ private fun RosterCell(
             .heightIn(min = 48.dp).padding(horizontal = 1.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.clip(CircleShape).background(if (today) accent else Color.Transparent)
-            .then(if (picked && !today) Modifier.border(1.5.dp, accent, CircleShape) else Modifier)
+        val stamp = if ((today || picked) && ThemeState.styleSkin.isCozy && LocalDensity.current.fontScale <= 1.25f)
+            DiaryStamp else CircleShape
+        Box(Modifier.background(if (today) accent else Color.Transparent, stamp)
+            .then(if (picked && !today) Modifier.border(1.5.dp, accent, stamp) else Modifier)
             .size(with(LocalDensity.current) { 14.sp.toDp() * 2 }), contentAlignment = Alignment.Center) {
             Text(date.dayOfMonth.toString(), fontSize = 14.sp,
                 fontWeight = if (today) FontWeight.Bold else FontWeight.Medium,

@@ -3,6 +3,8 @@ package com.bettertick.ui.navigation
 import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.plannerSecondary
+import com.bettertick.ui.theme.mascotTab
+import com.bettertick.ui.theme.tabFill
 import com.bettertick.ui.theme.readableOn
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.heightIn
@@ -109,6 +111,7 @@ import com.bettertick.ui.screens.more.TabBarScreen
 import com.bettertick.ui.screens.more.WidgetGalleryScreen
 import com.bettertick.ui.screens.tasks.QuickAddViewModel
 import com.bettertick.ui.screens.tasks.TaskFilter
+import com.bettertick.ui.screens.tasks.showInTaskList
 import com.bettertick.ui.screens.tasks.TasksScreen
 import com.bettertick.ui.screens.tasks.TasksViewModel
 import com.bettertick.ui.screens.tasks.components.TaskInputSheet
@@ -188,8 +191,10 @@ internal fun BottomNavTab(
     onClick: () -> Unit
 ) {
     val palette = ThemeState.palette
-    val cozy = ThemeState.styleSkin.isCozy
+    val skin = ThemeState.styleSkin
+    val cozy = skin.isCozy
     val bar = if (cozy) palette.surface else palette.background
+    val badge = if (cozy && selected) palette.tabFill(accent) else bar
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val pressed by interactions.collectIsPressedAsState()
@@ -198,7 +203,7 @@ internal fun BottomNavTab(
     val tint = when {
         !selected && (hovered || pressed || focused) -> activeTint
         !selected -> palette.plannerSecondary
-        cozy -> (palette.focusAccent ?: accent).readableOn(bar)
+        cozy -> (palette.focusAccent ?: accent).readableOn(bar).readableOn(badge)
         else -> activeTint
     }
     val name = if (label == "아이젠하워 매트릭스") "매트릭스" else label
@@ -214,12 +219,14 @@ internal fun BottomNavTab(
         verticalArrangement = Arrangement.Center
     ) {
         Box(
-            Modifier.size(width = 48.dp, height = if (cozy) 28.dp else 34.dp)
+            Modifier.size(width = 48.dp, height = if (cozy) 32.dp else 34.dp)
+                .then(if (cozy && selected) Modifier.mascotTab(skin, badge, tint) else Modifier)
                 .then(if (focused) Modifier.border(1.5.dp, tint, CircleShape) else Modifier),
             contentAlignment = Alignment.Center
         ) {
             Icon(icon, contentDescription = if (cozy) null else name,
-                tint = tint, modifier = Modifier.size(if (cozy) 22.dp else 24.dp))
+                tint = tint, modifier = Modifier.padding(top = if (cozy) 4.dp else 0.dp)
+                    .size(if (cozy) 22.dp else 24.dp))
         }
         if (cozy) {
             Text(name, fontSize = 11.sp, lineHeight = 14.sp, color = tint,
@@ -409,20 +416,24 @@ private fun MainContent(
         drawerContent = {
             TaskDrawerSheet {
                 val drawerDay = remember(drawerState.isOpen) { java.time.LocalDate.now() }
-                val smartCounts = remember(allTasks, lists, drawerDay) {
+                val showRotation = com.bettertick.ui.screens.calendar.CalendarPrefs.showTaskRotation
+                val smartCounts = remember(allTasks, lists, drawerDay, showRotation) {
                     com.bettertick.ui.screens.tasks.SmartList.entries.associateWith { sl ->
-                        com.bettertick.ui.screens.tasks.smartListCount(sl, allTasks, lists, drawerDay)
+                        com.bettertick.ui.screens.tasks.smartListCount(sl, allTasks, lists, drawerDay, showRotation)
                     }
                 }
-                val taskCountByList = remember(allTasks) {
-                    allTasks.asSequence()
+                val drawerTasks = remember(allTasks, drawerDay, showRotation) {
+                    if (showRotation) allTasks else allTasks.filter { it.showInTaskList(drawerDay, showRotation) }
+                }
+                val taskCountByList = remember(drawerTasks) {
+                    drawerTasks.asSequence()
                         .filter { !it.isCompleted && !it.isAbandoned }
                         .groupingBy { it.listId }
                         .eachCount()
                 }
-                val taskCountByTag = remember(allTasks) {
+                val taskCountByTag = remember(drawerTasks) {
                     val counts = mutableMapOf<String, Int>()
-                    allTasks.forEach { task ->
+                    drawerTasks.forEach { task ->
                         if (task.isCompleted || task.isAbandoned) return@forEach
                         task.tagIds.forEach { id ->
                             counts[id] = (counts[id] ?: 0) + 1
