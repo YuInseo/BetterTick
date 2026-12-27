@@ -132,7 +132,9 @@ fun OptionPage(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로", tint = TextPrimary)
             }
             Spacer(Modifier.width(8.dp))
-            Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+            Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextPrimary,
+                modifier = Modifier.weight(1f), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            com.bettertick.ui.header.HeaderActions("options", emptyList())
         }
         Column(
             modifier = Modifier

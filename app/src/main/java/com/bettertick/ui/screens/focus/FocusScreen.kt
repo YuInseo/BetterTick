@@ -13,14 +13,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.outlined.PieChart
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -35,8 +29,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.bettertick.ui.header.HeaderAction
+import com.bettertick.ui.header.HeaderActions
+import com.bettertick.ui.header.HeaderTool
 import com.bettertick.ui.screens.focus.components.ActivityCategoryCard
 import com.bettertick.ui.screens.focus.components.RunningTimerBar
 import com.bettertick.ui.theme.DarkBackground
@@ -87,19 +85,17 @@ fun FocusScreen(
                     text = "포커스",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     color = MaterialTheme.colorScheme.onBackground
                 )
             },
             actions = {
-                IconButton(onClick = onOpenStats) {
-                    Icon(Icons.Outlined.PieChart, contentDescription = "포커스 통계", tint = MaterialTheme.colorScheme.onBackground)
-                }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "포커스 설정", tint = MaterialTheme.colorScheme.onBackground)
-                }
-                IconButton(onClick = { showAddDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = "집중 활동 추가", tint = MaterialTheme.colorScheme.onBackground)
-                }
+                HeaderActions("pomodoro", listOf(
+                    HeaderAction(HeaderTool.STATS, label = "포커스 통계", onClick = onOpenStats),
+                    HeaderAction(HeaderTool.OPTIONS, label = "포커스 설정", onClick = onOpenSettings),
+                    HeaderAction(HeaderTool.ADD, label = "집중 활동 추가") { showAddDialog = true }
+                ), tint = MaterialTheme.colorScheme.onBackground)
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = DarkBackground)
         )

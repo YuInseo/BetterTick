@@ -1,5 +1,8 @@
 package com.bettertick.ui.screens.custom
 
+import com.bettertick.ui.header.HeaderAction
+import com.bettertick.ui.header.HeaderActions
+import com.bettertick.ui.header.HeaderTool
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -489,6 +492,14 @@ internal fun CustomTabHeader(tab: CustomTab, editing: Boolean, onEditing: (Boole
             modifier = Modifier.weight(1f))
         if (editing) {
             TextButton(onClick = { onEditing(false) }) { Text("완료", color = accent, fontWeight = FontWeight.SemiBold) }
+        } else if (com.bettertick.ui.header.HeaderPrefs.customized(tab.id)) {
+            HeaderActions(tab.id, buildList {
+                if (roster) {
+                    add(HeaderAction(HeaderTool.PERIOD, onClick = onPeriod))
+                    add(HeaderAction(HeaderTool.ROTATION) { showRotationSheet = true })
+                }
+                add(HeaderAction(HeaderTool.EDIT) { onEditing(true) })
+            }, action)
         } else {
             if (roster) {
                 DashboardPeriodButton(onPeriod, accent)

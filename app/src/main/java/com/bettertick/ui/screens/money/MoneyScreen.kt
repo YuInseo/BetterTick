@@ -9,7 +9,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,8 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bettertick.ui.header.HeaderAction
+import com.bettertick.ui.header.HeaderActions
+import com.bettertick.ui.header.HeaderTool
 import com.bettertick.ui.screens.more.AmountDialog
 import com.bettertick.ui.screens.more.MoneyDialog
 import com.bettertick.ui.screens.more.PayRed
@@ -53,6 +56,7 @@ fun MoneyScreen(onSettings: () -> Unit) {
     var editLine by remember { mutableStateOf<MoneyLine?>(null) }
 
     val month = YearMonth.parse(monthKey)
+    fun goToThisMonth() { monthKey = YearMonth.now().toString() }
     val today = LocalDate.now()
     val accent = ThemeState.accentColor
     val wp = SalaryPrefs.workplaceFor(month)
@@ -71,11 +75,15 @@ fun MoneyScreen(onSettings: () -> Unit) {
                 Text(
                     "가계부",
                     fontSize = 28.sp, fontWeight = FontWeight.Bold, color = TextPrimary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 4.dp).weight(1f)
                 )
-                IconButton(onClick = onSettings) {
-                    Icon(Icons.Outlined.Settings, contentDescription = "월급 · 가계부 설정", tint = TextSecondary)
-                }
+                HeaderActions("money", listOf(
+                    HeaderAction(HeaderTool.OPTIONS, label = "월급 · 가계부 설정", onClick = onSettings),
+                    HeaderAction(HeaderTool.THIS_MONTH, label = "이번 달로 돌아가기", onClick = ::goToThisMonth),
+                    HeaderAction(HeaderTool.INCOME, label = "수입 추가") { adding = true },
+                    HeaderAction(HeaderTool.EXPENSE, label = "지출 추가") { adding = false }
+                ), tint = TextSecondary)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { monthKey = month.minusMonths(1).toString() }) {
@@ -105,7 +113,7 @@ fun MoneyScreen(onSettings: () -> Unit) {
                 QuickAddButton("+ 수입", accent, Modifier.weight(1f)) { adding = true }
             }
             if (month != YearMonth.now()) {
-                TextButton(onClick = { monthKey = YearMonth.now().toString() }, modifier = Modifier.align(Alignment.End)) {
+                TextButton(onClick = ::goToThisMonth, modifier = Modifier.align(Alignment.End)) {
                     Text("이번 달로 돌아가기", fontSize = 12.sp)
                 }
             }

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -36,7 +35,6 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.outlined.DragIndicator
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -219,8 +217,6 @@ fun TasksScreen(
     var rescheduleFor by remember { mutableStateOf<TaskListEntry?>(null) }
     var recurringDeleteFor by remember { mutableStateOf<TaskListEntry?>(null) }
 
-    // 목록 ⋮ menu state
-    var showListMenu by remember { mutableStateOf(false) }
     var showGroupSort by remember { mutableStateOf(false) }
     var selectionMode by remember(currentFilter, showRotation) { mutableStateOf(false) }
     val selectedIds = remember(currentFilter, showRotation) { androidx.compose.runtime.mutableStateListOf<String>() }
@@ -303,28 +299,17 @@ fun TasksScreen(
                     }
                 },
                 actions = {
-                    Box {
-                        IconButton(onClick = { showListMenu = true }) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = "더보기",
-                                tint = SkinHeaderInk
+                    TaskHeaderActions(
+                        onGroupSort = { showGroupSort = true },
+                        onSelect = { selectionMode = true },
+                        onSectionSettings = { showSectionSettings = true },
+                        onShare = {
+                            val groups = currentGroups(
+                                tasks.filter { !it.isCompleted && !it.isAbandoned }, lists, tags
                             )
+                            shareText(context, buildTaskListShareText(viewModel.filterTitle, groups))
                         }
-                        TaskListMenu(
-                            expanded = showListMenu,
-                            onDismiss = { showListMenu = false },
-                            onGroupSort = { showGroupSort = true },
-                            onSelect = { selectionMode = true },
-                            onSectionSettings = { showSectionSettings = true },
-                            onShare = {
-                                val groups = currentGroups(
-                                    tasks.filter { !it.isCompleted && !it.isAbandoned }, lists, tags
-                                )
-                                shareText(context, buildTaskListShareText(viewModel.filterTitle, groups))
-                            }
-                        )
-                    }
+                    )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = if (ThemeState.styleSkin.isCozy) Color.Transparent else DarkBackground

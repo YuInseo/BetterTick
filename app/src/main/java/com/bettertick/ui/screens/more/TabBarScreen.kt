@@ -148,6 +148,7 @@ fun TabBarScreen(
             .background(GroupedBackground)
     ) {
         TopAppBar(
+            actions = { com.bettertick.ui.header.HeaderActions("options", emptyList()) },
             title = {
                 Text(
                     text = "탭 바",

@@ -2,8 +2,21 @@ package com.bettertick.ui.screens.tasks.components
 
 import org.junit.Assert.*
 import org.junit.Test
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 
 class NoteBlockInputTest {
+    @Test fun replacingTheWholeFieldNeverJoinsOrDeletesItsBlock() {
+        val empty = TextFieldValue("\u200B", TextRange(1))
+        val start = TextFieldValue("\u200B문장", TextRange(1))
+        assertTrue(isNoteBoundaryBackspace(empty, TextFieldValue("")))
+        assertTrue(isNoteBoundaryBackspace(start, TextFieldValue("문장")))
+        assertFalse(isNoteBoundaryBackspace(empty, TextFieldValue("새 본문")))
+        assertFalse(isNoteBoundaryBackspace(start, TextFieldValue("교체")))
+        assertFalse(isNoteBoundaryBackspace(start.copy(selection = TextRange(0, 3)), TextFieldValue("")))
+        assertFalse(isNoteBoundaryBackspace(start, TextFieldValue("\u200B문")))
+    }
+
     @Test fun slashCommandsAcceptKoreanAndEnglishAliases() {
         assertEquals("heading", noteSlashItems("제목").first().kind)
         assertEquals(listOf("todo"), noteSlashItems("CHECKLIST").map { it.kind })

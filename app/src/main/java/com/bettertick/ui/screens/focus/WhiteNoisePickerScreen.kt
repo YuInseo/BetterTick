@@ -90,6 +90,7 @@ fun WhiteNoisePickerScreen(
             .background(DarkBackground)
     ) {
         TopAppBar(
+            actions = { com.bettertick.ui.header.HeaderActions("options", emptyList()) },
             navigationIcon = {
                 IconButton(onClick = onClose) {
                     Icon(

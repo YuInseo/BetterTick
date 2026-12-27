@@ -1,5 +1,8 @@
 package com.bettertick.ui.screens.pages
 
+import com.bettertick.ui.header.HeaderAction
+import com.bettertick.ui.header.HeaderActions
+import com.bettertick.ui.header.HeaderTool
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -271,14 +274,16 @@ private fun MemoPageHeader(
             if (saveLabel.isNotBlank()) Text(saveLabel, fontSize = 12.sp,
                 color = palette.textSecondary.readableOn(palette.background), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        IconButton(onClick = onCreate) {
-            val fill = palette.labelFill(accent)
-            Icon(Icons.AutoMirrored.Outlined.NoteAdd, "하위 페이지 추가", tint = accent.controlOn(fill),
-                modifier = Modifier.background(fill, RoundedCornerShape(10.dp)).padding(7.dp).size(21.dp))
-        }
-        IconButton(onClick = onManage) {
-            if (manage) Icon(Icons.Outlined.Done, "블록 관리 종료", tint = accent.controlOn(palette.background))
-            else Icon(Icons.Outlined.Tune, "블록 관리", tint = palette.textSecondary)
-        }
+        // Exiting a transient editing mode is never hidden behind user preferences.
+        if (manage) IconButton(onClick = onManage) {
+            Icon(Icons.Outlined.Done, "블록 관리 종료", tint = accent.controlOn(palette.background))
+        } else HeaderActions("page_editor", listOf(
+            HeaderAction(HeaderTool.CHILD, glyph = {
+                val fill = palette.labelFill(accent)
+                Icon(Icons.AutoMirrored.Outlined.NoteAdd, "하위 페이지 추가", tint = accent.controlOn(fill),
+                    modifier = Modifier.background(fill, RoundedCornerShape(10.dp)).padding(7.dp).size(21.dp))
+            }, onClick = onCreate),
+            HeaderAction(HeaderTool.BLOCKS, onClick = onManage)
+        ), tint = palette.textSecondary.readableOn(palette.background))
     }
 }
