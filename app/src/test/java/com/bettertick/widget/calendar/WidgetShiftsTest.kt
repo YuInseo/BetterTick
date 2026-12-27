@@ -97,6 +97,20 @@ class WidgetShiftsTest {
         assertNull(duty.widgetShiftKind(start.plusDays(1)))
     }
 
+    @Test fun rotationWinsTheOnlyReminderChipAndSurvivesWeeklyOverflowAheadOfOtherDuties() {
+        val duty = task("당직")
+        val regular = task("일근")
+        val rows = listOf(task("산책"), duty, regular, task("독서"), duty.copy(id = "late"))
+        for ((label, code) in listOf("주간" to "주", "야간" to "야", "비번" to "비", "휴무" to "휴")) {
+            val switched = regular.copy(id = "rotation", repeatRule = "DAILY",
+                dayShifts = mapOf(start.toString() to label))
+            val busy = rows + switched
+            assertEquals(code, reminderShiftKind(busy, start))
+            assertEquals(listOf(switched, duty, regular), weeklyWidgetTasks(busy, start))
+            assertEquals("당직", reminderShiftKind(rows + switched.copy(exceptions = listOf(start.toString())), start))
+        }
+    }
+
     @Test fun allSixShiftTintsAreDistinctAndFollowTheWidgetsOwnSurface() {
         val codes = listOf("주", "야", "비", "휴", "일근", "당직")
         for (dark in listOf(false, true)) {

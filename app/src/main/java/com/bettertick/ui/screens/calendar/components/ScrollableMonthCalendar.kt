@@ -61,9 +61,8 @@ import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.usesWorkPresentation
-import com.bettertick.data.model.isShiftTask
 import com.bettertick.data.model.leaveOn
-import com.bettertick.data.model.shiftTitleOn
+import com.bettertick.data.model.calendarEntryTitle
 import com.bettertick.data.model.normalizeShiftLabel
 import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.screens.calendar.LocalTaskColor
@@ -579,7 +578,7 @@ fun CalendarTaskChip(
 ) {
     val isShift = day != null && task.usesWorkPresentation()
     val leave = if (isShift) task.leaveOn(day) else null
-    val title = if (day != null && task.parentId.isBlank() && task.isShiftTask()) task.shiftTitleOn(day) else task.title
+    val title = task.calendarEntryTitle(day)
     val label = when {
         leave == null -> title
         androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.2f -> leave

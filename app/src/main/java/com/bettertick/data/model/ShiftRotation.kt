@@ -293,6 +293,10 @@ fun Task.shiftTitleOn(date: LocalDate?): String {
     return if (own == shiftKind(title)) title else shiftKindName(own)
 }
 
+/** Display the occurrence title without changing the original task passed to the editor. */
+internal fun Task.calendarEntryTitle(date: LocalDate?): String =
+    if (date != null && parentId.isBlank() && isShiftTask()) shiftTitleOn(date) else title
+
 /** Switch [date] to [kind]; picking the title's own shift (or the current switch) clears it. */
 fun Task.withDayShift(date: LocalDate, kind: String): Task {
     val key = date.toString()

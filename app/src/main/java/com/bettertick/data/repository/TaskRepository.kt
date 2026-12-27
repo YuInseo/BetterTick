@@ -8,6 +8,10 @@ import android.content.Context
 import androidx.glance.appwidget.updateAll
 import com.bettertick.data.firebase.FirestoreProvider
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
+import com.bettertick.data.model.SHIFT_LABELS
+import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.normalizeShiftLabel
 import com.bettertick.data.model.TaskSyncSnapshot
 import com.bettertick.data.model.taskSyncStatusFor
 import com.bettertick.data.model.noteBlocks
@@ -21,6 +25,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.bettertick.data.model.abandonedOn
+import com.bettertick.data.model.abandonedKey
 import com.bettertick.data.model.followingSchedule
 import com.bettertick.data.model.followsSchedule
 import com.bettertick.data.model.isSubtask
@@ -248,6 +253,92 @@ class TaskRepository @Inject constructor(
             batch.set(ref, task.copy(id = ref.id))
         }
         batch.commit().await()
+        refreshWidget()
+    }
+
+    internal suspend fun createDashboardShift(draft: Task, day: LocalDate) {
+        val tasks = firestoreProvider.tasksCollection()
+        occurrenceWrites.withLock {
+            // Include old documents without sortOrder, without downloading the entire account.
+            val cached = tasks.get(Source.CACHE).await()
+            check(cached.documents.none { doc -> doc.toTask()?.isActiveDashboardShift(day) == true }) {
+                DASHBOARD_SHIFT_EXISTS
+            }
+            tasks.registerDashboardShift(draft, day)
+        }
+        refreshWidget()
+    }
+
+    /** Compare both day fields on the server before writing either one. */
+    internal suspend fun saveDashboardShift(original: Task, updated: Task, day: LocalDate) {
+        val ref = firestoreProvider.tasksCollection().document(original.id)
+        occurrenceWrites.withLock {
+            val cached = ref.get(Source.CACHE).await()
+            check(!cached.metadata.hasPendingWrites() && cached.toTask()?.matchesDashboardShift(original, day) == true) {
+                DASHBOARD_SHIFT_CHANGED
+            }
+            ref.patchDashboardShift(original, updated, day)
+        }
+        refreshWidget()
+    }
+
+    /** Generic task deletion detaches children, and generic skipping retains the leave debit. */
+    internal suspend fun removeDashboardShift(original: Task, day: LocalDate) {
+        check(original.canRemoveDashboardShift(day)) { DASHBOARD_SHIFT_LINKED }
+        val tasks = firestoreProvider.tasksCollection()
+        val ref = tasks.document(original.id)
+        occurrenceWrites.withLock {
+            fun safe(current: Task?): Boolean = current != null && current.matchesDashboardShift(original, day) &&
+                current.canRemoveDashboardShift(day) && ref.path !in noteDrafts.drafts.value &&
+                (!original.repeatRule.isNullOrBlank() || current.copy(
+                    createdAt = original.createdAt, updatedAt = original.updatedAt) == original)
+
+            val cachedRoot = ref.get(Source.CACHE).await()
+            check(!cachedRoot.metadata.hasPendingWrites() && safe(cachedRoot.toTask())) { DASHBOARD_SHIFT_CHANGED }
+            // Android Firestore transactions cannot query children. Require the local and
+            // remote trees to agree, then re-read every discovered document in the transaction.
+            val descendants = dashboardDescendants(original, day) { parents, limit ->
+                val query = tasks.whereIn("parentId", parents).limit(limit.toLong())
+                suspend fun rows(source: Source): Map<String, Task> {
+                    val result = query.get(source).await()
+                    check(result.size() < limit) { DASHBOARD_SHIFT_LINKED }
+                    check(!result.metadata.hasPendingWrites()) { DASHBOARD_SHIFT_CHANGED }
+                    return result.documents.associate { doc ->
+                        check(doc.reference.path !in noteDrafts.drafts.value) { DASHBOARD_SHIFT_LINKED }
+                        doc.id to checkNotNull(doc.toTask()) { DASHBOARD_SHIFT_CHANGED }
+                    }
+                }
+                val local = rows(Source.CACHE)
+                check(local.values.all { it.canSkipDashboardChild(day) }) { DASHBOARD_SHIFT_LINKED }
+                val remote = rows(Source.SERVER)
+                check(local.keys == remote.keys && local.all { (id, child) ->
+                    remote.getValue(id).matchesDashboardChild(child, day)
+                }) { DASHBOARD_SHIFT_CHANGED }
+                remote.values.toList()
+            }
+            val removed = tasks.firestore.runTransaction { tx ->
+                val current = tx.get(ref).toTask() ?: return@runTransaction false
+                if (!safe(current)) return@runTransaction false
+                for (child in descendants) {
+                    val childRef = tasks.document(child.id)
+                    val latest = tx.get(childRef).toTask() ?: return@runTransaction false
+                    if (!latest.matchesDashboardChild(child, day)) return@runTransaction false
+                }
+                val drafts = noteDrafts.drafts.value
+                if (ref.path in drafts || descendants.any { tasks.document(it.id).path in drafts }) {
+                    return@runTransaction false
+                }
+                if (current.repeatRule.isNullOrBlank()) tx.delete(ref)
+                else {
+                    val now = Timestamp.now()
+                    tx.update(ref, dashboardSkipFields(current, day) + ("updatedAt" to now))
+                    val skip = mapOf("exceptions" to FieldValue.arrayUnion(day.toString()), "updatedAt" to now)
+                    descendants.filter { it.occursOn(day) }.forEach { tx.update(tasks.document(it.id), skip) }
+                }
+                true
+            }.await()
+            check(removed) { DASHBOARD_SHIFT_CHANGED }
+        }
         refreshWidget()
     }
 
@@ -699,6 +790,148 @@ class TaskRepository @Inject constructor(
         }
     }
 
+}
+
+private const val DASHBOARD_SHIFT_CHANGED = "근무 일정이 변경됐어요. 다시 열어 확인해 주세요."
+private const val DASHBOARD_SHIFT_LINKED = "메모나 하위 할 일 등 연결된 기록이 있어요. 할 일 상세에서 확인해 주세요."
+
+private const val DASHBOARD_SHIFT_EXISTS = "이미 등록된 근무가 있어요. 다시 열어 확인해 주세요."
+
+private fun Task.isActiveDashboardShift(day: LocalDate) =
+    !isSubtask && dueDate != null && occursOn(day) && !abandonedOn(day) && isShiftTask()
+
+/** Two devices registering the same day here contend on the same document. A previous
+ * shift moved to another date must never be overwritten or prevent a replacement. */
+internal suspend fun CollectionReference.registerDashboardShift(draft: Task, day: LocalDate) {
+    check(draft.id.isEmpty() && draft.repeatRule.isNullOrBlank() && draft.isActiveDashboardShift(day))
+    firestore.runTransaction { tx ->
+        var index = 0
+        var ref = document("shift-$day")
+        while (true) {
+            val snapshot = tx.get(ref)
+            if (!snapshot.exists()) break
+            check(snapshot.toTask()?.isActiveDashboardShift(day) == false) { DASHBOARD_SHIFT_EXISTS }
+            check(++index <= 10) { DASHBOARD_SHIFT_CHANGED }
+            ref = document("shift-$day-$index")
+        }
+        tx.set(ref, draft.copy(id = ref.id))
+        true
+    }.await()
+}
+
+internal suspend fun DocumentReference.patchDashboardShift(original: Task, updated: Task, day: LocalDate) {
+    val fields = dashboardShiftFields(original, updated, day)
+    if (fields.isEmpty()) return
+    val saved = firestore.runTransaction { tx ->
+        if (tx.get(this).toTask()?.matchesDashboardShift(original, day) != true) return@runTransaction false
+        tx.update(this, fields + ("updatedAt" to Timestamp.now()))
+        true
+    }.await()
+    check(saved) { DASHBOARD_SHIFT_CHANGED }
+}
+
+internal fun Task.matchesDashboardShift(original: Task, day: LocalDate): Boolean =
+    id == original.id && title == original.title && !isSubtask && !original.isSubtask &&
+        !abandonedOn(day) && !original.abandonedOn(day) &&
+        dueDate == original.dueDate && durationMinutes == original.durationMinutes &&
+        repeatRule == original.repeatRule && repeatEnd == original.repeatEnd && occursOn(day) &&
+        dayShifts[day.toString()] == original.dayShifts[day.toString()] &&
+        leaves[day.toString()] == original.leaves[day.toString()]
+
+private fun Task.dashboardSuffix() = title.trim().removePrefix(normalizeShiftLabel(title)).trim()
+
+private fun String.isExactLeaveSuffix(): Boolean {
+    val suffix = replace('（', '(').replace('）', ')')
+    return SELECTABLE_LEAVE_TYPES.any { suffix == "($it)" }
+}
+
+/** Limit even a stale or over-broad draft to the two selected map entries. */
+internal fun dashboardShiftFields(original: Task, updated: Task, day: LocalDate): Map<String, Any> = buildMap {
+    check(original.id.isNotBlank() && '/' !in original.id && original.id == updated.id &&
+        !original.isSubtask && !updated.isSubtask && !original.abandonedOn(day) &&
+        original.isShiftTask() && original.occursOn(day)) { DASHBOARD_SHIFT_CHANGED }
+    if (original.title != updated.title) {
+        val before = original.dashboardSuffix()
+        val after = updated.dashboardSuffix()
+        check(original.repeatRule.isNullOrBlank() && updated.isShiftTask() &&
+            (before == after || (after.isEmpty() && before.isExactLeaveSuffix()))) { DASHBOARD_SHIFT_CHANGED }
+        put("title", updated.title)
+    }
+    val key = day.toString()
+    val kind = updated.dayShifts[key]
+    if (kind != original.dayShifts[key]) {
+        check(kind == null || kind in SHIFT_LABELS) { DASHBOARD_SHIFT_CHANGED }
+        put("dayShifts.$key", kind ?: FieldValue.delete())
+    }
+    val leave = updated.leaves[key]
+    if (leave != original.leaves[key]) {
+        check(leave.isNullOrEmpty() || leave in SELECTABLE_LEAVE_TYPES) { DASHBOARD_SHIFT_CHANGED }
+        put("leaves.$key", leave ?: FieldValue.delete())
+    }
+}
+
+internal fun Task.canRemoveDashboardShift(day: LocalDate): Boolean {
+    if (id.isBlank() || '/' in id || isSubtask || !isShiftTask() || !occursOn(day) ||
+        completedOn(day) || abandonedOn(day)) return false
+    val key = day.toString()
+    if (!repeatRule.isNullOrBlank()) return !hasDashboardDayHistory(day)
+    // A one-off is physically deleted. Protect custom title annotations and other dated history.
+    val suffix = dashboardSuffix()
+    if (suffix.isNotEmpty() && !suffix.isExactLeaveSuffix()) return false
+    return notes.isBlank() && memos.isEmpty() && dayNotes.isEmpty() && attachments.isEmpty() &&
+        notionUrl.isBlank() && exceptions.isEmpty() && completedDates.isEmpty() &&
+        completedAt == null && abandonedAt == null && dayShifts.keys.all { it == key } && leaves.keys.all { it == key }
+}
+
+private fun Task.hasDashboardDayHistory(day: LocalDate): Boolean {
+    val key = day.toString()
+    return key in dayNotes || memos.any { it.day == key } ||
+        key in completedDates || abandonedKey(day) in completedDates
+}
+
+/** An already skipped child stays untouched. Never hide a separate dated record. */
+internal fun Task.canSkipDashboardChild(day: LocalDate): Boolean {
+    if (!isSubtask || id.isBlank() || '/' in id || id == parentId ||
+        repeatRule.isNullOrBlank() || dueDate == null || !leaves[day.toString()].isNullOrBlank()) return false
+    return !occursOn(day) || (!completedOn(day) && !abandonedOn(day) &&
+        !hasDashboardDayHistory(day) && day.toString() !in dayShifts)
+}
+
+internal fun Task.matchesDashboardChild(expected: Task, day: LocalDate): Boolean =
+    id == expected.id && parentId == expected.parentId && title == expected.title &&
+        dueDate == expected.dueDate && durationMinutes == expected.durationMinutes &&
+        repeatRule == expected.repeatRule && repeatEnd == expected.repeatEnd &&
+        occursOn(day) == expected.occursOn(day) && canSkipDashboardChild(day) && expected.canSkipDashboardChild(day)
+
+/** One bounded parent-id query per level, with an extra row to detect truncation. */
+internal suspend fun dashboardDescendants(
+    root: Task, day: LocalDate, load: suspend (parents: List<String>, limit: Int) -> List<Task>
+): List<Task> {
+    val maxChildren = if (root.repeatRule.isNullOrBlank()) 0 else 30 // Firestore whereIn limit
+    val seen = mutableSetOf(root.id)
+    val descendants = mutableListOf<Task>()
+    var parents = listOf(root)
+    while (parents.isNotEmpty()) {
+        val ids = parents.map { it.id }
+        val limit = maxChildren - descendants.size + 1
+        val children = load(ids, limit)
+        check(children.size < limit && children.all { child ->
+            seen.add(child.id) && child.canSkipDashboardChild(day) && parents.any {
+                it.id == child.parentId && (it.occursOn(day) || !child.occursOn(day))
+            }
+        }) { DASHBOARD_SHIFT_LINKED }
+        descendants += children
+        parents = children
+    }
+    return descendants
+}
+
+internal fun dashboardSkipFields(original: Task, day: LocalDate): Map<String, Any> = buildMap {
+    check(!original.repeatRule.isNullOrBlank() && original.canRemoveDashboardShift(day)) { DASHBOARD_SHIFT_LINKED }
+    val key = day.toString()
+    put("exceptions", FieldValue.arrayUnion(key))
+    // Leave history reads dates even on skipped occurrences.
+    if (key in original.leaves) put("leaves.$key", FieldValue.delete())
 }
 
 /** A stale editor must not replace other dates on a recurring task. */

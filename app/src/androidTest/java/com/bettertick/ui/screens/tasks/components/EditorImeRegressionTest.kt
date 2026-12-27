@@ -76,6 +76,16 @@ import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
 import com.bettertick.ui.screens.calendar.expandDayOnDrag
 import com.bettertick.ui.screens.calendar.expandMonthOnDrag
 import com.bettertick.ui.screens.calendar.components.WeekRow
+import com.bettertick.ui.screens.custom.DashBlock
+import com.bettertick.ui.screens.custom.DashBlockType
+import com.bettertick.ui.screens.custom.DashboardToday
+import com.bettertick.ui.screens.custom.isRosterPair
+import com.bettertick.ui.screens.custom.DashboardRosterBlock
+import com.bettertick.ui.screens.custom.DashboardShiftEditor
+import com.bettertick.ui.screens.custom.dashboardShiftDraft
+import com.bettertick.data.repository.registerDashboardShift
+import com.bettertick.data.repository.patchDashboardShift
+import com.bettertick.data.repository.dashboardSkipFields
 import com.bettertick.ui.screens.calendar.components.calendarLeaveInk
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -433,6 +443,191 @@ class EditorImeRegressionTest {
         row("이번 달").performClick()
         row("2026년 12월")
         row("전체 31일").assertIsSelected()
+    }
+
+    @Test fun workerDashboardEditsOneDayAndRegistersOrRemovesAnEmptyDay() {
+        val prefs = com.bettertick.ui.screens.tasks.LeavePrefs
+        prefs.init(compose.activity.applicationContext)
+        val prior = prefs.editingId
+        val begin = LocalDate.of(2034, 5, 1)
+        val today = begin
+        val blank = begin.plusDays(4)
+        val company = prefs.addWorkplace("테스트 근무지", begin, null)
+        val oldSkin = ThemeState.styleSkin
+        val oldDark = ThemeState.darkTheme
+        val oldFollow = ThemeState.followSystemDark
+        val name = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        try {
+            compose.runOnUiThread {
+                prefs.selectEditing(company.id)
+                prefs.updateQuota("병가", 10)
+                prefs.updateQuota("연차", 12)
+                prefs.updateMonthTotal("지휴", begin, 2)
+                prefs.updateMonthTotal("특휴", begin, 1)
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(name, accent, true)
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+            }
+            val rotation = listOf("주", "야", "비", "휴")
+            val series = Task(id = "synthetic", title = "주간", repeatRule = "DAILY",
+                dueDate = Timestamp(Date.from(begin.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant())), durationMinutes = 540,
+                dayShifts = (0L..30L).associate { begin.plusDays(it).toString() to rotation[(it % 4).toInt()] },
+                leaves = mapOf(begin.toString() to "전병가", begin.plusDays(5).toString() to "연차"),
+                exceptions = listOf(blank.toString()))
+            val records = mutableStateOf(listOf(series, Task(id = "plan", title = "산책", dueDate = series.dueDate)))
+            val editing = mutableStateOf<LocalDate?>(null)
+            var history: LocalDate? = null
+            val todayBlock = DashBlock(type = DashBlockType.TODAY)
+            val blocks = listOf(DashBlock(type = DashBlockType.WEEK_SHIFTS), DashBlock(type = DashBlockType.MINI_CALENDAR))
+            compose.setContent {
+                BetterTickTheme {
+                    Column(Modifier.fillMaxSize().background(com.bettertick.ui.theme.GroupedBackground)
+                        .statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                        DashboardToday(todayBlock, today, records.value, { editing.value = it })
+                        blocks.forEach { block ->
+                            DashboardRosterBlock(block, today, records.value, { editing.value = it }, { history = it },
+                                paired = blocks.isRosterPair(block)) {}
+                        }
+                    }
+                    editing.value?.let { day ->
+                        DashboardShiftEditor(day, records.value, { editing.value = null }, { _, _ -> }, { history = it },
+                            onSave = { original, kind, leave ->
+                                val next = dashboardShiftDraft(original, day, kind, leave)
+                                records.value = if (original == null) records.value + next.copy(id = "inserted")
+                                else records.value.map { if (it.id == original.id) next else it }
+                            },
+                            onRemove = { removed -> records.value = records.value.filterNot { it.id == removed.id } })
+                    }
+                }
+            }
+            fun chip(tag: String) = compose.onNodeWithTag(tag)
+            fun save() {
+                chip("work-save").assertIsEnabled().performClick()
+                compose.waitUntil(5_000) { compose.onAllNodesWithTag("work-save").fetchSemanticsNodes().isEmpty() }
+            }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("9.5일", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            chip("work-summary").performClick()
+            compose.runOnIdle { assertEquals(today, history) }
+            chip("work-mode-month").assertIsSelected()
+            chip("work-month-$begin").assertContentDescriptionContains("전병가", substring = true)
+            compose.waitForIdle()
+            capture("worker_dashboard")
+            chip("work-today").performClick()
+            chip("work-kind-주").assertIsSelected()
+            chip("work-kind-휴").performScrollTo().performClick()
+            chip("work-confirm-clear").performClick()
+            compose.onNodeWithContentDescription("근무 편집 닫기").performClick()
+            compose.onNodeWithText("계속 편집").performClick()
+            chip("work-kind-휴").assertIsSelected()
+            compose.onNodeWithContentDescription("근무 편집 닫기").performClick()
+            compose.onNodeWithText("변경 취소").performClick()
+            compose.runOnIdle { assertEquals(series, records.value.first()) }
+            chip("work-mode-week").performScrollTo().performClick()
+            chip("work-mode-week").assertIsSelected()
+            compose.waitForIdle()
+            capture("worker_week")
+            chip("work-week-$begin").assertContentDescriptionContains("전병가", substring = true).performClick()
+            chip("work-leave-전병가").assertIsSelected()
+            chip("work-kind-야").performScrollTo().performClick()
+            chip("work-leave-후반차").performScrollTo().performClick()
+            chip("work-leave-후반차").assertIsSelected()
+            compose.waitForIdle()
+            capture("worker_editor")
+            save()
+            chip("work-week-$begin").assertContentDescriptionContains("후반차", substring = true)
+            chip("work-mode-month").performScrollTo().performClick()
+            chip("work-month-$begin").assertContentDescriptionContains("야간", substring = true)
+                .assertContentDescriptionContains("후반차", substring = true)
+            assertEquals("연차", records.value.first().leaves[begin.plusDays(5).toString()])
+            chip("work-month-$blank").performScrollTo().performClick()
+            chip("work-save").assertIsNotEnabled()
+            chip("work-kind-주").performScrollTo().performClick()
+            chip("work-leave-후병가").performScrollTo().performClick()
+            save()
+            chip("work-month-$blank").assertContentDescriptionContains("후병가", substring = true).performScrollTo().performClick()
+            chip("work-leave-none").performScrollTo().performClick()
+            save()
+            assertTrue(records.value.last().leaves.isEmpty())
+            chip("work-month-$blank").performScrollTo().performClick()
+            chip("work-remove").performScrollTo().performClick()
+            assertEquals(3, records.value.size)
+            chip("work-confirm-remove").performClick()
+            compose.runOnIdle {
+                assertEquals(listOf("synthetic", "plan"), records.value.map { it.id })
+                assertEquals(series.exceptions, records.value.first().exceptions)
+                ThemeState.applyTheme(name, accent, false)
+            }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("10일", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            chip("work-today").performScrollTo().assertIsDisplayed()
+            compose.waitForIdle()
+            capture("worker_light")
+            compose.onNodeWithContentDescription("다음 달").performScrollTo().performClick()
+            chip("work-month-${begin.plusMonths(1)}").assertExists()
+            compose.onNodeWithText("오늘").performScrollTo().performClick()
+            chip("work-month-$begin").assertExists()
+        } finally {
+            compose.runOnUiThread {
+                prefs.deleteWorkplace(company.id)
+                prefs.selectEditing(prior)
+                ThemeState.applyStyleSkin(oldSkin)
+                ThemeState.applyTheme(name, accent, oldDark)
+                ThemeState.updateFollowSystemDark(oldFollow)
+            }
+        }
+    }
+
+    @Test fun largeTextWorkerTabLetsYouAddOnAnEmptyDayWithoutOpeningTheFullCalendar() {
+        val day = LocalDate.of(2034, 6, 14)
+        val today = DashBlock(type = DashBlockType.TODAY)
+        val calendar = DashBlock(type = DashBlockType.MINI_CALENDAR)
+        var opened: LocalDate? = null
+        compose.setContent {
+            val large = Density(LocalDensity.current.density, fontScale = 1.6f)
+            androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides large) {
+                BetterTickTheme {
+                    Column(Modifier.widthIn(max = 320.dp).statusBarsPadding().verticalScroll(rememberScrollState())) {
+                        DashboardToday(today, day, emptyList(), { opened = it })
+                        DashboardRosterBlock(calendar, day, emptyList(), { opened = it }, {}, paired = true) {}
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("work-today").assertTextContains("근무 등록").performClick()
+        compose.runOnIdle { assertEquals(day, opened); opened = null }
+        compose.onNodeWithTag("work-mode-week").performScrollTo().performClick()
+        compose.onNodeWithTag("work-week-$day").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(day, opened) }
+        capture("worker_large")
+    }
+
+    @Test fun busyCalendarShowsTheOverriddenShiftAboveEarlierPlansAndOverflow() {
+        val first = LocalDate.of(2034, 4, 30)
+        val week = (0L..6L).map(first::plusDays)
+        val day = week[3]
+        val plans = listOf("산책", "독서", "운동", "청소").mapIndexed { index, label ->
+            Task(id = "item$index", title = label,
+                dueDate = Timestamp(Date.from(day.atTime(6 + index, 0).atZone(ZoneId.systemDefault()).toInstant())))
+        }
+        val late = Task(id = "work", title = "주간", dayShifts = mapOf(day.toString() to "야"),
+            dueDate = Timestamp(Date.from(day.atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant())))
+        val rows = com.bettertick.ui.screens.calendar.CalendarPrefs.applyDayOrder(day, plans + late)
+        val lookup = TaskDateLookup(mapOf(day to rows))
+        compose.setContent {
+            BetterTickTheme {
+                Column(Modifier.fillMaxSize().background(com.bettertick.ui.theme.GroupedBackground).statusBarsPadding()) {
+                    WeekRow(week, 0, listOf(week), first, day, lookup, {})
+                }
+            }
+        }
+        fun top(text: String) = compose.onNodeWithText(text, useUnmergedTree = true)
+            .assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        assertTrue(top("야간") < top("산책"))
+        assertTrue(top("산책") < top("독서"))
+        compose.onNodeWithText("+2").assertIsDisplayed()
+        compose.onNodeWithText("청소").assertDoesNotExist()
+        capture("worker_calendar")
     }
 
     @Test fun reopeningLeaveShowsStoredAllowancesAndLiveDatesWithoutWritingThemBack() {
@@ -1646,6 +1841,33 @@ class EditorImeRegressionTest {
                     val expected = latest - "2027-01-01" +
                         mapOf("2026-12-31" to "후반차", "2027-01-05" to "", "2027-01-06" to "전병가")
                     assertEquals(expected, doc.get(Source.SERVER).await().get("leaves"))
+
+                    // Use the same transaction paths as the dashboard against the disposable emulator.
+                    val day = LocalDate.of(2035, 2, 5)
+                    val key = day.toString()
+                    val other = day.plusDays(1).toString()
+                    val draft = dashboardShiftDraft(null, day, "주", "후병가")
+                    doc.parent.registerDashboardShift(draft, day)
+                    val once = doc.parent.document("shift-$day")
+                    assertEquals("주간", once.get(Source.SERVER).await().getString("title"))
+                    assertTrue(runCatching { doc.parent.registerDashboardShift(draft.copy(title = "야간"), day) }.isFailure)
+                    assertEquals("주간", once.get(Source.SERVER).await().getString("title"))
+                    val series = draft.copy(id = "rotation", repeatRule = "DAILY")
+                    val work = doc.parent.document(series.id)
+                    work.set(series.copy(notes = "keep", leaves = series.leaves + (other to "지휴"))).await()
+                    val edit = dashboardShiftDraft(series, day, "야", "전반차")
+                    work.patchDashboardShift(series, edit, day)
+                    assertTrue(runCatching {
+                        work.patchDashboardShift(series, dashboardShiftDraft(series, day, "비", null), day)
+                    }.isFailure)
+                    val after = work.get(Source.SERVER).await()
+                    assertEquals("야", after.getString("dayShifts.$key"))
+                    assertEquals("전반차", after.getString("leaves.$key"))
+                    work.update(dashboardSkipFields(edit, day)).await()
+                    val skipped = work.get(Source.SERVER).await()
+                    assertEquals(listOf(key), skipped.get("exceptions"))
+                    assertEquals(mapOf(other to "지휴"), skipped.get("leaves"))
+                    assertEquals("keep", skipped.getString("notes"))
                 }
             }
         } finally {

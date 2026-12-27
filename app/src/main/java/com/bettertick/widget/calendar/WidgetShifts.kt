@@ -27,6 +27,7 @@ import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.shiftKind
 import com.bettertick.data.model.shiftKindName
 import com.bettertick.data.model.shiftKindOn
+import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.workShiftColor
 import com.bettertick.widget.theme.WidgetPalette
@@ -45,12 +46,15 @@ internal fun Task.widgetShiftKind(day: LocalDate): String? {
 internal fun Task.widgetShiftTitle(kind: String): String =
     shiftKindName(kind) + title.trim().removePrefix(normalizeShiftLabel(title))
 
-/** Reserve the first visible slot for a shift on busy days, preserving all other ordering. */
+/** The reminder strip has exactly one chip. Use its existing per-widget visibility filter. */
+internal fun reminderShiftKind(rows: List<Task>, day: LocalDate): String? =
+    CalendarPrefs.shiftsFirst(day, rows).firstNotNullOfOrNull { it.widgetShiftKind(day) }
+
+/** Prioritize the day's rotation before the weekly grid clips a busy date to three rows. */
 internal fun weeklyWidgetTasks(tasks: List<Task>, day: LocalDate): List<Task> {
     val rows = tasks.asSequence().filter { it.occursOn(day) }.map { it.forDay(day) }
-        .filter { !it.isCompleted && !it.isAbandoned }
-    val (shifts, other) = rows.partition { it.isWidgetShift() }
-    return (shifts + other).take(3)
+        .filter { !it.isCompleted && !it.isAbandoned }.toList()
+    return CalendarPrefs.shiftsFirst(day, rows).take(3)
 }
 
 internal fun WidgetPalette.shiftTint(kind: String): Color =

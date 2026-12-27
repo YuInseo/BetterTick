@@ -14,6 +14,7 @@ import com.bettertick.data.model.Tag
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.shiftKind
 import com.bettertick.data.model.shiftKindOn
 import java.time.LocalDate
 import com.bettertick.ui.theme.PriorityHigh
@@ -144,7 +145,20 @@ object CalendarPrefs {
      * the user hasn't placed yet slot in before the first placed task that
      * starts later, so a new 7:00 task still lands near 7:00.
      */
-    fun applyDayOrder(date: java.time.LocalDate, tasks: List<Task>): List<Task> {
+    fun applyDayOrder(date: java.time.LocalDate, tasks: List<Task>): List<Task> =
+        shiftsFirst(date, orderedTasks(date, tasks))
+
+    /** Pin the rotation before clipping to three rows. Keep the order within each group. */
+    internal fun shiftsFirst(date: LocalDate, tasks: List<Task>): List<Task> {
+        if (tasks.size < 2) return tasks
+        val (shifts, other) = tasks.partition { it.parentId.isBlank() && it.isShiftTask() }
+        if (shifts.isEmpty()) return tasks
+        if (shifts.size == 1) return shifts + other
+        val (rotation, extra) = shifts.partition { shiftKind(it.shiftKindOn(date)) in rotationKinds }
+        return rotation + extra + other
+    }
+
+    private fun orderedTasks(date: java.time.LocalDate, tasks: List<Task>): List<Task> {
         val order = dayOrders[date] ?: return tasks
         val rank = order.withIndex().associate { (i, id) -> id to i }
         val (placed, unplaced) = tasks.partition { it.id in rank }
