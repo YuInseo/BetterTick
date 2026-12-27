@@ -761,6 +761,43 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun calendarFamilyChevronHasItsOwnTargetAwayFromCompletion() {
+        val day = LocalDate.of(2026, 12, 27)
+        val parent = Task(id = "fold-target-parent", title = "주말 계획", notes = "다음 주 준비를 메모해 두기",
+            repeatRule = "CUSTOM|ByDueDate|4|Day||")
+        val child = Task(id = "fold-target-child", parentId = parent.id, title = "책 읽기")
+        val prefs = com.bettertick.ui.screens.calendar.CalendarPrefs
+        var checked: String? = null
+        try {
+            compose.runOnIdle { if (parent.id in prefs.collapsedParents) prefs.toggleCollapsed(parent.id) }
+            compose.setContent {
+                BetterTickTheme {
+                    SelectedDatePanel(listOf(parent, child), day, { checked = it.id }, {},
+                        Modifier.fillMaxSize(), today = day)
+                }
+            }
+            val fold = compose.onNodeWithContentDescription("하위 할일 접기").assertIsDisplayed()
+            fold.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            compose.onNodeWithText("책 읽기").assertIsDisplayed()
+            capture("calendar_family_fold")
+            fold.performTouchInput { click() }
+            compose.onNodeWithText("책 읽기").assertDoesNotExist()
+            compose.runOnIdle { assertNull(checked) }
+
+            val reopen = compose.onNodeWithContentDescription("하위 할일 펼치기").assertIsDisplayed()
+            val checkbox = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role,
+                androidx.compose.ui.semantics.Role.Checkbox), useUnmergedTree = true).assertIsDisplayed()
+            assertTrue(checkbox.fetchSemanticsNode().boundsInRoot.right < reopen.fetchSemanticsNode().boundsInRoot.left)
+            checkbox.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(parent.id, checked) }
+            compose.onNodeWithText("책 읽기").assertDoesNotExist()
+            reopen.performTouchInput { click() }
+            compose.onNodeWithText("책 읽기").assertIsDisplayed()
+        } finally {
+            compose.runOnIdle { if (parent.id in prefs.collapsedParents) prefs.toggleCollapsed(parent.id) }
+        }
+    }
+
     @Test fun calendarSwipeSavesTheChosenDateWithoutChangingTimeOrNotes() {
         val day = LocalDate.of(2027, 1, 14)
         val zone = ZoneId.systemDefault()

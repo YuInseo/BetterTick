@@ -29,7 +29,7 @@ enum class StyleSkin(val key: String, val label: String, val subtitle: String, v
 
     fun accent(dark: Boolean): Color? = when (this) {
         CLASSIC -> null
-        PEACH -> if (dark) Color(0xFFFFA674) else Color(0xFFA63825)
+        PEACH -> if (dark) Color(0xFFFFA095) else Color(0xFFA6352C)
         LAVENDER -> if (dark) Color(0xFFCBB1FF) else Color(0xFF68469A)
         SAGE -> if (dark) Color(0xFF88DDB4) else Color(0xFF2C6446)
     }
@@ -50,26 +50,26 @@ internal val TickPalette.saturdayInk: Color
 
 private val peachLight = TickPalette(
     isDark = false,
-    background = Color(0xFFFBF1E9),
-    surface = Color(0xFFFFF6EF),
-    surfaceVariant = Color(0xFFF8D8C6),
-    card = Color(0xFFFFFAF5),
-    textPrimary = Color(0xFF352925),
-    textSecondary = Color(0xFF695852),
-    textTertiary = Color(0xFF78645C),
-    divider = Color(0xFFEDD9CD),
+    background = Color(0xFFF5F0EA),
+    surface = Color(0xFFFCF7F3),
+    surfaceVariant = Color(0xFFF5D0BF),
+    card = Color(0xFFFFFCF9),
+    textPrimary = Color(0xFF302522),
+    textSecondary = Color(0xFF604D48),
+    textTertiary = Color(0xFF725D57),
+    divider = Color(0xFFE5D5CD),
 )
 
 private val peachDark = TickPalette(
     isDark = true,
-    background = Color(0xFF1E1716),
-    surface = Color(0xFF332421),
-    surfaceVariant = Color(0xFF5C392F),
-    card = Color(0xFF422D27),
-    textPrimary = Color(0xFFFFF0E6),
-    textSecondary = Color(0xFFE7C4B5),
-    textTertiary = Color(0xFFD1A99A),
-    divider = Color(0xFF65473D),
+    background = Color(0xFF19191D),
+    surface = Color(0xFF242228),
+    surfaceVariant = Color(0xFF633943),
+    card = Color(0xFF342C35),
+    textPrimary = Color(0xFFFFF1EE),
+    textSecondary = Color(0xFFE8C8CC),
+    textTertiary = Color(0xFFCBA8AE),
+    divider = Color(0xFF57454D),
 )
 
 private val lavenderLight = TickPalette(

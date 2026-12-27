@@ -564,6 +564,9 @@ class StyleSkinTest {
             }
             assertTrue(spread(p.surfaceVariant) > spread(p.card))
             assertTrue(spread(p.surfaceVariant) > spread(p.background))
+            assertTrue("Peach header separates from canvas", contrast(p.surfaceVariant, p.background) >= if (dark) 1.65 else 1.20)
+            assertTrue("Peach card separates from canvas", contrast(p.card, p.background) >= if (dark) 1.26 else 1.08)
+            assertTrue("Peach accent ink", contrast(accent.readableOn(p.surfaceVariant), p.surfaceVariant) >= 4.5)
             assertTrue(contrast(p.textSecondary, p.surfaceVariant) >= 4.5)
             assertTrue(contrast(accent, skin.onAccent(dark)) >= 4.5)
             val selected = p.labelFill(accent)
