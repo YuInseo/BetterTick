@@ -540,6 +540,19 @@ class StyleSkinTest {
         assertEquals(TickBlue, original.accent)
     }
 
+    @Test fun reminderWidgetMutedDateAndTodayAccentsStayReadable() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            for (theme in listOf("app", "black", "gray", "white")) {
+                for (swatch in listOf(TickBlue, Color.White, Color(0xFF191A1D))) {
+                    val palette = WidgetPalette.resolve(theme, skin, dark, swatch)
+                    assertTrue(contrast(palette.calendarSelectionInk, palette.calendarSelection) >= 4.5)
+                    assertTrue(contrast(palette.calendarTodayInk, palette.background) >= 4.5)
+                    assertEquals(1f, palette.calendarSelection.alpha, .001f)
+                }
+            }
+        }
+    }
+
     private fun spread(c: Color) = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)
 
     private fun contrast(a: Color, b: Color): Double {
