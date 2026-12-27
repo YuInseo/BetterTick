@@ -106,11 +106,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import com.bettertick.data.model.usesWorkPresentation
-import com.bettertick.data.model.leaveOn
-import com.bettertick.data.model.shiftKindOn
-import com.bettertick.data.model.withDayShift
-import com.bettertick.data.model.shiftDay
-import com.bettertick.data.model.withLeaveToggled
 import com.bettertick.data.model.NoteBlockKind
 import com.bettertick.data.model.TaskMemo
 import com.bettertick.data.model.noteBlocks
@@ -245,9 +240,8 @@ fun TaskDetailSheet(
             else openPage = page
         }
     }
-    // 근무 할일: leave and per-day shift edits remain task properties.
+    // The selected leave is part of the same local draft as the task and notes.
     var leaves by remember(task.id) { mutableStateOf(task.leaves) }
-    var dayShifts by remember(task.id) { mutableStateOf(task.dayShifts) }
     var notionUrl by remember(task.id) { mutableStateOf(task.notionUrl) }
     var dueTimestamp by remember(task.id) { mutableStateOf(task.dueDate) }
     var duration by remember(task.id) { mutableStateOf(task.durationMinutes) }
@@ -313,14 +307,12 @@ fun TaskDetailSheet(
                 isAbandoned != task.isAbandoned ||
                 checkWholeSeries != task.checkWholeSeries ||
                 leaves != task.leaves ||
-                dayShifts != task.dayShifts ||
                 attachmentsList != task.attachments
         if (changed) {
             onUpdateTask(
                 task.copy(
                     title = title,
                     leaves = leaves,
-                    dayShifts = dayShifts,
                     notes = notes,
                     dayNotes = emptyMap(),
                     memos = newMemos,
@@ -636,29 +628,19 @@ fun TaskDetailSheet(
                     Text(parentTitle, color = TextSecondary, fontSize = 11.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 } else Spacer(Modifier.weight(1f))
-                // 근무 일정: 근무 · 휴가 칩을 목록 줄 오른쪽에.
-                val asShift = task.copy(title = title, leaves = leaves, dayShifts = dayShifts,
-                    dueDate = dueTimestamp, durationMinutes = duration)
-                if (asShift.usesWorkPresentation()) {
-                    val day = asShift.shiftDay(occurrenceDate)
-                    ShiftDayPickers(
-                        day = day,
-                        kind = asShift.shiftKindOn(day),
-                        onPickKind = if (day != null) {
-                            { kind -> dayShifts = asShift.withDayShift(day, kind).dayShifts }
-                        } else null,
-                        used = asShift.leaveOn(day),
-                        balances = day?.let { com.bettertick.ui.screens.tasks.LeavePrefs.previewRemaining(it, task, asShift) }.orEmpty(),
-                        onToggleLeave = if (day != null) {
-                            { type ->
-                                val t = asShift.withLeaveToggled(day, type)
-                                title = t.title
-                                leaves = t.leaves
-                            }
-                        } else null
-                    )
+                val draftShift = remember(task, title, leaves, dueTimestamp, repeatRule, repeatEnd) {
+                    task.copy(title = title, leaves = leaves, dueDate = dueTimestamp,
+                        repeatRule = repeatRule, repeatEnd = repeatEnd)
                 }
-
+                val leaveDay = remember(draftShift, displayedOccurrence) {
+                    draftShift.leaveEditorDay(displayedOccurrence)
+                }
+                if (leaveDay != null) {
+                    ShiftLeavePicker(draftShift, leaveDay) { updated ->
+                        title = updated.title
+                        leaves = updated.leaves
+                    }
+                }
             }
 
             Spacer(Modifier.height(4.dp))

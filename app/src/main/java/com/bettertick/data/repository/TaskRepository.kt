@@ -331,7 +331,7 @@ class TaskRepository @Inject constructor(
         field("isAbandoned",base.isAbandoned,next.isAbandoned)
         field("abandonedAt",base.abandonedAt,next.abandonedAt)
         field("dayShifts",base.dayShifts,next.dayShifts)
-        field("leaves",base.leaves,next.leaves)
+        putAll(editorLeaveFields(base.leaves, next.leaves))
         field("notionUrl",base.notionUrl,next.notionUrl)
         field("checkWholeSeries",base.checkWholeSeries,next.checkWholeSeries)
     }
@@ -699,6 +699,20 @@ class TaskRepository @Inject constructor(
         }
     }
 
+}
+
+/** A stale editor must not replace other dates on a recurring task. */
+internal fun editorLeaveFields(before: Map<String, String>, after: Map<String, String>): Map<String, Any> {
+    if (before == after) return emptyMap()
+    return buildMap {
+        for (day in before.keys + after.keys) {
+            if (before[day] == after[day]) continue
+            // Only canonical dates can become dotted Firestore field paths. Leave legacy keys untouched.
+            if (runCatching { LocalDate.parse(day) }.getOrNull()?.toString() != day) continue
+            // An explicit empty string suppresses a legacy title suffix. Only a removed key is a deletion.
+            put("leaves.$day", after[day] ?: FieldValue.delete())
+        }
+    }
 }
 
 /** Compatibility entry point for the offline write regression fixtures. */

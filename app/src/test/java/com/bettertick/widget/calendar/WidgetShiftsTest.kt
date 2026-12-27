@@ -1,0 +1,113 @@
+package com.bettertick.widget.calendar
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import com.bettertick.data.model.Task
+import com.bettertick.data.model.abandonedKey
+import com.bettertick.data.model.buildShiftTasks
+import com.bettertick.ui.screens.tasks.LeavePrefs
+import com.bettertick.ui.theme.StyleSkin
+import com.bettertick.ui.theme.TickBlue
+import com.bettertick.ui.theme.readableOn
+import com.bettertick.ui.theme.workShiftColor
+import com.bettertick.ui.theme.workShiftDefault
+import com.bettertick.widget.theme.WidgetPalette
+import com.google.firebase.Timestamp
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WidgetShiftsTest {
+    private val start = LocalDate.of(2026, 12, 30)
+    private fun task(title: String) = Task(
+        id = title, title = title,
+        dueDate = Timestamp(Date.from(start.atStartOfDay(ZoneId.systemDefault()).toInstant()))
+    )
+
+    @Test fun generatedRotationIncludesBothRestDaysAcrossNewYearAndStopsAtEnd() {
+        val series = buildShiftTasks(start, listOf("주간", "야간", "비번", "휴무"),
+            start, start.plusDays(7), emptyMap(), emptyMap())
+        val actual = (-1L..8L).map { offset ->
+            val day = start.plusDays(offset)
+            weeklyWidgetTasks(series, day).singleOrNull()?.widgetShiftKind(day)
+        }
+        assertEquals(listOf(null, "주", "야", "비", "휴", "주", "야", "비", "휴", null), actual)
+    }
+
+    @Test fun dateOverridesAcceptShortAndFullLabelsAndPreserveLegacyNotes() {
+        val row = task("주간 (전병가)").copy(repeatRule = "DAILY", dayShifts = mapOf(
+            start.toString() to "야간", start.plusDays(1).toString() to "휴",
+            start.plusDays(2).toString() to "알 수 없음"
+        ))
+        assertEquals("야", row.widgetShiftKind(start))
+        assertEquals("야간 (전병가)", row.widgetShiftTitle(requireNotNull(row.widgetShiftKind(start))))
+        assertEquals("휴", row.widgetShiftKind(start.plusDays(1)))
+        assertEquals("주", row.widgetShiftKind(start.plusDays(2)))
+        assertEquals("주", row.widgetShiftKind(start.plusDays(3)))
+        assertEquals("주간 (전병가)", row.title)
+    }
+
+    @Test fun skippedCancelledAndCompletedOccurrencesStayOutOfTheWeeklyGrid() {
+        val duty = task("당직").copy(repeatRule = "DAILY",
+            exceptions = listOf(start.toString()),
+            completedDates = listOf(abandonedKey(start.plusDays(1)), start.plusDays(2).toString()))
+        assertNull(duty.widgetShiftKind(start))
+        assertNull(duty.widgetShiftKind(start.plusDays(1)))
+        for (offset in 0L..2L) assertTrue(weeklyWidgetTasks(listOf(duty), start.plusDays(offset)).isEmpty())
+        assertEquals("당직", weeklyWidgetTasks(listOf(duty), start.plusDays(3)).single().widgetShiftKind(start.plusDays(3)))
+    }
+
+    @Test fun busyDayKeepsTheShiftAndFirstTwoTasksWithoutPromotingSubtasks() {
+        val plain = listOf(task("운동"), task("독서"), task("야간").copy(parentId = "운동"))
+        val duty = task("일근")
+        assertEquals(listOf(duty, plain[0], plain[1]), weeklyWidgetTasks(plain + duty, start))
+        assertNull(plain.last().widgetShiftKind(start))
+        assertNull(task("주").copy(dueDate = null).widgetShiftKind(start))
+        assertNull(task("휴무일 계획").widgetShiftKind(start))
+        assertNull(duty.widgetShiftKind(start.plusDays(1)))
+    }
+
+    @Test fun allSixShiftTintsAreDistinctAndFollowTheWidgetsOwnSurface() {
+        val codes = listOf("주", "야", "비", "휴", "일근", "당직")
+        for (dark in listOf(false, true)) {
+            val defaults = codes.map { requireNotNull(workShiftDefault(it, dark)) }
+            assertEquals(codes.size, defaults.distinct().size)
+            assertFalse(defaults.any { it.alpha < 1f })
+            for (skin in StyleSkin.entries) {
+                val palette = WidgetPalette.resolve(if (dark) "black" else "white", skin, !dark, TickBlue)
+                for ((index, kind) in codes.withIndex()) {
+                    val tint = palette.shiftTint(kind)
+                    assertEquals(defaults[index], tint)
+                    val fill = tint.copy(alpha = .24f).compositeOver(palette.background)
+                    val ink = tint.readableOn(fill, 4.6f)
+                    val high = maxOf(ink.luminance(), fill.luminance())
+                    val low = minOf(ink.luminance(), fill.luminance())
+                    assertTrue("$skin / $kind on dark=$dark", (high + .05f) / (low + .05f) >= 4.5f)
+                }
+            }
+        }
+        assertNull(workShiftColor("점심", false))
+    }
+
+    @Test fun savedSwatchOverridesLightAndDarkDefaultsForBothLongAndShortNames() {
+        val original = LeavePrefs.shiftColors["야"]
+        val custom = 0xFF246E71.toInt()
+        try {
+            LeavePrefs.updateShiftColor("야", custom)
+            for (dark in listOf(false, true)) {
+                val palette = WidgetPalette.resolve("app", StyleSkin.PEACH, dark, TickBlue)
+                assertEquals(Color(custom), palette.shiftTint("야"))
+                assertEquals(Color(custom), workShiftColor("야간", dark))
+            }
+        } finally {
+            LeavePrefs.updateShiftColor("야", original)
+        }
+        assertEquals(original, LeavePrefs.shiftColors["야"])
+    }
+}

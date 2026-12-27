@@ -435,6 +435,64 @@ class EditorImeRegressionTest {
         row("전체 31일").assertIsSelected()
     }
 
+    @Test fun reopeningLeaveShowsStoredAllowancesAndLiveDatesWithoutWritingThemBack() {
+        val prefs = com.bettertick.ui.screens.tasks.LeavePrefs
+        val context = compose.activity.applicationContext
+        prefs.init(context)
+        val original = prefs.editingId
+        val begin = LocalDate.of(2032, 12, 1)
+        val company = prefs.addWorkplace("달빛 출판사", begin, null)
+        try {
+            prefs.selectEditing(company.id)
+            prefs.updateQuota("병가", 10)
+            prefs.updateQuota("연차", 15)
+            prefs.updateMonthTotal("특휴", begin, 0)
+            prefs.init(context)
+            prefs.selectEditing(original)
+            val stored = context.getSharedPreferences("leave_prefs", 0)
+            val before = stored.getString("workplaces", null)
+            val shift = Task(id = "rotation", title = "주간", repeatRule = "DAILY",
+                dueDate = Timestamp(Date.from(begin.atStartOfDay(ZoneId.systemDefault()).toInstant())),
+                leaves = mapOf("2032-12-01" to "전병가", "2032-12-02" to "후병가",
+                    "2032-12-03" to "전반차", "2032-12-04" to "후반차"))
+            val records = mutableStateOf(listOf(shift))
+            compose.setContent {
+                BetterTickTheme {
+                    com.bettertick.ui.screens.more.WorkplacesScreen(onBack = {}, tasks = records.value)
+                }
+            }
+            compose.onNodeWithText(company.name).performScrollTo().performClick()
+            compose.onNodeWithText("휴가 잔여·사용 내역").performScrollTo().performClick()
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithTag("leave-left-병가").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("leave-left-병가").assertTextEquals("9일 남음")
+            compose.onNodeWithTag("leave-left-연차").assertTextEquals("14일 남음")
+            compose.onNodeWithTag("leave-left-특휴").assertTextEquals("0일 남음")
+            compose.onNodeWithTag("leave-portions-연차").assertTextEquals("전반차 0.5일 · 후반차 0.5일")
+            capture("leave_balance")
+            compose.onNodeWithText("휴가 내역 복사").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithTag("leave-history-1").performScrollTo().performClick()
+            compose.onNodeWithTag("leave-date-1-1").performScrollTo().assertIsDisplayed()
+                .assertTextContains("후병가 0.5일", substring = true)
+            capture("leave_history")
+            compose.runOnIdle {
+                records.value = listOf(shift.copy(leaves = shift.leaves - "2032-12-02" + ("2032-12-05" to "후병가")))
+            }
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText("2032.12.05", substring = true).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("leave-left-병가").assertTextEquals("9일 남음")
+            assertEquals(before, stored.getString("workplaces", null))
+            assertEquals(original, prefs.editingId)
+        } finally {
+            compose.runOnUiThread {
+                prefs.deleteWorkplace(company.id)
+                prefs.selectEditing(original)
+            }
+        }
+    }
+
     @Test fun settingsCategoriesKeepWorkAndGeneralControlsReachable() {
         val prefs = com.bettertick.ui.screens.tasks.LeavePrefs
         prefs.init(compose.activity.applicationContext)
@@ -1507,6 +1565,42 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun staleLeaveEditorSavesOnlyChangedDaysAndPreservesOtherDeviceEdits() {
+        val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(args.getString("undoFirestore") == "true")
+        val options = FirebaseOptions.Builder().setProjectId("demo-daydrift-undo")
+            .setApplicationId("1:123456789:android:1234567890abcdef").setApiKey("demo-only").build()
+        val app = FirebaseApp.initializeApp(compose.activity.applicationContext, options, "leave-editor-test")
+        val db = FirebaseFirestore.getInstance(app)
+        try {
+            db.useEmulator("10.0.2.2", 8181)
+            runBlocking {
+                withTimeout(30_000) {
+                    val doc = db.collection("undoCases").document().collection("tasks").document("shift")
+                    val original = mapOf(
+                        "2026-12-31" to "전반차", "2027-01-01" to "병가",
+                        "2027-01-02" to "후병가", "2027-01-03" to "특휴",
+                        "2027-02-29" to "기존 값", "import.note" to "보존"
+                    )
+                    // Another device changed one day, deleted another, and added an unfamiliar leave type.
+                    val latest = original - "2027-01-03" + mapOf("2027-01-02" to "지휴", "2027-01-04" to "기타")
+                    doc.set(mapOf("leaves" to latest)).await()
+                    val edited = original - "2027-01-01" - "2027-02-29" - "import.note" +
+                        mapOf("2026-12-31" to "후반차", "2027-01-05" to "", "2027-01-06" to "전병가")
+                    val patch = com.bettertick.data.repository.editorLeaveFields(original, edited)
+                    assertEquals(setOf("leaves.2026-12-31", "leaves.2027-01-01", "leaves.2027-01-05", "leaves.2027-01-06"), patch.keys)
+                    doc.update(patch).await()
+                    val expected = latest - "2027-01-01" +
+                        mapOf("2026-12-31" to "후반차", "2027-01-05" to "", "2027-01-06" to "전병가")
+                    assertEquals(expected, doc.get(Source.SERVER).await().get("leaves"))
+                }
+            }
+        } finally {
+            runBlocking { db.terminate().await(); db.clearPersistence().await() }
+            app.delete()
+        }
+    }
+
     @Test fun movingOneShiftTransfersHalfDayLeaveWithoutDoubleChargingEitherYear() {
         val date = LocalDate.of(2026, 12, 31)
         val nextYear = date.plusDays(1)
@@ -1830,6 +1924,114 @@ class EditorImeRegressionTest {
         } finally {
             runBlocking { db.terminate().await(); db.clearPersistence().await() }
             app.delete()
+        }
+    }
+
+    @Test fun shiftLeavePickerChangesOnlyTheDisplayedOccurrenceWhenClosingDetails() {
+        val key = seriesDay.toString()
+        val original = Task(
+            "shift", title = "주간", repeatRule = "DAILY",
+            dueDate = Timestamp(Date.from(seriesStart.atStartOfDay(ZoneId.systemDefault()).toInstant())),
+            dayShifts = mapOf(key to "야"),
+            leaves = mapOf(seriesStart.toString() to "연차", key to "전병가", seriesDay.plusDays(1).toString() to "후병가")
+        )
+        val open = mutableStateOf(true)
+        compose.setContent {
+            BetterTickTheme {
+                if (open.value) TaskDetailSheet(original, "근무", { open.value = false }, { saved = it }, {},
+                    occurrenceDate = seriesDay)
+            }
+        }
+        val picker = compose.onNodeWithTag("shift-leave-picker")
+        picker.assertTextContains("전병가").performClick()
+        compose.onNodeWithText("2027년 1월 14일 휴가").assertIsDisplayed()
+        compose.onNodeWithTag("shift-leave-전병가").assertIsSelected()
+        compose.onNodeWithTag("shift-leave-clear").performScrollTo().performClick()
+        picker.assertTextContains("휴가").performClick()
+        compose.onNodeWithTag("shift-leave-clear").assertDoesNotExist()
+        compose.onNodeWithTag("shift-leave-후반차").performScrollTo().assertIsDisplayed().performClick()
+        picker.assertTextContains("후반차")
+        closeSeries()
+        val edited = requireNotNull(saved)
+        assertEquals(original.leaves + (key to "후반차"), edited.leaves)
+        assertEquals(original.dayShifts, edited.dayShifts)
+        assertEquals(original.dueDate, edited.dueDate)
+        assertEquals(original, edited.editorOriginal)
+    }
+
+    @Test fun shiftChipsStayOnTheRightDayInBothWidgetSizesAndTheWeeklyCalendar() {
+        val activity = compose.activity
+        val density = activity.resources.displayMetrics.density
+        val cache = com.bettertick.widget.WidgetServiceLocator
+        val oldTasks = cache.tasksCache.value
+        val oldLists = cache.listsCache.value
+        // A synthetic week spanning two years. Monday has a one-day override, and the
+        // first day has more tasks than the weekly widget can display.
+        val monday = LocalDate.of(2026, 12, 28)
+        val week = com.bettertick.widget.util.WidgetDateUtils.weekDates(monday)
+        val expected = listOf("주", "야", "비", "휴", "주", "야", "비")
+        fun task(id: String, title: String, day: LocalDate) = Task(
+            id = id, title = title, listId = "test-work",
+            dueDate = Timestamp(Date.from(day.atStartOfDay(ZoneId.systemDefault()).toInstant()))
+        )
+        val plain = listOf("독서", "산책", "운동").mapIndexed { i, title -> task("plain-$i", title, week.first()) }
+        val shifts = week.mapIndexed { i, day ->
+            val title = com.bettertick.data.model.shiftKindName(expected[i])
+            if (day == monday) task("shift-$i", "주간", day).copy(dayShifts = mapOf(day.toString() to "야"))
+            else task("shift-$i", title, day)
+        }
+        try {
+            cache.publishLists(listOf(TaskList("test-work", "근무")))
+            cache.publishTasks(plain + shifts)
+            val sizes = listOf(360 to 300, 250 to 110, 360 to 190)
+            val views = runBlocking {
+                withTimeout(30_000) {
+                    sizes.map { (width, height) ->
+                        val widget = if (height == 190) com.bettertick.widget.calendar.WeeklyCalendarWidget()
+                            else ReminderWidget()
+                        val prefs = androidx.datastore.preferences.core.mutablePreferencesOf()
+                        ReminderWidget.selectDate(prefs, monday.toString())
+                        prefs[com.bettertick.widget.calendar.WeeklyCalendarWidget.ANCHOR_DATE_KEY] = monday.toString()
+                        widget.compose(activity.applicationContext, size = DpSize(width.dp, height.dp), state = prefs)
+                    }
+                }
+            }
+            val hosts = compose.runOnUiThread {
+                val column = android.widget.LinearLayout(activity).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    gravity = android.view.Gravity.CENTER
+                    setBackgroundColor(0xFFD8DDE8.toInt())
+                }
+                activity.setContentView(column)
+                views.mapIndexed { index, remote ->
+                    val host = android.appwidget.AppWidgetHostView(activity)
+                    val (w, h) = sizes[index]
+                    column.addView(host, android.widget.LinearLayout.LayoutParams(
+                        (w * density).toInt(), (h * density).toInt()
+                    ).apply { bottomMargin = (12 * density).toInt() })
+                    host.addView(remote.apply(activity, host))
+                    host
+                }
+            }
+            instrumentation.waitForIdleSync()
+            compose.waitUntil(5_000) { compose.runOnUiThread { hosts.all { it.isLaidOut } } }
+            capture("widgets_shift_week")
+            compose.runOnUiThread {
+                hosts.forEachIndexed { index, host ->
+                    val labels = host.descendants.filterIsInstance<android.widget.TextView>()
+                        .filter { it.text.toString() in expected }
+                        .map { text ->
+                            val rect = Rect()
+                            assertTrue("Clipped shift ${text.text} at ${sizes[index]}",
+                                text.getGlobalVisibleRect(rect) && rect.height() > 0 && rect.width() > 0)
+                            rect.centerX() to text.text.toString()
+                        }.sortedBy { it.first }.toList()
+                    assertEquals("Sunday through Saturday at ${sizes[index]}", expected, labels.map { it.second })
+                }
+            }
+        } finally {
+            cache.publishTasks(oldTasks)
+            cache.publishLists(oldLists)
         }
     }
 

@@ -57,14 +57,12 @@ import com.bettertick.widget.WidgetServiceLocator
 import com.bettertick.widget.theme.WidgetPalette
 import com.bettertick.widget.theme.WidgetColorValues
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.controlOn
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.data.model.forDay
 import com.bettertick.data.model.occursOn
-import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.data.model.groupedUnderParents
 import com.bettertick.data.model.subtaskDepths
-import com.bettertick.data.model.leaveOn
-import com.bettertick.data.model.shiftKindOn
-import com.bettertick.data.model.shiftTitleOn
 import com.bettertick.widget.util.WidgetDateUtils
 import com.bettertick.widget.util.WidgetDateUtils.localDueDate
 import kotlinx.coroutines.flow.first
@@ -72,19 +70,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.ceil
-
-/** Leave colours for the widget: soft coral 병가, mint 연차, amber 특휴, lilac 지휴 —
- *  used as tints (like the shift chips), never as loud solid blocks. */
-private fun widgetLeaveColor(type: String): Color = when (type) {
-    "병가" -> Color(0xFFFF8A80)
-    "전병가" -> Color(0xFFFF9DB7)
-    "후병가" -> Color(0xFFE9A0D3)
-    "연차" -> Color(0xFF5FCB8F)
-    "전반차" -> Color(0xFF76DFAD)
-    "후반차" -> Color(0xFF86DCCC)
-    "특휴" -> Color(0xFFF2B35B)
-    else -> Color(0xFFA992F2)
-}
 
 /** 위젯 설정 > 글자 크기. */
 private fun fontScale(size: String): Float = when (size) {
@@ -149,24 +134,19 @@ class ReminderWidget : GlanceAppWidget() {
             val visible = tasks.filter {
                 settings.accepts(it)
             }
-            // How many (non-shift) tasks each day has, for the little dots (max 3).
-            val taskCount = weekDates.associateWith { d ->
-                visible.count { !it.usesWorkPresentation() && it.occursOn(d) &&
-                    (settings.showCompleted || it.forDay(d).let { row -> !row.isCompleted && !row.isAbandoned }) }.coerceAtMost(3)
+            // The weekday markers and selected-day rows share filters and per-date completion.
+            val weekTasks = weekDates.associateWith { day ->
+                visible.asSequence().filter { it.occursOn(day) }.map { it.forDay(day) }
+                    .filter { settings.showCompleted || (!it.isCompleted && !it.isAbandoned) }
+                    .toList()
             }
-            // 근무 그 날의 종류 (주간/야간/비번/휴무) — shown as a small chip under each date.
-            val shiftOn = weekDates.associateWith { d ->
-                visible.firstOrNull { it.usesWorkPresentation() && it.occursOn(d) }?.shiftKindOn(d)?.takeIf { it.isNotBlank() }
-            }
-            // 병가·연차·특휴 that day: its own solid chip instead of the shift's.
-            val leaveOnDay = weekDates.associateWith { d ->
-                visible.firstOrNull { it.usesWorkPresentation() && it.occursOn(d) }?.leaveOn(d)
-            }
+            val taskCount = weekTasks.mapValues { (_, rows) -> rows.count { !it.isWidgetShift() }.coerceAtMost(3) }
+            val shiftOn = weekTasks.mapValues { (day, rows) -> rows.firstNotNullOfOrNull { it.widgetShiftKind(day) } }
             // 기한 지난 할일 포함: unfinished one-off tasks from earlier days
             // are listed under today, like TickTick's 오늘 view.
             val overdue = if (settings.showOverdue && selectedDate == today) {
                 visible.filter { t ->
-                    !t.isCompleted && !t.isAbandoned && t.repeatRule.isNullOrBlank() && !t.usesWorkPresentation() &&
+                    !t.isCompleted && !t.isAbandoned && t.repeatRule.isNullOrBlank() && !t.isWidgetShift() &&
                         (t.localDueDate()?.isBefore(today) == true)
                 }
             } else emptyList()
@@ -181,22 +161,19 @@ class ReminderWidget : GlanceAppWidget() {
                         ?.takeIf { it != java.time.LocalTime.MIDNIGHT }?.toSecondOfDay() ?: Int.MAX_VALUE
                 }
             }
-            val sortedTasks = (overdue + visible.filter { it.occursOn(selectedDate) }
-                // 날짜별 체크: a repeat shows that day's done state.
-                .map { it.forDay(selectedDate) }
-                .filter { settings.showCompleted || (!it.isCompleted && !it.isAbandoned) })
+            val sortedTasks = (overdue + weekTasks.getValue(selectedDate))
                 .distinctBy { it.id }
                 // Finished tasks sink to the bottom.
                 .sortedWith(
                     compareBy<Task> { it.isCompleted || it.isAbandoned }
                         // 근무(주/야/비/휴) first, like the calendar.
-                        .thenBy { if (it.usesWorkPresentation()) 0 else 1 }
+                        .thenBy { if (it.isWidgetShift()) 0 else 1 }
                         .then(comparator)
                 )
             val dayTasks = CalendarPrefs.applyDayOrder(selectedDate, sortedTasks).groupedUnderParents()
 
             androidx.compose.runtime.CompositionLocalProvider(LocalWidgetId provides widgetId) {
-                ReminderContent(today, selectedDate, weekDates, taskCount, shiftOn, leaveOnDay, dayTasks, listById, settings, menuOpen)
+                ReminderContent(today, selectedDate, weekDates, taskCount, shiftOn, dayTasks, listById, settings, menuOpen)
             }
         }
     }
@@ -229,7 +206,6 @@ class ReminderWidget : GlanceAppWidget() {
         weekDates: List<LocalDate>,
         taskCount: Map<LocalDate, Int>,
         shiftOn: Map<LocalDate, String?>,
-        leaveOnDay: Map<LocalDate, String?>,
         tasks: List<Task>,
         listById: Map<String, TaskList>,
         settings: WidgetServiceLocator.ReminderSettings,
@@ -241,7 +217,7 @@ class ReminderWidget : GlanceAppWidget() {
         val sticker = ThemeState.styleSkin.stickerRes
         val size = LocalSize.current
         val fitted = tasks.isNotEmpty() && !settings.isMemo
-        val shifts = shiftOn.values.any { it != null } || leaveOnDay.values.any { it != null }
+        val shifts = shiftOn.values.any { it != null }
         val hasMarks = shifts || taskCount.values.any { it > 0 }
         val context = LocalContext.current
         val systemScale = context.resources.configuration.fontScale
@@ -254,7 +230,6 @@ class ReminderWidget : GlanceAppWidget() {
         val week = if (settings.showWeek) 32 + weekday + marks + 10 else 9
         val summary = ceil(18 * scale).toInt().coerceAtLeast(18) + 10
         val fullHeader = 32 + 4 + week + summary
-        // Removing the retired shift mark reduces the estimated header height.
         // Still use the compact header when a full one would leave only one row.
         val targetRows = if (tasks.size > 1) 2 else 1
         val compact = if (fitted) size.height.value < fullHeader + 16 + minRow * targetRows
@@ -305,11 +280,15 @@ class ReminderWidget : GlanceAppWidget() {
                                 DayOfWeekRow(pal, fs)
                                 Spacer(GlanceModifier.height(2.dp))
                             }
-                            // Keep two digits inside the 28dp selection tile at enlarged font sizes.
-                            DatesRow(today, selectedDate, weekDates, pal, minOf(fs, 1.30f / systemScale))
-                            if (hasMarks && !compact) {
-                                Spacer(GlanceModifier.height(2.dp))
-                                DotsRow(weekDates, taskCount, shiftOn, leaveOnDay, selectedDate, fs, pal, shifts)
+                            // In compact mode dates and shifts share the original 32dp row budget.
+                            // This leaves room for two tasks in a 190dp widget, even with shifts.
+                            val stacked = compact && shifts
+                            val dateScale = minOf(fs, (if (stacked) 1f else 1.30f) / systemScale)
+                            DatesRow(today, selectedDate, weekDates, pal, dateScale, stacked)
+                            if (hasMarks && (!compact || shifts)) {
+                                if (!compact) Spacer(GlanceModifier.height(2.dp))
+                                DotsRow(weekDates, taskCount, shiftOn, selectedDate,
+                                    minOf(fs, 1.04f / systemScale), pal, shifts, compact)
                             }
                         }
                         Spacer(GlanceModifier.height(if (compact) 3.dp else 5.dp))
@@ -371,8 +350,7 @@ class ReminderWidget : GlanceAppWidget() {
                             Column(
                                 modifier = row.padding(start = (12 + 10 * depth).dp, end = 12.dp)
                                     .clickable(
-                                        if (task.usesWorkPresentation()) actionStartActivity<MainActivity>()
-                                        else actionStartActivityWithIntent(
+                                        actionStartActivityWithIntent(
                                             WidgetTaskMenuActivity.intent(context, task.id, selectedDate)
                                         )
                                     ),
@@ -427,7 +405,7 @@ class ReminderWidget : GlanceAppWidget() {
     /** "오늘 · 3개 남음 · 2개 완료" (or the picked day, with its holiday name). */
     @androidx.compose.runtime.Composable
     private fun DaySummary(today: LocalDate, selectedDate: LocalDate, tasks: List<Task>, pal: WidgetPalette, fs: Float) {
-        val plain = tasks.filter { !it.usesWorkPresentation() }
+        val plain = tasks.filter { !it.isWidgetShift() }
         val done = plain.count { it.isCompleted || it.isAbandoned }
         val left = plain.size - done
         val dayLabel = when (selectedDate) {
@@ -624,22 +602,24 @@ class ReminderWidget : GlanceAppWidget() {
     }
 
     @androidx.compose.runtime.Composable
-    private fun DatesRow(today: LocalDate, selectedDate: LocalDate, weekDates: List<LocalDate>, pal: WidgetPalette, fs: Float) {
-        val context = LocalContext.current
+    private fun DatesRow(today: LocalDate, selectedDate: LocalDate, weekDates: List<LocalDate>, pal: WidgetPalette,
+        fs: Float, stacked: Boolean
+    ) {
+        val numberSize = (if (stacked) 11 else 14) * fs
+        val tile = GlanceModifier.width(28.dp).height(if (stacked) 17.dp else 28.dp)
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             weekDates.forEach { date ->
                 Box(
                     modifier = GlanceModifier
                         .defaultWeight()
-                        .height(32.dp)
+                        .height(if (stacked) 17.dp else 32.dp)
                         .clickable(selectDateAction(date)),
                     contentAlignment = Alignment.Center
                 ) {
                     when {
                         date == selectedDate -> {
                             Box(
-                                modifier = GlanceModifier
-                                    .size(28.dp)
+                                modifier = tile
                                     .background(ColorProvider(pal.calendarSelection))
                                     .cornerRadius(8.dp),
                                 contentAlignment = Alignment.Center
@@ -648,7 +628,7 @@ class ReminderWidget : GlanceAppWidget() {
                                     text = date.dayOfMonth.toString(),
                                     style = TextStyle(
                                         color = ColorProvider(pal.calendarSelectionInk),
-                                        fontSize = (14 * fs).sp,
+                                        fontSize = numberSize.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 )
@@ -656,16 +636,16 @@ class ReminderWidget : GlanceAppWidget() {
                         }
                         date == today -> {
                             // A tiny underline distinguishes today from the selected date.
-                            Box(GlanceModifier.size(28.dp), contentAlignment = Alignment.Center) {
+                            Box(tile, contentAlignment = Alignment.Center) {
                                 Text(
                                     text = date.dayOfMonth.toString(),
                                     style = TextStyle(
                                         color = ColorProvider(pal.calendarTodayInk),
-                                        fontSize = (14 * fs).sp,
+                                        fontSize = numberSize.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 )
-                                Box(GlanceModifier.fillMaxSize().padding(bottom = 2.dp),
+                                if (!stacked) Box(GlanceModifier.fillMaxSize().padding(bottom = 2.dp),
                                     contentAlignment = Alignment.BottomCenter) {
                                     Box(GlanceModifier.width(7.dp).height(2.dp)
                                         .background(ColorProvider(pal.calendarTodayInk)).cornerRadius(1.dp)) {}
@@ -690,7 +670,7 @@ class ReminderWidget : GlanceAppWidget() {
                                         base == pal.text -> pal.text2
                                         else -> base
                                     }),
-                                    fontSize = (14 * fs).sp
+                                    fontSize = numberSize.sp
                                 )
                             )
                         }
@@ -705,58 +685,26 @@ class ReminderWidget : GlanceAppWidget() {
         weekDates: List<LocalDate>,
         taskCount: Map<LocalDate, Int>,
         shiftOn: Map<LocalDate, String?>,
-        leaveOnDay: Map<LocalDate, String?>,
         selectedDate: LocalDate,
         fs: Float,
         pal: WidgetPalette,
-        shifts: Boolean
+        shifts: Boolean,
+        compact: Boolean
     ) {
         // Under each date: that day's shift chip (주·야·비·휴), then up to three
         // small dots for its other tasks.
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             weekDates.forEach { date ->
                 Column(
-                    modifier = GlanceModifier.defaultWeight().height(if (shifts) 26.dp else 6.dp),
+                    modifier = GlanceModifier.defaultWeight().height(if (compact) 15.dp else if (shifts) 26.dp else 6.dp)
+                        .clickable(selectDateAction(date)).padding(horizontal = 1.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    val kind = shiftOn[date]
-                    val leave = leaveOnDay[date]
-                    if (shifts) Box(modifier = GlanceModifier.height(16.dp), contentAlignment = Alignment.Center) {
-                        if (leave != null) {
-                            // 병가 etc.: the same soft pill as a shift, in the leave's colour.
-                            val tint = widgetLeaveColor(leave)
-                            Box(
-                                modifier = GlanceModifier
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
-                                    .background(ColorProvider(tint.copy(alpha = 0.22f)))
-                                    .cornerRadius(7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = leave.take(1),
-                                    style = TextStyle(color = ColorProvider(pal.label(tint)), fontSize = (9 * fs).sp, fontWeight = FontWeight.Bold),
-                                    maxLines = 1
-                                )
-                            }
-                        } else if (kind != null) {
-                            val tint = com.bettertick.ui.screens.tasks.components.shiftColor(kind) ?: pal.accent
-                            Box(
-                                modifier = GlanceModifier
-                                    .padding(horizontal = 6.dp, vertical = 1.dp)
-                                    .background(ColorProvider(tint.copy(alpha = 0.22f)))
-                                    .cornerRadius(7.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = kind.take(1),
-                                    style = TextStyle(color = ColorProvider(pal.label(tint)), fontSize = (9 * fs).sp, fontWeight = FontWeight.Bold),
-                                    maxLines = 1
-                                )
-                            }
-                        }
+                    if (shifts) Box(GlanceModifier.fillMaxWidth().height(15.dp), contentAlignment = Alignment.Center) {
+                        shiftOn[date]?.let { WidgetShiftChip(it, pal, fs) }
                     }
-                    if (shifts) Spacer(GlanceModifier.height(4.dp))
-                    val n = taskCount[date] ?: 0
+                    if (shifts && !compact) Spacer(GlanceModifier.height(4.dp))
+                    val n = if (compact) 0 else taskCount[date] ?: 0
                     if (n > 0) Row(verticalAlignment = Alignment.CenterVertically) {
                         val dot = if (date == selectedDate) pal.accent else pal.accent.copy(alpha = 0.55f)
                         repeat(n) { i ->
@@ -787,11 +735,11 @@ class ReminderWidget : GlanceAppWidget() {
     ) {
         val context = LocalContext.current
         val done = task.isCompleted || task.isAbandoned
-        // 근무 일정: badge instead of a checkbox, plus the leave used that day.
-        val isShift = task.usesWorkPresentation()
-        val leave = if (isShift) task.leaveOn(today) else null
+        val shift = task.widgetShiftKind(today)
+        val tint = shift?.let { pal.shiftTint(it) }
         val ring = when {
             done -> pal.text3
+            tint != null -> tint.controlOn(pal.background)
             task.priority == 3 -> Color(0xFFE5483F)
             task.priority == 2 -> Color(0xFFF5A623)
             task.priority == 1 -> Color(0xFF4772FA)
@@ -801,19 +749,7 @@ class ReminderWidget : GlanceAppWidget() {
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (isShift) {
-                // The bar keeps the shift's own colour; the leave shows as the small badge.
-                val tint = com.bettertick.ui.screens.tasks.components.shiftColor(task.shiftKindOn(today))
-                    ?: pal.accent
-                // Slim coloured bar, like the shift card accent in the app.
-                Box(
-                    modifier = GlanceModifier
-                        .width(4.dp)
-                        .height(30.dp)
-                        .background(ColorProvider(tint))
-                        .cornerRadius(2.dp)
-                ) {}
-            } else if (memo) {
+            if (memo) {
                 // 메모 모드: a slim colored bar instead of a checkbox.
                 Box(
                     modifier = GlanceModifier
@@ -859,49 +795,27 @@ class ReminderWidget : GlanceAppWidget() {
                     }
                 }
             }
-            Spacer(GlanceModifier.width(if (isShift) 9.dp else 6.dp))
+            Spacer(GlanceModifier.width(6.dp))
 
             // Title + optional time subtitle
             Column(
                 modifier = GlanceModifier.defaultWeight()
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (isShift) com.bettertick.data.model.shiftKindName(task.shiftTitleOn(today)) else task.title,
-                        style = TextStyle(
-                            color = ColorProvider(if (done) pal.text3 else pal.text),
-                            fontSize = (13 * fs).sp,
-                            fontWeight = FontWeight.Medium,
-                            textDecoration = if (done) androidx.glance.text.TextDecoration.LineThrough else null
-                        ),
-                        maxLines = if (memo) 2 else 1
-                    )
-                    if (leave != null) {
-                        // Small tinted badge on the title line, the balance quietly beside it.
-                        val tint = widgetLeaveColor(leave)
-                        Spacer(GlanceModifier.width(6.dp))
-                        Box(
-                            modifier = GlanceModifier
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
-                                .background(ColorProvider(tint.copy(alpha = 0.2f)))
-                                .cornerRadius(6.dp)
-                        ) {
-                            Text(
-                                text = leave,
-                                style = TextStyle(color = ColorProvider(pal.label(tint)), fontSize = (10 * fs).sp, fontWeight = FontWeight.Bold),
-                                maxLines = 1
-                            )
-                        }
-                        com.bettertick.ui.screens.tasks.LeavePrefs.remainingLabel(leave, today)?.let { left ->
-                            Spacer(GlanceModifier.width(6.dp))
-                            Text(
-                                text = left,
-                                style = TextStyle(color = ColorProvider(pal.text3), fontSize = (10 * fs).sp),
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
+                // A shift stays a regular task: keep the checkbox, menu, notes and time.
+                Text(
+                    text = shift?.let { task.widgetShiftTitle(it) } ?: task.title,
+                    style = TextStyle(
+                        color = ColorProvider(when {
+                            done -> pal.text3
+                            tint != null -> tint.readableOn(pal.background, 4.6f)
+                            else -> pal.text
+                        }),
+                        fontSize = (13 * fs).sp,
+                        fontWeight = if (shift == null) FontWeight.Medium else FontWeight.Bold,
+                        textDecoration = if (done) androidx.glance.text.TextDecoration.LineThrough else null
+                    ),
+                    maxLines = if (memo) 2 else 1
+                )
                 // 메모 모드 shows the task's notes like a sticky note.
                 if (memo && task.notes.isNotBlank()) {
                     Spacer(GlanceModifier.height(2.dp))
@@ -1022,7 +936,7 @@ class ReminderWidget : GlanceAppWidget() {
      * start, so showing red there misrepresents an actively-recurring task.
      */
     private fun Task.isOverdueNow(): Boolean {
-        if (isCompleted || isAbandoned || usesWorkPresentation()) return false
+        if (isCompleted || isAbandoned || isWidgetShift()) return false
         if (!repeatRule.isNullOrBlank()) return false
         val due = dueDate?.toDate()?.toInstant()?.atZone(ZoneId.systemDefault())?.toLocalDate()
             ?: return false

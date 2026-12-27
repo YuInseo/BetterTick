@@ -312,9 +312,10 @@ internal fun skinFilledChip(
         val fill = base.copy(alpha = .40f).compositeOver(palette.background)
         return ChipColors(fill, palette.textPrimary.readableOn(fill), bar = base.controlOn(fill))
     }
-    // A light card keeps pastels clear. Dark chips stay close to the page.
-    val fill = if (palette.isDark) base.copy(alpha = .34f).compositeOver(palette.background)
-        else base.copy(alpha = .27f).compositeOver(palette.card)
+    // Give stronger hues more presence without making neutral chips glare in dark mode.
+    val chroma = maxOf(base.red, base.green, base.blue) - minOf(base.red, base.green, base.blue)
+    val fill = if (palette.isDark) base.copy(alpha = .34f + .10f * chroma).compositeOver(palette.background)
+        else base.copy(alpha = .32f).compositeOver(palette.card)
     val ink = base.copy(alpha = if (palette.isDark) .24f else .38f).compositeOver(palette.textPrimary)
     return ChipColors(fill, ink.readableOn(fill))
 }
