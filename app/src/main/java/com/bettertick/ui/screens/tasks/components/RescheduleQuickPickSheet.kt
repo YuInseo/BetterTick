@@ -96,7 +96,7 @@ internal fun RescheduleQuickPickSheet(
                     onMoveOccurrence(task, day, pending)
                     onDismiss()
                 }) {
-                    Text("옮기기", color = ThemeState.accentColor.readableOn(surface))
+                    Text("이날만 옮기기", color = ThemeState.accentColor.readableOn(surface))
                 }
             }
         }
@@ -153,7 +153,7 @@ internal fun RescheduleQuickPickSheet(
                 Text(hint, color = secondary)
             } else {
                 if (repeating) {
-                    Text("이 날짜의 일정만 옮겨요.", color = accent, style = MaterialTheme.typography.bodyMedium)
+                    Text("날짜 변경 · 이날만", color = accent, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
                 }
                 val actions = dateActions(slots, repeating, day != null)

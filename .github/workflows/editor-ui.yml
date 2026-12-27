@@ -13,6 +13,7 @@ on:
       - '.github/workflows/editor-ui.yml'
       - 'scripts/emit-ui-snapshots.py'
       - 'scripts/run-editor-ui.sh'
+      - 'scripts/run-editor-ui-with-firestore.sh'
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +28,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/android-build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: security-tests/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the test-only Firestore emulator launcher
+        working-directory: security-tests
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -41,7 +54,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash scripts/run-editor-ui.sh
+          script: bash scripts/run-editor-ui-with-firestore.sh
       - name: Upload editor UI reports and synthetic screenshots
         if: always()
         uses: actions/upload-artifact@v4

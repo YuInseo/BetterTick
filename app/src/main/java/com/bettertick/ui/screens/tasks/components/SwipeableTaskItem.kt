@@ -177,6 +177,8 @@ fun SwipeableTaskItem(
                     icon = a.icon(task), tint = a.tint(ThemeState.palette, ThemeState.accentColor),
                     width = actionWidth,
                     label = when {
+                        !task.repeatRule.isNullOrBlank() && a == SwipeAction.DATE -> "날짜 · 이날만"
+                        !task.repeatRule.isNullOrBlank() && a == SwipeAction.MOVE -> "목록 이동 · 반복 전체"
                         a == SwipeAction.COMPLETE && task.isCompleted -> "완료 취소"
                         a == SwipeAction.COMPLETE && task.isAbandoned -> "다시 열기"
                         a == SwipeAction.PIN && task.isPinned -> "고정 해제"

@@ -89,6 +89,9 @@ import com.bettertick.data.model.Tag
 import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.repository.putOverlayTask
 import com.bettertick.data.repository.skipScheduledDay
+import com.bettertick.data.repository.skipScheduledTree
+import com.bettertick.data.repository.moveScheduledDayWithUndo
+import com.bettertick.data.repository.restoreScheduledOccurrence
 import com.bettertick.data.repository.moveScheduledDay
 import com.bettertick.data.repository.toSavedList
 import com.bettertick.data.repository.createLocalList
@@ -962,9 +965,9 @@ class EditorImeRegressionTest {
         }
         fun open() {
             compose.onNodeWithText(task.title).performTouchInput { swipeLeft() }
-            compose.onNodeWithContentDescription("날짜").assertIsDisplayed().performClick()
+            compose.onNodeWithContentDescription("날짜 · 이날만").assertIsDisplayed().performClick()
             compose.onNodeWithText("날짜 지우기").assertDoesNotExist()
-            compose.onNodeWithText("이 날짜의 일정만 옮겨요.").assertIsDisplayed()
+            compose.onNodeWithText("날짜 변경 · 이날만").assertIsDisplayed()
         }
         open()
         compose.onNodeWithText("날짜 선택").performScrollTo().performClick()
@@ -974,7 +977,7 @@ class EditorImeRegressionTest {
         compose.runOnIdle { assertTrue(moved.isEmpty()) }
         compose.onNodeWithText("취소").performClick()
         compose.onNodeWithText("확인").performScrollTo().performClick()
-        compose.onNodeWithText("옮기기").performScrollTo().performClick()
+        compose.onNodeWithText("이날만 옮기기").performScrollTo().performClick()
         compose.runOnIdle { assertEquals(listOf(day to day.plusDays(4)), moved) }
         open()
         compose.onNodeWithText("하루만 건너뛰기").performScrollTo().performClick()
@@ -982,6 +985,33 @@ class EditorImeRegressionTest {
             assertEquals(listOf(day), skipped)
             assertEquals(1, moved.size)
         }
+    }
+
+    @Test fun repeatingListMoveShowsWholeSeriesScopeBeforePicking() {
+        val picked = mutableListOf<String>()
+        compose.setContent {
+            BetterTickTheme {
+                MoveTaskListSheet(listOf(TaskList("work", "업무")), currentListId = "", onDismiss = {},
+                    onPick = { picked += it }, hasSeries = true)
+            }
+        }
+        compose.onNodeWithText("목록 이동 · 반복 전체").assertIsDisplayed()
+        compose.runOnIdle { assertTrue(picked.isEmpty()) }
+        compose.onNodeWithText("업무").performClick()
+        compose.runOnIdle { assertEquals(listOf("work"), picked) }
+    }
+
+    @Test fun occurrenceUndoBarKeepsTheScopeAndCallsUndoOnlyOnTap() {
+        var calls = 0
+        compose.setContent {
+            BetterTickTheme {
+                com.bettertick.ui.navigation.TaskUndoBar("12월 31일 일정만 이동함") { calls++ }
+            }
+        }
+        compose.onNodeWithText("12월 31일 일정만 이동함").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, calls) }
+        compose.onNodeWithText("실행 취소").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, calls) }
     }
 
     @Test fun quickDatesRespectSavedButtonsAndClearOnlyTheSchedule() {
@@ -1140,6 +1170,19 @@ class EditorImeRegressionTest {
                         dayNotes = mapOf(from.toString() to "이날 메모", day.toString() to "다른 날"))
                     val child = task.copy(id = "break", parentId = parent.id, title = "쉬는 시간")
                     val tasks = doc.parent
+                    // A pre-existing child exception must not be part of the new undo ticket.
+                    val tree = db.collection("skip-tree")
+                    val childAlreadySkipped = child.copy(exceptions = listOf(from.toString()))
+                    val freshChild = child.copy(id = "fresh-child")
+                    tree.document(parent.id).putOverlayTask(parent)
+                    tree.document(child.id).putOverlayTask(childAlreadySkipped)
+                    tree.document(freshChild.id).putOverlayTask(freshChild)
+                    val skip = requireNotNull(tree.skipScheduledTree(parent, from) {
+                        if (it == parent.id) listOf(childAlreadySkipped, freshChild) else emptyList()
+                    })
+                    assertEquals(listOf(parent.id, freshChild.id), skip.changes.map { it.original.id })
+                    assertEquals(listOf(from.toString()),
+                        tree.document(freshChild.id).get(Source.CACHE).await().get("exceptions"))
                     tasks.document(parent.id).putOverlayTask(parent)
                     tasks.document(child.id).putOverlayTask(child)
                     assertFalse(tasks.moveScheduledDay(parent, from, from) { emptyList() })
@@ -1163,6 +1206,68 @@ class EditorImeRegressionTest {
                     assertEquals("이날 메모", moved.getString("notes"))
                     assertEquals(true, moved.getBoolean("completed"))
                     assertEquals(emptyList<String>(), moved.get("completedDates"))
+                }
+            }
+        } finally {
+            runBlocking { db.terminate().await(); db.clearPersistence().await() }
+            app.delete()
+        }
+    }
+
+    @Test fun occurrenceUndoRestoresExactlyOneDateAndRefusesToDeleteEditedCopy() {
+        val args = androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        org.junit.Assume.assumeTrue(args.getString("undoFirestore") == "true")
+        val date = LocalDate.of(2026, 12, 31)
+        val destination = date.plusDays(1)
+        val old = date.minusWeeks(1)
+        val due = date.minusWeeks(2).atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val original = Task("shift", title = "주간",
+            dueDate = com.google.firebase.Timestamp(java.util.Date.from(due)), repeatRule = "WEEKLY:THURSDAY",
+            exceptions = listOf(old.toString()), completedDates = listOf(old.toString()),
+            leaves = mapOf(date.toString() to "전반차", old.toString() to "후병가"))
+        val options = FirebaseOptions.Builder().setProjectId("demo-daydrift-undo")
+            .setApplicationId("1:123456789:android:1234567890abcdef").setApiKey("demo-only").build()
+        val app = FirebaseApp.initializeApp(compose.activity.applicationContext, options, "undo-transaction")
+        val db = FirebaseFirestore.getInstance(app)
+        try {
+            db.useEmulator("10.0.2.2", 8181)
+            runBlocking {
+                withTimeout(30_000) {
+                    val tasks = db.collection("undoCases").document().collection("tasks")
+                    val source = tasks.document(original.id)
+                    source.set(original).await()
+                    val child = original.copy(id = "child", title = "준비", parentId = original.id, leaves = emptyMap())
+                    val childRef = tasks.document(child.id)
+                    childRef.set(child).await()
+                    suspend fun children(id: String) = if (id == original.id) listOf(child) else emptyList()
+                    val ticket = requireNotNull(tasks.moveScheduledDayWithUndo(original, date, destination, ::children))
+                    ticket.saved.await()
+                    assertEquals(mapOf(old.toString() to "후병가"), source.get(Source.SERVER).await().get("leaves"))
+                    source.update("notes", "옮긴 뒤 원래 반복에 추가한 메모").await()
+                    assertTrue(tasks.restoreScheduledOccurrence(ticket))
+                    val restored = source.get(Source.SERVER).await()
+                    assertEquals(original.leaves, restored.get("leaves"))
+                    assertEquals(original.exceptions, restored.get("exceptions"))
+                    assertEquals(original.completedDates, restored.get("completedDates"))
+                    assertEquals("옮긴 뒤 원래 반복에 추가한 메모", restored.getString("notes"))
+                    assertEquals(child.exceptions, childRef.get(Source.SERVER).await().get("exceptions"))
+                    assertEquals(2, tasks.get(Source.SERVER).await().size())
+                    assertFalse(tasks.restoreScheduledOccurrence(ticket))
+
+                    val skipped = requireNotNull(tasks.skipScheduledTree(original, date, ::children))
+                    skipped.saved.await()
+                    assertTrue(tasks.restoreScheduledOccurrence(skipped))
+                    assertEquals(original.exceptions, source.get(Source.SERVER).await().get("exceptions"))
+                    assertEquals(child.exceptions, childRef.get(Source.SERVER).await().get("exceptions"))
+
+                    val edited = requireNotNull(tasks.moveScheduledDayWithUndo(original, date, destination, ::children))
+                    edited.saved.await()
+                    val copyId = requireNotNull(edited.changes.first().copy).id
+                    val copy = tasks.document(copyId)
+                    copy.update("notes", "다른 기기에서 편집").await()
+                    assertFalse(tasks.restoreScheduledOccurrence(edited))
+                    assertEquals("다른 기기에서 편집", copy.get(Source.SERVER).await().getString("notes"))
+                    assertTrue(date.toString() in (source.get(Source.SERVER).await().get("exceptions") as List<*>))
                 }
             }
         } finally {

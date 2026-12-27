@@ -104,6 +104,21 @@ class QuickAddViewModel @Inject constructor(
 
     fun dismissDeleted() = taskRepository.clearRecentlyDeleted()
 
+    internal val recentOccurrence = taskRepository.recentOccurrence
+
+    internal fun dismissOccurrence(ticket: com.bettertick.data.repository.OccurrenceUndo) =
+        taskRepository.dismissOccurrence(ticket)
+
+    internal fun undoOccurrence(ticket: com.bettertick.data.repository.OccurrenceUndo) {
+        viewModelScope.launch {
+            val restored = taskRepository.undoOccurrence(ticket)
+            android.widget.Toast.makeText(context,
+                if (restored) "원래 일정으로 되돌렸어요."
+                else "되돌리지 못했어요. 연결 상태와 다른 기기의 변경을 확인해 주세요.",
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
     /** CSV 가져오기: adds every task as new. */
     fun importTasks(tasks: List<Task>) {
         viewModelScope.launch {
