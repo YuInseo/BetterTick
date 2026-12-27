@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -63,49 +67,57 @@ object AppUpdater {
     @Volatile var lastDownloadError: String? = null
         private set
 
-    /** If the API times out or is rate-limited, retry the public release manifest directly. */
-    suspend fun fetchLatest(): Release? = fetchLatest(transport)
+    // Most checks end with this one small manifest. Only a newer release needs the
+    // optional second size check. Keep retries for transient network faults.
+    internal suspend fun fetchLatest(client: UpdateTransport, installedCode: Long): Release? =
+        withContext(Dispatchers.IO) {
+            lastFetchError = null
+            lastFetchPublishing = false
+            repeat(2) { attempt ->
+                try {
+                    val metadata = JSONObject(client.text("$RELEASE_URL/version.json"))
+                    val code = metadata.getLong("versionCode")
+                    val name = metadata.getString("versionName")
+                    if (code <= 0 || name.isBlank() || metadata.getString("apkUrl") != APK_URL) {
+                        lastFetchError = "업데이트 정보를 확인할 수 없어요."
+                        return@withContext null
+                    }
+                    coroutineContext.ensureActive()
+                    val size = if (isNewer(code, installedCode)) assetSize(client) else 0L
+                    return@withContext Release(code, name, APK_URL, "Daydrift.apk", size)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Update check attempt ${attempt + 1} failed", e)
+                    if (attempt == 0 && e is IOException && (e !is UpdateHttpException || e.code >= 500)) {
+                        delay(500)
+                    } else {
+                        lastFetchPublishing = e is UpdateHttpException && e.code == 404
+                        lastFetchError = if (lastFetchPublishing) PUBLISHING_MESSAGE else failureReason(e)
+                        return@withContext null
+                    }
+                }
+            }
+            null
+        }
 
-    internal suspend fun fetchLatest(client: UpdateTransport): Release? = withContext(Dispatchers.IO) {
-        lastFetchError = null
-        lastFetchPublishing = false
-        repeat(3) { attempt ->
-            try {
-                val release = fetchOnce(client, useApi = attempt == 0)
-                lastFetchPublishing = false
-                lastFetchError = null
-                return@withContext release
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                lastFetchPublishing = e is UpdateHttpException && e.code == 404
-                lastFetchError = if (lastFetchPublishing) PUBLISHING_MESSAGE else failureReason(e)
-                Log.w(TAG, "Update check attempt ${attempt + 1} failed", e)
-                if (attempt < 2) delay(if (lastFetchPublishing) 5_000L else 1_000L)
+    private fun assetSize(client: UpdateTransport): Long {
+        // A rate limit on the API doesn't invalidate the published manifest.
+        // The transfer still requires Content-Length and exact package + version.
+        val json = try {
+            client.text(API_URL, api = true)
+        } catch (e: IOException) {
+            if (e is UpdateHttpException && e.code == 404) throw e
+            return 0L
+        }
+        val assets = JSONObject(json).getJSONArray("assets")
+        for (i in 0 until assets.length()) {
+            val asset = assets.getJSONObject(i)
+            if (asset.optString("name") == "Daydrift.apk") {
+                return asset.optLong("size").takeIf { it > 0 } ?: throw UpdateHttpException(404)
             }
         }
-        null
-    }
-
-    private fun fetchOnce(client: UpdateTransport, useApi: Boolean): Release {
-        var size = 0L
-        if (useApi) {
-            val assets = JSONObject(client.text(API_URL, api = true)).getJSONArray("assets")
-            for (i in 0 until assets.length()) {
-                val asset = assets.getJSONObject(i)
-                if (asset.optString("name") == "Daydrift.apk") size = asset.optLong("size")
-            }
-            if (size <= 0) throw UpdateHttpException(404)
-        }
-        // CI publishes both assets under this fixed tag. On the fallback path the transfer
-        // validates Content-Length and the exact package version without needing the API.
-        val metadata = JSONObject(client.text("$RELEASE_URL/version.json"))
-        val code = metadata.getLong("versionCode")
-        val name = metadata.getString("versionName")
-        if (code <= 0 || name.isBlank() || metadata.getString("apkUrl") != APK_URL) {
-            throw IOException("업데이트 정보를 확인할 수 없어요.")
-        }
-        return Release(code, name, APK_URL, "Daydrift.apk", size)
+        throw UpdateHttpException(404)
     }
 
     fun currentVersionCode(context: Context): Long {
@@ -126,7 +138,7 @@ object AppUpdater {
         object Publishing : Outcome()
         object Busy : Outcome()
         object Paused : Outcome()
-        /** Downloaded; installs when the app goes to the background. */
+        /** Verified and waiting for a manual tap or a deferred automatic install. */
         data class Ready(val versionName: String) : Outcome()
         /** Handed to the system installer (silent, or its confirm screen). */
         data class Installing(val versionName: String) : Outcome()
@@ -142,82 +154,141 @@ object AppUpdater {
     }
 
     private val mutex = kotlinx.coroutines.sync.Mutex()
+    private val transfers = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val status = MutableStateFlow<UpdateStatus>(UpdateStatus.Idle)
+    internal val updates = status.asStateFlow()
     private class Paused : Exception()
 
-    fun discardPending() { pending = null }
+    fun discardPending() {
+        val ready = status.value as? UpdateStatus.Ready ?: return
+        if (ready.automatic) status.compareAndSet(ready, UpdateStatus.Idle)
+    }
 
-    /** A verified APK waiting for the app to leave the screen (silent update). */
-    @Volatile private var pending: Pair<File, String>? = null
+    /** A late response from an older installer session must not clear a newer download. */
+    internal fun installerResponded(id: Int) {
+        val waiting = status.value as? UpdateStatus.Preparing ?: return
+        if (waiting.sessionId == id) status.compareAndSet(waiting, UpdateStatus.Idle)
+    }
 
     /** True while any activity of ours is started — kept by BetterTickApplication. */
     @Volatile var isForeground: Boolean = false
 
-    /**
-     * Check → download → verify → install, one run at a time (an app-open
-     * check, the worker and the settings button used to download into the
-     * same file at once and the installer got a half-written APK —
-     * "앱 파일에 문제가 있습니다").
-     */
     suspend fun run(
         context: Context,
         trigger: Trigger,
         onDownloading: suspend (Release) -> Unit = {}
     ): Outcome {
         val app = context.applicationContext
-        fun checkAllowed() {
-            if (trigger != Trigger.USER && !AutoUpdates.allowed(app, trigger)) throw Paused()
+        return if (trigger == Trigger.USER) {
+            transfers.runManualTransfer { stillHere -> execute(app, trigger, stillHere) {} }
+        } else {
+            execute(app, trigger, { false }, onDownloading)
         }
+    }
+
+    /** Serialize every writer of the APK, including automatic checks and manual retries. */
+    private suspend fun execute(
+        app: Context,
+        trigger: Trigger,
+        manualActive: () -> Boolean,
+        onDownloading: suspend (Release) -> Unit
+    ): Outcome {
         if (!mutex.tryLock()) return Outcome.Busy
         try {
-            checkAllowed()
-            val release = fetchLatest()
-                ?: return if (lastFetchPublishing) Outcome.Publishing
-                else Outcome.Failed("버전을 확인하지 못했어요.\n${lastFetchError.orEmpty()}")
-            val current = currentVersionCode(app)
-            if (!isNewer(release.versionCode, current)) return Outcome.UpToDate(current, release.versionCode)
-
-            checkAllowed()
-            onDownloading(release)
-            val apk = downloadVerified(app, release, ::checkAllowed)
-                ?: return Outcome.Failed("파일을 받지 못했어요.\n${lastDownloadError.orEmpty()}")
-
-            checkAllowed()
-            // A self-update can close the app. Only the manual button may interrupt editing.
-            pending = null
-            if (trigger != Trigger.USER && canInstallSilently(app) && isForeground) {
-                pending = apk to release.versionName
-                if (isForeground) return Outcome.Ready(release.versionName)
-                pending = null
+            if (status.value is UpdateStatus.Preparing) return Outcome.Busy
+            val ready = status.value as? UpdateStatus.Ready
+            // An unattended check must never claim a manually requested install.
+            if (ready != null && trigger != Trigger.USER && ready.apk.isFile) return Outcome.Busy
+            val outcome = try {
+                runLocked(app, trigger, ready, manualActive, onDownloading)
+            } catch (_: Paused) {
+                Outcome.Paused
+            } catch (e: CancellationException) {
+                status.value = UpdateStatus.Idle
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "update run failed", e)
+                Outcome.Failed("업데이트를 진행하지 못했어요. ${failureReason(e)}")
             }
-            withContext(Dispatchers.IO) {
-                checkAllowed()
-                install(app, apk, release.versionName)
+            when (outcome) {
+                is Outcome.UpToDate -> status.value = UpdateStatus.Current
+                is Outcome.Failed -> status.value = UpdateStatus.Failed(outcome.message)
+                Outcome.Publishing -> status.value = UpdateStatus.Publishing
+                is Outcome.Ready, is Outcome.Installing -> Unit
+                else -> status.value = UpdateStatus.Idle
             }
-            return Outcome.Installing(release.versionName)
-        } catch (_: Paused) {
-            return Outcome.Paused
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "update run failed", e)
-            return Outcome.Failed("업데이트를 진행하지 못했어요. ${failureReason(e)}")
+            return outcome
         } finally {
             mutex.unlock()
         }
     }
 
-    /** The app left the screen — install a silent update that was waiting. */
-    suspend fun onAppBackground(context: Context) {
-        if (pending == null) return
-        // Use the same lock as manual and scheduled downloads. Do not install a stale file.
-        mutex.withLock {
-            val (apk, name) = pending ?: return
-            if (isForeground) return
-            pending = null
-            if (apk.isFile && AutoUpdates.read(context).enabled) {
-                runCatching { install(context, apk, name) }
-                    .onFailure { Log.w(TAG, "deferred install failed", it) }
+    private suspend fun runLocked(
+        app: Context,
+        trigger: Trigger,
+        ready: UpdateStatus.Ready?,
+        manualActive: () -> Boolean,
+        onDownloading: suspend (Release) -> Unit
+    ): Outcome = withContext(Dispatchers.IO) {
+        val automatic = trigger != Trigger.USER
+        fun checkAllowed() {
+            if (automatic && !AutoUpdates.allowed(app, trigger)) throw Paused()
+        }
+        checkAllowed()
+        val cached = ready?.takeIf { it.apk.isFile && !automatic }?.takeIf {
+            status.value = UpdateStatus.Verifying(it.release.versionName)
+            verify(app, it.apk, it.release) == null
+        }
+        val prepared = cached ?: run {
+            status.value = UpdateStatus.Checking
+            val current = currentVersionCode(app)
+            val release = fetchLatest(transport, current)
+                ?: return@withContext if (lastFetchPublishing) Outcome.Publishing
+                else Outcome.Failed("버전을 확인하지 못했어요.\n${lastFetchError.orEmpty()}")
+            if (!isNewer(release.versionCode, current)) {
+                return@withContext Outcome.UpToDate(current, release.versionCode)
             }
+            checkAllowed()
+            status.value = UpdateStatus.Downloading(release.versionName)
+            onDownloading(release)
+            val apk = downloadVerified(app, release, ::checkAllowed)
+                ?: return@withContext Outcome.Failed("파일을 받지 못했어요.\n${lastDownloadError.orEmpty()}")
+            UpdateStatus.Ready(apk, release, automatic)
+        }
+        val version = prepared.release.versionName
+        val waitForBackground = automatic && canInstallSilently(app)
+        fun mayInstall() = if (automatic) !waitForBackground || !isForeground else manualActive() && isForeground
+        checkAllowed()
+        if (mayInstall()) {
+            status.value = UpdateStatus.Preparing(version)
+            if (install(app, prepared.apk, version) {
+                coroutineContext.ensureActive()
+                checkAllowed()
+                mayInstall()
+            }) return@withContext Outcome.Installing(version)
+        }
+        // A manual transfer that outlived Settings always waits for another tap.
+        status.value = prepared.copy(automatic = automatic)
+        checkAllowed()
+        Outcome.Ready(version)
+    }
+
+    /** Only a deferred automatic update may be installed when the app leaves the screen. */
+    suspend fun onAppBackground(context: Context) {
+        mutex.withLock {
+            val ready = status.value as? UpdateStatus.Ready ?: return
+            if (!ready.automatic || isForeground) return
+            val (apk, release) = ready
+            val installed = runCatching {
+                if (!apk.isFile || !AutoUpdates.read(context).enabled || verify(context, apk, release) != null) {
+                    status.compareAndSet(ready, UpdateStatus.Idle)
+                    return
+                }
+                install(context, apk, release.versionName) {
+                    !isForeground && status.value == ready && AutoUpdates.read(context).enabled
+                }
+            }.onFailure { Log.w(TAG, "deferred install failed", it) }.getOrNull()
+            if (installed != false) status.compareAndSet(ready, UpdateStatus.Idle)
         }
     }
 
@@ -243,14 +314,22 @@ object AppUpdater {
             val validator = transport.validatorFor(part)
             dir.listFiles()?.forEach { if (it != file && it != part && it != validator) it.delete() }
             lastDownloadError = null
-            if (file.exists() && verify(context, file, release) == null) return@withContext file
+            if (file.exists()) {
+                status.value = UpdateStatus.Verifying(release.versionName)
+                if (verify(context, file, release) == null) return@withContext file
+            }
             file.delete()
             repeat(3) { attempt ->
                 try {
-                    transport.download(release.apkUrl, part, release.sizeBytes) {
+                    val progress = UpdateStatus.Downloading(release.versionName, attempt = attempt + 1)
+                    status.value = progress
+                    transport.download(release.apkUrl, part, release.sizeBytes, onProgress = { bytes, total ->
+                        status.value = progress.copy(bytes = bytes, total = total)
+                    }) {
                         coroutineContext.ensureActive()
                         checkAllowed()
                     }
+                    status.value = UpdateStatus.Verifying(release.versionName)
                     val problem = verify(context, part, release)
                     if (problem == null && part.renameTo(file)) {
                         lastDownloadError = null
@@ -258,6 +337,8 @@ object AppUpdater {
                     }
                     part.delete()
                     lastDownloadError = problem ?: "파일 저장 실패"
+                    // A complete but invalid APK won't improve by fetching the same bytes twice more.
+                    return@withContext null
                 } catch (e: IOException) {
                     Log.w(TAG, "APK download attempt ${attempt + 1} failed", e)
                     lastDownloadError = failureReason(e)
@@ -288,7 +369,7 @@ object AppUpdater {
      * Without a prompt when allowed ([canInstallSilently]); otherwise
      * [UpdateInstallReceiver] shows the system confirm screen.
      */
-    fun install(context: Context, apk: File, versionName: String) {
+    private fun install(context: Context, apk: File, versionName: String, mayCommit: () -> Boolean): Boolean {
         val installer = context.packageManager.packageInstaller
         val params = android.content.pm.PackageInstaller.SessionParams(
             android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
@@ -300,17 +381,30 @@ object AppUpdater {
             }
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("base.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        var committed = false
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("base.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out, bufferSize = 128 * 1024) }
+                    session.fsync(out)
+                }
+                val intent = Intent(context, UpdateInstallReceiver::class.java)
+                    .putExtra(UpdateInstallReceiver.EXTRA_VERSION, versionName)
+                    .putExtra(UpdateInstallReceiver.EXTRA_SESSION, id)
+                val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                    (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+                val sender = android.app.PendingIntent.getBroadcast(context, id, intent, flags)
+                if (!mayCommit()) return false
+                status.value = UpdateStatus.Preparing(versionName, id)
+                session.commit(sender.intentSender)
+                committed = true
+                return true
             }
-            val intent = Intent(context, UpdateInstallReceiver::class.java)
-                .putExtra(UpdateInstallReceiver.EXTRA_VERSION, versionName)
-            val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
-            val sender = android.app.PendingIntent.getBroadcast(context, id, intent, flags)
-            session.commit(sender.intentSender)
+        } finally {
+            if (!committed) {
+                installerResponded(id)
+                runCatching { installer.abandonSession(id) }
+            }
         }
     }
 }

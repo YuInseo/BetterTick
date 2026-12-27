@@ -26,6 +26,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             notifyDone(context)
             return
         }
+        AppUpdater.installerResponded(intent.getIntExtra(EXTRA_SESSION, -1))
         val version = intent.getStringExtra(EXTRA_VERSION).orEmpty()
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
@@ -85,6 +86,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        const val EXTRA_SESSION = "com.bettertick.update.SESSION"
         const val EXTRA_VERSION = "com.bettertick.update.VERSION"
         private const val NOTIF_ID = 9001
     }
