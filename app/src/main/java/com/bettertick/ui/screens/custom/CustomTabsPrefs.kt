@@ -72,13 +72,12 @@ object DashBlockType {
         VALUE to "값 블록 (변수 연결)",
         TEMPLATE to "텍스트 템플릿",
         MACRO to "매크로 버튼",
-        TODAY to "오늘 (날짜·근무)",
+        TODAY to "오늘 (날짜·할 일)",
         TODAY_TASKS to "할 일 (오늘)",
         QUICK_ADD to "빠른 할 일 추가",
         LIST_TASKS to "할 일 (필터 직접 설정)",
         HABITS to "오늘 습관",
         MINI_CALENDAR to "이번 달 달력",
-        WEEK_SHIFTS to "이번 주 근무",
         UPCOMING to "다가오는 일정",
         DDAY to "디데이",
         STATS to "이번 주 달성률",
@@ -91,14 +90,14 @@ object DashBlockType {
     /** One-line explanation under each entry in the add sheet. */
     fun hint(type: String) = when (type) {
         VALUE -> "변수 하나를 숫자·막대·원형·칩으로, 조건부 색까지"
-        TEMPLATE -> "{변수}가 들어간 문장 — 예: 오늘 {shift.today}, 할 일 {today.left}개"
+        TEMPLATE -> "{변수}가 들어간 문장 — 예: 오늘 할 일 {today.left}개"
         MACRO -> "버튼 한 번에 여러 동작: 할 일 추가·완료, 습관 체크, 가계부 기록…"
-        TODAY -> "날짜, 남은 할 일 수, 오늘 근무"
+        TODAY -> "날짜와 남은 할 일 수"
         TODAY_TASKS -> "탭하면 상세 열기 · 체크 · 바로 추가, 기간·정렬·묶기 설정"
         QUICK_ADD -> "입력하고 엔터 → 오늘 할 일로 추가"
         LIST_TASKS -> "기간·목록·태그·중요도로 거르고 정렬·묶기 — 나만의 스마트 목록"
         HABITS -> "오늘 할 습관을 탭해서 체크"
-        MINI_CALENDAR -> "근무 색과 일정 점이 찍힌 이번 달"
+        MINI_CALENDAR -> "일정 점이 찍힌 이번 달"
         WEEK_SHIFTS -> "월~일 근무 한눈에"
         UPCOMING -> "2주 안의 일정"
         DDAY -> "날짜까지 남은 날 (D-12)"
@@ -117,12 +116,13 @@ object DashBlockType {
     /** Blocks that read well at half width by default. */
     fun halfByDefault(type: String) = type == DDAY || type == STATS || type == SHORTCUT || type == VALUE
 
-    fun label(type: String) = catalog.firstOrNull { it.first == type }?.second ?: type
+    fun label(type: String) = catalog.firstOrNull { it.first == type }?.second
+        ?: if (type == WEEK_SHIFTS) "지원이 종료된 블록" else type
 
     /** The add sheet, in sections. */
     val sections: List<Pair<String, List<String>>> = listOf(
         "할 일" to listOf(TODAY_TASKS, LIST_TASKS, QUICK_ADD, STATS),
-        "일정 · 근무" to listOf(TODAY, MINI_CALENDAR, WEEK_SHIFTS, UPCOMING, DDAY),
+        "일정" to listOf(TODAY, MINI_CALENDAR, UPCOMING, DDAY),
         "습관 · 기록" to listOf(HABITS, DIARY, MEMO),
         "돈" to listOf(MONEY),
         "변수 · 자동화" to listOf(VALUE, TEMPLATE, MACRO),
@@ -331,9 +331,6 @@ val CustomTabTemplates = listOf(
     CustomTabTemplate("오늘 한눈에", "dashboard", "오늘 · 할 일 · 습관 · 다가오는 일정", listOf(
         DashBlockType.TODAY to false, DashBlockType.TODAY_TASKS to false,
         DashBlockType.HABITS to false, DashBlockType.UPCOMING to false)),
-    CustomTabTemplate("근무자용", "work", "오늘 근무 · 이번 주 근무 · 이번 달 달력 · 가계부", listOf(
-        DashBlockType.TODAY to false, DashBlockType.WEEK_SHIFTS to false,
-        DashBlockType.MINI_CALENDAR to false, DashBlockType.MONEY to false)),
     CustomTabTemplate("집중 모드", "bolt", "빠른 추가 · 할 일 · 달성률 · 집중 바로가기", listOf(
         DashBlockType.QUICK_ADD to false, DashBlockType.TODAY_TASKS to false,
         DashBlockType.STATS to true, DashBlockType.HABITS to true)),

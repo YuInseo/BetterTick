@@ -92,8 +92,6 @@ fun TaskDatePickerSheet(
     onRemindersChosen: (List<Int>) -> Unit = {},
     openTimePicker: Boolean = false,
     openRepeatPicker: Boolean = false,
-    // 반복 > 근무 패턴 반복. 이 블록의 날짜를 기준으로 근무 패턴 설정을 연다.
-    onShiftPatternRequested: ((LocalDate) -> Unit)? = null,
     /** Actual first day when editing a series from a later calendar occurrence. */
     seriesStart: LocalDate? = null
 ) {
@@ -401,12 +399,6 @@ fun TaskDatePickerSheet(
                 // one of these is visible at a time by design.
                 showRepeatPicker = false
                 showCustomRepeat = true
-            },
-            onShiftPatternRequested = onShiftPatternRequested?.let { request ->
-                {
-                    showRepeatPicker = false
-                    request(selectedDate)
-                }
             }
         )
     }

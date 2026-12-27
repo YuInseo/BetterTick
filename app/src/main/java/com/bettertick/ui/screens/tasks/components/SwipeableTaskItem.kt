@@ -47,7 +47,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bettertick.data.model.Task
-import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.ui.screens.tasks.SwipeAction
 import com.bettertick.ui.screens.tasks.TaskListPrefs
 import com.bettertick.ui.theme.DarkBackground
@@ -97,7 +97,7 @@ fun SwipeableTaskItem(
     fun handler(a: SwipeAction): (() -> Unit)? = when (a) {
         SwipeAction.NONE -> null
         // 근무 일정 has no completion — 병가/지휴 chips replace it.
-        SwipeAction.COMPLETE -> if (task.isShiftTask()) null else onToggleComplete
+        SwipeAction.COMPLETE -> if (task.usesWorkPresentation()) null else onToggleComplete
         SwipeAction.DATE -> onReschedule
         SwipeAction.MOVE -> onMove
         SwipeAction.DELETE -> onDelete

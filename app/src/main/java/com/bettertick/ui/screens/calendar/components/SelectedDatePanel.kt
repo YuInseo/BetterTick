@@ -38,7 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.usesWorkPresentation
 import androidx.compose.material.icons.outlined.CalendarViewMonth
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
@@ -486,7 +486,7 @@ fun SelectedDatePanel(
                         }
                         if (familySize > 0 && localDrag == null) {
                             val isCollapsed = task.id in collapsed
-                            val shiftRow = task.isShiftTask()
+                            val shiftRow = task.usesWorkPresentation()
                             Box(
                                 modifier = Modifier
                                     .padding(start = if (shiftRow) 14.dp else 0.dp, top = 14.dp)

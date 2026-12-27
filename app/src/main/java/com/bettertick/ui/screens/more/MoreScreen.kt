@@ -82,7 +82,6 @@ import com.bettertick.ui.theme.skinHeader
 import com.bettertick.update.AppUpdater
 import com.bettertick.update.AutoUpdates
 import com.bettertick.ui.screens.calendar.OptionSwitchRow
-import com.bettertick.ui.screens.tasks.LeavePrefs
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -155,17 +154,9 @@ fun MoreScreen(
                     subtitle = "시작 화면 · 할 일 · 메모")
             }
 
-            SettingsSectionLabel("회사와 근무")
             SettingsCard {
-                SettingsItem(Icons.Outlined.Apartment, SettingsCategory.WORKPLACES.title,
-                    { onOpenCategory(SettingsCategory.WORKPLACES) }, showDivider = false,
-                    subtitle = LeavePrefs.workplaceOn(java.time.LocalDate.now())?.name ?: "현재 근무지 없음")
-                SettingsItem(Icons.Outlined.BeachAccess, SettingsCategory.LEAVE.title,
-                    { onOpenCategory(SettingsCategory.LEAVE) }, subtitle = "지급 기준 · 이월")
                 SettingsItem(Icons.Outlined.AccountBalanceWallet, SettingsCategory.PAY.title,
-                    { onOpenCategory(SettingsCategory.PAY) })
-                SettingsItem(Icons.Outlined.ViewAgenda, SettingsCategory.SHIFTS.title,
-                    { onOpenCategory(SettingsCategory.SHIFTS) })
+                    { onOpenCategory(SettingsCategory.PAY) }, showDivider = false)
             }
 
             SettingsSectionLabel("화면과 목록")

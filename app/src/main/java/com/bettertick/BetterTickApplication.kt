@@ -162,8 +162,6 @@ class BetterTickApplication : Application() {
             }
             .onEach { tasks ->
                 WidgetServiceLocator.publishTasks(tasks)
-                // 휴가 남은 일수 (병가/지휴/연차) follows every task change.
-                runCatching { com.bettertick.ui.screens.tasks.LeavePrefs.recount(tasks) }
                 // Keep task reminder alarms in step with every task change.
                 runCatching { com.bettertick.reminder.ReminderScheduler.syncAll(this@BetterTickApplication, tasks) }
                 // 매크로 이벤트: 할 일을 다 끝냈을 때 · 변수 조건.

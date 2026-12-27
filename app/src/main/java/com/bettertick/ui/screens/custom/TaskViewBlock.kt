@@ -52,7 +52,7 @@ import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.abandonedOn
 import com.bettertick.data.model.completedOn
-import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.data.model.occursOn
 import com.bettertick.ui.theme.DarkSurfaceVariant
 import com.bettertick.ui.theme.GroupedCard
@@ -129,7 +129,7 @@ data class TaskViewRow(val task: Task, val day: LocalDate?)
 
 fun taskViewRows(cfg: TaskViewConfig, tasks: List<Task>, today: LocalDate = LocalDate.now()): List<TaskViewRow> {
     val base = tasks.filter { t ->
-        !t.isShiftTask() && t.parentId.isBlank() && !t.isAbandoned &&
+        !t.usesWorkPresentation() && t.parentId.isBlank() && !t.isAbandoned &&
             (cfg.listIds.isEmpty() || t.listId in cfg.listIds) &&
             (cfg.tagIds.isEmpty() || t.tagIds.any { it in cfg.tagIds }) &&
             (cfg.minPriority == 0 || t.priority >= cfg.minPriority)

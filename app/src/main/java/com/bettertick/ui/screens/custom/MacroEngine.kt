@@ -56,7 +56,9 @@ object MacroEngine {
         }
 
     fun conditionsMet(config: MacroConfig, ctx: DashContext): Boolean =
-        config.conditions.all { c -> compareValue(DashVars.value(c.variable, ctx), c.op, c.value) }
+        config.conditions.all { c ->
+            !c.variable.startsWith("shift.") && compareValue(DashVars.value(c.variable, ctx), c.op, c.value)
+        }
 
     /** The data a run reads, from the app-wide caches (works without a screen open). */
     suspend fun liveContext(): DashContext? {
@@ -225,7 +227,7 @@ object MacroEngine {
                     val hit = when (t.type) {
                         TriggerType.TASKS_DONE -> todayTasks.isNotEmpty() && todayTasks.all { it.completedOn(ctx.today) }
                         TriggerType.HABITS_DONE -> ctx.habits.isNotEmpty() && ctx.habits.all { it.done }
-                        TriggerType.VALUE -> compareValue(DashVars.value(t.variable, ctx), t.op, t.value)
+                        TriggerType.VALUE -> !t.variable.startsWith("shift.") && compareValue(DashVars.value(t.variable, ctx), t.op, t.value)
                         else -> false
                     }
                     if (hit && firstToday(context, block.id, t.id)) {
@@ -249,7 +251,7 @@ object MacroEngine {
 
     /** "11/17(화) 07:30" — the soonest 정해진 시각 run (근무 조건 is checked when it fires). */
     fun nextTimedRun(config: MacroConfig, now: LocalDateTime = LocalDateTime.now()): String? {
-        val at = config.triggers.filter { it.enabled && it.type == TriggerType.TIME }
+        val at = config.triggers.filter { it.enabled && it.type == TriggerType.TIME && it.shift.isBlank() }
             .mapNotNull { nextFire(it, now) }.minOrNull() ?: return null
         val day = at.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.KOREAN)
         val label = when (at.toLocalDate()) {
@@ -269,7 +271,7 @@ object MacroEngine {
         val now = LocalDateTime.now()
         val wanted = mutableSetOf<Int>()
         macros().forEach { (tab, block, cfg) ->
-            cfg.triggers.filter { it.enabled && it.type == TriggerType.TIME }.forEach { t ->
+            cfg.triggers.filter { it.enabled && it.type == TriggerType.TIME && it.shift.isBlank() }.forEach { t ->
                 val at = nextFire(t, now) ?: return@forEach
                 val c = code(block.id, t.id)
                 wanted += c
@@ -300,11 +302,8 @@ object MacroEngine {
             val block = tab.blocks.firstOrNull { it.id == blockId } ?: return
             val cfg = MacroConfig.decode(block.text)
             val t = cfg.triggers.firstOrNull { it.id == triggerId && it.enabled } ?: return
+            if (t.shift.isNotBlank()) return
             val ctx = liveContext() ?: return
-            if (t.shift.isNotBlank()) {
-                val kind = ctx.tasks.firstOrNull { it.isShiftTask() && it.occursOn(ctx.today) }?.shiftKindOn(ctx.today)
-                if (kind != t.shift) return
-            }
             fire(context, tabId, blockId, cfg, "정해진 시각 ${t.time}", ctx)
         } finally {
             syncAlarms(context)

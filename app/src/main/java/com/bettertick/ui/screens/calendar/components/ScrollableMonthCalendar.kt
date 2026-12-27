@@ -60,7 +60,7 @@ import java.time.DayOfWeek
 import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.data.model.Task
-import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.data.model.leaveOn
 import com.bettertick.data.model.shiftTitleOn
 import com.bettertick.data.model.normalizeShiftLabel
@@ -434,7 +434,7 @@ private fun DayCell(
     val tasks = lookup.tasksOn(date)
     val leaveTypes = remember(tasks, date) {
         tasks.mapNotNull { task ->
-            task.takeIf { it.isShiftTask() }?.leaveOn(date)?.takeIf { it in SELECTABLE_LEAVE_TYPES }
+            task.takeIf { it.usesWorkPresentation() }?.leaveOn(date)?.takeIf { it in SELECTABLE_LEAVE_TYPES }
         }.distinct()
     }
     val leaveInk = leaveTypes.firstOrNull()?.let { calendarLeaveInk(it, ThemeState.isDark) }
@@ -576,7 +576,7 @@ fun CalendarTaskChip(
     showTime: Boolean = com.bettertick.ui.screens.calendar.LocalChipShowTime.current,
     focused: Boolean = false
 ) {
-    val isShift = day != null && task.isShiftTask()
+    val isShift = day != null && task.usesWorkPresentation()
     val leave = if (isShift) task.leaveOn(day) else null
     val title = if (isShift) task.shiftTitleOn(day) else task.title
     val label = when {
@@ -661,5 +661,4 @@ internal val CalendarRedDay: Color
 
 /** Sundays and Korean public holidays (with the user's own corrections) show in red. */
 internal fun isCalendarRedDay(date: LocalDate): Boolean =
-    com.bettertick.ui.screens.tasks.LeavePrefs.redOverrides[date]
-        ?: com.bettertick.data.model.KoreanHolidays.isRedDay(date)
+    com.bettertick.data.model.KoreanHolidays.isRedDay(date)

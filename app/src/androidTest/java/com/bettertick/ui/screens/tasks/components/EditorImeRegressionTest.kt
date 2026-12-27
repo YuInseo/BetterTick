@@ -264,8 +264,10 @@ class EditorImeRegressionTest {
             snapshot("long")
             compose.onNodeWithText(displayName.value).performClick()
             compose.runOnIdle { assertEquals("계정", opened) }
-            compose.onNodeWithText("회사와 근무").performScrollTo().assertIsDisplayed()
-            for (label in listOf("근무지 · 휴가 기록", "휴가 설정", "월급 · 가계부", "근무 블록 색상", "내 색상",
+            for (removed in listOf("회사와 근무", "근무지 · 휴가 기록", "휴가 설정", "근무 블록 색상")) {
+                compose.onNodeWithText(removed).assertDoesNotExist()
+            }
+            for (label in listOf("월급 · 가계부", "내 색상",
                 "일반", "외관", "탭 바", "스마트 목록", "날짜 & 시간", "사운드 & 알림", "위젯")) {
                 compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
                 compose.runOnIdle { assertEquals(label, opened) }
@@ -392,6 +394,7 @@ class EditorImeRegressionTest {
         fun row(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
         fun back() = compose.onNodeWithContentDescription("뒤로").performClick()
         row("월급날")
+        compose.onNodeWithText("설정할 근무지").assertDoesNotExist()
         compose.onRoot().captureToImage()
         capture("settings_pay")
         val pages = listOf("지급과 공제" to "항목 추가", "군 복무 월급" to "군 복무 월급",
@@ -3560,7 +3563,78 @@ class EditorImeRegressionTest {
         }
     }
 
-    @Test fun monthWeekRowKeepsLeaveColorOnSelectedDateAndClearsItWhenLeaveIsRemoved() {
+    @Test fun normalRepeatAndFiltersStayAvailableWithoutWorkOptions() {
+        val repeating = mutableStateOf(true)
+        compose.setContent {
+            BetterTickTheme {
+                if (repeating.value) {
+                    RepeatPickerDialog(RepeatChoice.None, LocalDate.of(2027, 1, 1),
+                        onDismiss = { repeating.value = false }, onPresetSelected = { repeating.value = false },
+                        onCustomRequested = { repeating.value = false })
+                } else {
+                    com.bettertick.ui.screens.calendar.CalendarFilterSheet(
+                        listOf(TaskList("work", "업무")), emptyList(), onDismiss = {})
+                }
+            }
+        }
+        compose.onNodeWithText("근무 패턴 반복").assertDoesNotExist()
+        compose.onNodeWithText("사용자 설정").assertIsDisplayed()
+        compose.onNodeWithText("매일").assertIsDisplayed().performClick()
+        compose.onNodeWithText("필터 보기 범위").assertIsDisplayed()
+        compose.onNodeWithText("주·야·비·휴만 보기").assertDoesNotExist()
+        compose.onNodeWithText("업무").assertIsDisplayed()
+    }
+
+    @Test fun olderRotationFilterDoesNotHideOrdinarySchedulesAfterUpgrade() {
+        val context = compose.activity.applicationContext
+        val prefs = context.getSharedPreferences("calendar_view_prefs", 0)
+        val oldFlag = prefs.getBoolean("rotation_only", false).takeIf { prefs.contains("rotation_only") }
+        val oldHidden = prefs.getStringSet("hidden_lists", null)?.toSet()
+        val oldTags = prefs.getStringSet("tag_filter", null)?.toSet()
+        val calendar = com.bettertick.ui.screens.calendar.CalendarPrefs
+        val from = LocalDate.of(2026, 12, 29)
+        val skipped = LocalDate.of(2027, 1, 2)
+        val last = LocalDate.of(2027, 1, 6)
+        val time = Timestamp(Date.from(from.atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant()))
+        val basic = Task(id = "manual", title = "야간", dueDate = time, tagIds = listOf("keep"),
+            repeatRule = "CUSTOM|ByDueDate|4|Day||", repeatEnd = "DATE:2027-01-09")
+        val legacy = basic.copy(id = "legacy", exceptions = listOf(skipped.toString()),
+            dayShifts = mapOf(last.toString() to "주"), leaves = mapOf(last.toString() to "전반차"))
+        try {
+            compose.runOnUiThread {
+                prefs.edit().putBoolean("rotation_only", true)
+                    .putStringSet("hidden_lists", setOf("hide"))
+                    .putStringSet("tag_filter", setOf("keep")).commit()
+                calendar.init(context)
+                assertFalse(calendar.rotationOnly)
+                assertEquals(setOf("hide"), calendar.hiddenListIds)
+                assertEquals(setOf("keep"), calendar.tagFilter)
+                assertTrue(calendar.passesFilter(Task(title = "운동", tagIds = listOf("keep")), last))
+                assertFalse(calendar.passesFilter(basic.copy(listId = "hide"), last))
+                assertTrue(calendar.passesFilter(legacy, last))
+                assertTrue(calendar.passesFilter(basic, last))
+                assertTrue(legacy.occursOn(from))
+                assertFalse(legacy.occursOn(skipped))
+                assertTrue(basic.occursOn(skipped))
+                assertTrue(legacy.occursOn(last))
+                assertFalse(legacy.occursOn(last.plusDays(4)))
+                assertEquals("주", legacy.dayShifts[last.toString()])
+                assertEquals("전반차", legacy.leaves[last.toString()])
+                assertTrue(prefs.getBoolean("rotation_only", false))
+            }
+        } finally {
+            compose.runOnUiThread {
+                prefs.edit().apply {
+                    if (oldFlag == null) remove("rotation_only") else putBoolean("rotation_only", oldFlag)
+                    putStringSet("hidden_lists", oldHidden)
+                    putStringSet("tag_filter", oldTags)
+                }.commit()
+                calendar.init(context)
+            }
+        }
+    }
+
+    @Test fun legacyWorkEntriesRenderAsNormalSchedulesWithoutLeaveBadges() {
         val first = LocalDate.of(2026, 12, 13)
         val week = (0L..6L).map(first::plusDays)
         val jihyuDay = first.plusDays(3)
@@ -3577,28 +3651,20 @@ class EditorImeRegressionTest {
                 WeekRow(week, 0, listOf(week), first, annualDay, lookup.value, {})
             }
         }
-        fun assertLeave(number: String, label: String) {
-            val date = compose.onNodeWithText(number, useUnmergedTree = true)
-            date.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, label))
-            val layouts = mutableListOf<TextLayoutResult>()
-            date.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { retrieve ->
-                assertTrue(retrieve(layouts))
-            }
-            assertEquals(calendarLeaveInk(label, ThemeState.isDark), layouts.single().layoutInput.style.color)
-        }
-        assertLeave("16", "지휴")
-        assertLeave("17", "연차")
-        // Large fonts display only the leave type in a narrow day cell.
-        val compact = compose.activity.resources.configuration.fontScale >= 1.2f
-        val annualLabel = if (compact) "연차" else "야간 연차"
-        compose.onNodeWithText(if (compact) "지휴" else "주간 지휴").assertExists()
-        compose.onNodeWithText(annualLabel).assertExists()
-        compose.runOnIdle {
-            lookup.value = TaskDateLookup(mapOf(jihyuDay to listOf(jihyu)))
-        }
+        compose.onNodeWithText("16", useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
         compose.onNodeWithText("17", useUnmergedTree = true)
             .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
-        compose.onNodeWithText(annualLabel).assertDoesNotExist()
+        compose.onNodeWithText("주간").assertExists()
+        compose.onNodeWithText("야간").assertExists()
+        listOf("지휴", "연차", "주간 지휴", "야간 연차").forEach { label ->
+            compose.onNodeWithText(label).assertDoesNotExist()
+        }
+        compose.runOnIdle {
+            assertEquals(mapOf(jihyuDay.toString() to "지휴"), lookup.value.tasksOn(jihyuDay).single().leaves)
+            assertEquals(mapOf(annualDay.toString() to "연차"), lookup.value.tasksOn(annualDay).single().leaves)
+        }
+
     }
 
     private fun checkKeyboard(page: Boolean) {

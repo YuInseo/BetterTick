@@ -116,8 +116,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
-import com.bettertick.data.model.isShiftRotationOf
-import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.data.model.leaveOn
 import com.bettertick.data.model.shiftKindOn
 import com.bettertick.data.model.withDayShift
@@ -361,13 +360,6 @@ fun TaskDetailSheet(
         else lists.firstOrNull { it.id == listId }?.name ?: "기본함"
 
     var showDatePicker by remember { mutableStateOf(false) }
-    // 반복 > 근무 패턴 반복 — 이 블록 날짜 주변의 근무 입력으로 패턴을 찾아 자동 반복.
-    var shiftAnchor by remember { mutableStateOf<LocalDate?>(null) }
-    var shiftDetection by remember { mutableStateOf<com.bettertick.data.model.ShiftDetection?>(null) }
-    shiftAnchor?.let { anchor ->
-        val shiftViewModel: ShiftRotationViewModel = androidx.hilt.navigation.compose.hiltViewModel()
-        LaunchedEffect(anchor) { shiftDetection = shiftViewModel.detect(anchor) }
-    }
     var showNotionInput by remember { mutableStateOf(false) }
     var showTagPicker by remember { mutableStateOf(false) }
     var priorityMenuOpen by remember { mutableStateOf(false) }
@@ -562,7 +554,7 @@ fun TaskDetailSheet(
                         DetailMenuItem(if (isPinned) "고정 해제" else "고정", Icons.Outlined.PushPin) {
                             isPinned = !isPinned; moreMenuOpen = false
                         }
-                        if (!task.copy(title = title).isShiftTask()) {
+                        if (!task.copy(title = title).usesWorkPresentation()) {
                             DetailMenuItem(
                                 if (occurrenceDone) "완료 취소" else "완료",
                                 Icons.Outlined.CheckCircle
@@ -722,7 +714,7 @@ fun TaskDetailSheet(
                 // 근무 일정: 근무 · 휴가 칩을 목록 줄 오른쪽에.
                 val asShift = task.copy(title = title, leaves = leaves, dayShifts = dayShifts,
                     dueDate = dueTimestamp, durationMinutes = duration)
-                if (asShift.isShiftTask()) {
+                if (asShift.usesWorkPresentation()) {
                     val day = asShift.shiftDay(occurrenceDate)
                     ShiftDayPickers(
                         day = day,
@@ -1017,30 +1009,6 @@ fun TaskDetailSheet(
                 if (repeat != initialRepeat) repeatRule = repeat.toRule()
                 if (end != initialEnd || repeatRule == null) repeatEnd = end.toPersisted()
                 showDatePicker = false
-            },
-            onShiftPatternRequested = { date ->
-                showDatePicker = false
-                shiftAnchor = date
-            }
-        )
-    }
-
-    shiftDetection?.let { detection ->
-        val shiftViewModel: ShiftRotationViewModel = androidx.hilt.navigation.compose.hiltViewModel()
-        ShiftRotationDialog(
-            detection = detection,
-            onDismiss = {
-                shiftDetection = null
-                shiftAnchor = null
-            },
-            onApply = { start, pattern, end ->
-                shiftViewModel.apply(start, pattern, detection.run, end)
-                shiftDetection = null
-                shiftAnchor = null
-                // 이 블록이 예전 근무 반복이면 방금 잘리거나 지워졌으므로,
-                // 오래된 사본을 다시 저장하지 않도록 커밋 없이 닫는다.
-                val labels = pattern.filter { it.isNotBlank() }.toSet()
-                if (task.isShiftRotationOf(labels)) onDismiss()
             }
         )
     }

@@ -111,7 +111,7 @@ import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.completedOn
-import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.shiftKindOn
 import com.bettertick.data.model.shiftTitleOn
@@ -749,7 +749,7 @@ private fun Task.timeLabel(): String? {
     return "%02d:%02d".format(t.hour, t.minute)
 }
 
-private fun Task.isPlainTask() = !isShiftTask() && parentId.isBlank() && !isAbandoned
+private fun Task.isPlainTask() = !usesWorkPresentation() && parentId.isBlank() && !isAbandoned
 
 private fun parseHex(hex: String): Color? =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
@@ -803,7 +803,7 @@ private fun DashBlockBody(
     val context = androidx.compose.ui.platform.LocalContext.current
     when (block.type) {
         DashBlockType.TODAY -> Card(heading, fill) {
-            val shift = tasks.firstOrNull { it.isShiftTask() && it.occursOn(today) }
+            val shift = tasks.firstOrNull { it.usesWorkPresentation() && it.occursOn(today) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${today.monthValue}월 ${today.dayOfMonth}일 " +
@@ -884,28 +884,9 @@ private fun DashBlockBody(
         DashBlockType.MINI_CALENDAR -> Card(heading, fill) {
             MiniMonth(today, tasks, onOpenTask = onOpenTask, onOpenCalendar = { onNavigate("calendar") })
         }
-        DashBlockType.WEEK_SHIFTS -> Card(heading ?: "이번 주 근무", fill) {
-            val monday = remember(today) { today.with(DayOfWeek.MONDAY) }
-            val shifts = remember(tasks) { tasks.filter { it.isShiftTask() } }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                (0L until 7L).forEach { offset ->
-                    val day = monday.plusDays(offset)
-                    val kind = shifts.firstOrNull { it.occursOn(day) }?.shiftKindOn(day)
-                    val c = kind?.let { shiftColor(it) } ?: TextSecondary
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                        Text(day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.KOREAN), fontSize = 12.sp,
-                            color = if (day == today) MaterialTheme.colorScheme.primary else TextSecondary,
-                            fontWeight = if (day == today) FontWeight.Bold else FontWeight.Normal)
-                        Spacer(Modifier.height(6.dp))
-                        Box(Modifier.size(34.dp).clip(CircleShape)
-                            .background(if (kind != null) c.copy(alpha = 0.16f) else Color.Transparent)
-                            .then(if (day == today) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier),
-                            contentAlignment = Alignment.Center) {
-                            Text(kind ?: "·", color = c, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        }
-                    }
-                }
-            }
+        // Retain existing block data and allow users to rearrange/remove it themselves.
+        DashBlockType.WEEK_SHIFTS -> Card("지원이 종료된 블록", fill) {
+            Text("기존 설정은 그대로 보관돼요.", color = TextSecondary)
         }
         DashBlockType.UPCOMING -> Card(heading ?: "다가오는 일정", fill) {
             val items = remember(tasks, today) {
@@ -1061,7 +1042,7 @@ private fun MiniMonth(
     // ‹ › change the month; tapping a day lists that day right inside the block.
     var month by remember(today) { mutableStateOf(YearMonth.from(today)) }
     var selected by remember(today) { mutableStateOf<LocalDate?>(null) }
-    val shifts = remember(tasks) { tasks.filter { it.isShiftTask() } }
+    val shifts = remember(tasks) { tasks.filter { it.usesWorkPresentation() } }
     val plain = remember(tasks) { tasks.filter { it.isPlainTask() } }
     val lead = month.atDay(1).dayOfWeek.value % 7 // Sunday first
     val cells = lead + month.lengthOfMonth()

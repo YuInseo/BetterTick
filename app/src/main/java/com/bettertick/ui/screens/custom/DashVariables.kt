@@ -49,12 +49,6 @@ object DashVars {
         DashVar("week.rate", "이번 주 달성률", "할 일", VarKind.PERCENT),
         DashVar("overdue", "밀린 할 일", "할 일", VarKind.NUMBER),
         DashVar("next.task", "다음 일정", "할 일", VarKind.TEXT),
-        DashVar("shift.today", "오늘 근무", "근무", VarKind.TEXT),
-        DashVar("shift.tomorrow", "내일 근무", "근무", VarKind.TEXT),
-        DashVar("shift.next", "다음 근무일", "근무", VarKind.TEXT),
-        DashVar("shift.days_to_next", "다음 근무까지 (일)", "근무", VarKind.NUMBER),
-        DashVar("shift.week_work", "이번 주 근무일 수", "근무", VarKind.NUMBER),
-        DashVar("shift.month_work", "이번 달 근무일 수", "근무", VarKind.NUMBER),
         DashVar("habit.done", "오늘 체크한 습관", "습관", VarKind.NUMBER),
         DashVar("habit.total", "오늘 할 습관", "습관", VarKind.NUMBER),
         DashVar("habit.rate", "오늘 습관 달성률", "습관", VarKind.PERCENT),
@@ -79,9 +73,6 @@ object DashVars {
     fun find(key: String, lists: List<TaskList>): DashVar? = all(lists).firstOrNull { it.key == key }
 
     private fun Task.plain() = !isShiftTask() && parentId.isBlank() && !isAbandoned
-
-    private fun shiftOn(ctx: DashContext, day: LocalDate): Task? =
-        ctx.tasks.firstOrNull { it.isShiftTask() && it.occursOn(day) }
 
     private fun pct(done: Int, total: Int) = if (total == 0) 0.0 else done * 100.0 / total
 
@@ -132,28 +123,6 @@ object DashVars {
                 else text("${if (next.first.toLocalDate() == today) "" else "${next.first.monthValue}/${next.first.dayOfMonth} "}" +
                     "%02d:%02d ".format(next.first.hour, next.first.minute) + next.second.title)
             }
-            "shift.today" -> text(shiftOn(ctx, today)?.shiftTitleOn(today) ?: "없음")
-            "shift.tomorrow" -> {
-                val d = today.plusDays(1)
-                text(shiftOn(ctx, d)?.shiftTitleOn(d) ?: "없음")
-            }
-            "shift.next", "shift.days_to_next" -> {
-                val d = (1L..60L).map { today.plusDays(it) }
-                    .firstOrNull { day -> ctx.tasks.any { it.isWorkOn(day) && it.occursOn(day) } }
-                if (key == "shift.next") {
-                    if (d == null) text("없음") else {
-                        val s = shiftOn(ctx, d)
-                        text("${d.monthValue}/${d.dayOfMonth}(${d.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.KOREAN)}) ${s?.shiftTitleOn(d).orEmpty()}".trim())
-                    }
-                } else if (d == null) text("-") else num(java.time.temporal.ChronoUnit.DAYS.between(today, d))
-            }
-            "shift.week_work" -> {
-                val monday = today.with(DayOfWeek.MONDAY)
-                num((0L until 7L).count { i -> val day = monday.plusDays(i); ctx.tasks.any { it.isWorkOn(day) && it.occursOn(day) } })
-            }
-            "shift.month_work" -> num((1..month.lengthOfMonth()).count { i ->
-                val day = month.atDay(i); ctx.tasks.any { it.isWorkOn(day) && it.occursOn(day) }
-            })
             "habit.done" -> num(ctx.habits.count { it.done })
             "habit.total" -> num(ctx.habits.size)
             "habit.rate" -> percent(pct(ctx.habits.count { it.done }, ctx.habits.size))

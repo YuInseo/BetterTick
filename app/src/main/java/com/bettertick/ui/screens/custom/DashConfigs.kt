@@ -178,7 +178,7 @@ object TriggerType {
 /** "실행 조건": the macro only runs while every condition holds. */
 data class MacroCondition(
     val id: String = java.util.UUID.randomUUID().toString().take(8),
-    val variable: String = "shift.today",
+    val variable: String = "today.left",
     val op: String = "==",
     val value: String = ""
 )

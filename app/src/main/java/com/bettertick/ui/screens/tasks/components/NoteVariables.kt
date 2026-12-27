@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.screens.tasks.MoneyPrefs
 import com.bettertick.ui.screens.tasks.SalaryPrefs
 import com.bettertick.ui.screens.tasks.won
@@ -53,7 +52,7 @@ internal data class NoteVariable(
             NoteSource.PAYDAY -> SalaryPrefs.workplaceFor(month)?.let { SalaryPrefs.rules[it.id] }
                 ?.payDate(month)?.format(displayDate) ?: "월급 설정 필요"
             NoteSource.SPENDING -> won(MoneyPrefs.book.expenseIn(month))
-            NoteSource.LEAVE -> LeavePrefs.remainingLabel("연차", day) ?: "연차 설정 필요"
+            NoteSource.LEAVE -> "지원 종료된 변수"
         }
     }
 }

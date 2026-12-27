@@ -309,14 +309,15 @@ enum class SettingsCategory(val route: String, val title: String) {
     SHIFTS("settings_shifts", "근무 블록 색상"),
     COLORS("settings_colors", "내 색상"),
     SWIPES("settings_swipes", "스와이프 동작"),
-    VARIABLES("settings_variables", "메모 변수")
+    VARIABLES("settings_variables", "메모 변수");
+    val availableInPlanner: Boolean get() = this != WORKPLACES && this != LEAVE && this != SHIFTS
 }
 
 @Composable
 internal fun SettingsCategoryScreen(
     category: SettingsCategory,
     onBack: () -> Unit,
-    onOpenLeave: (String, java.time.LocalDate) -> Unit
+    onOpenLeave: (String, java.time.LocalDate) -> Unit = { _, _ -> }
 ) {
     when (category) {
         SettingsCategory.WORKPLACES -> WorkplacesScreen(onBack)
