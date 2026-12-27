@@ -67,7 +67,7 @@ internal fun PlannerTitle(title: String, modifier: Modifier = Modifier, year: In
 
 /** One pastel surface behind the sticker, shared with the appearance preview. */
 fun Modifier.skinHeader(
-    skin: StyleSkin = ThemeState.styleSkin,
+    skin: StyleSkin = ThemeState.paletteSkin,
     dark: Boolean = ThemeState.isDark
 ): Modifier {
     if (!skin.isCozy) return this

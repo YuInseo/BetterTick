@@ -493,7 +493,7 @@ class EditorImeRegressionTest {
                 BetterTickTheme {
                     Column(Modifier.fillMaxSize().background(com.bettertick.ui.theme.GroupedBackground).statusBarsPadding()) {
                         CustomTabHeader(tab, false, {}, {})
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
                             DashboardToday(todayBlock, today, records.value, { date, id -> shortcutId = id; editing.value = date })
                             blocks.forEach { block ->
@@ -501,6 +501,7 @@ class EditorImeRegressionTest {
                                     paired = blocks.isRosterPair(block)) {}
                             }
                         }
+                        PlannerTabs("근무자용") {}
                     }
                     editing.value?.let { day ->
                         DashboardShiftEditor(day, records.value, { editing.value = null; shortcutId = null }, { _, _ -> }, { history = it },
@@ -526,6 +527,7 @@ class EditorImeRegressionTest {
             chip("work-month-$begin").assertContentDescriptionContains("전병가", substring = true)
             compose.waitUntil(5_000) { compose.onAllNodesWithTag("work-next-rest").fetchSemanticsNodes().isNotEmpty() }
             chip("work-summary").assertTextContains("테스트 근무지")
+            chip("planner-근무자용").assertIsSelected().assertHasClickAction().assertIsDisplayed()
             compose.waitForIdle()
             capture("worker_dashboard")
             chip("work-next-duty").assertTextContains("야간", substring = true).performClick()
@@ -1143,6 +1145,7 @@ class EditorImeRegressionTest {
         val oldDark = ThemeState.darkTheme
         val oldFollow = ThemeState.followSystemDark
         val skin = com.bettertick.ui.theme.StyleSkin.PEACH
+        val priorColors = ThemeState.colorsFor(skin)
         val savedAccent = androidx.compose.ui.graphics.Color(0xFF36715D)
         try {
             compose.runOnUiThread {
@@ -1166,6 +1169,20 @@ class EditorImeRegressionTest {
                 assertEquals(skin, ThemeState.styleSkin)
             }
             capture("cozy_appearance_peach")
+            compose.onNodeWithTag("palette-peach").performScrollTo().assertIsSelected()
+            compose.onNodeWithTag("palette-sage").performScrollTo().performClick().assertIsSelected()
+            compose.runOnIdle {
+                ThemeState.init(context)
+                assertEquals(StyleSkin.PEACH, ThemeState.styleSkin)
+                assertEquals(StyleSkin.SAGE.palette(false), ThemeState.palette)
+                assertEquals(StyleSkin.SAGE.accent(false), WidgetPalette.current().accent)
+                assertEquals(StyleSkin.SAGE.accent(true), WidgetPalette.current("black").accent)
+                assertFalse(ThemeState.isDark)
+                assertEquals(savedAccent, ThemeState.colorThemeAccent)
+            }
+            compose.onNodeWithTag("skin-peach").assertIsSelected()
+            compose.onNodeWithTag("palette-sage").assertIsSelected()
+            capture("palette_picker")
             compose.runOnIdle { ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, savedAccent, true) }
             compose.onNodeWithTag("skin-lavender").performScrollTo().performClick().assertIsSelected()
             compose.onNodeWithTag("skin-peach").assertIsNotSelected()
@@ -1177,6 +1194,10 @@ class EditorImeRegressionTest {
             compose.onNodeWithText(ThemeState.DARK_THEME_NAME).performScrollTo().assertIsDisplayed().assertIsSelected()
             compose.onNodeWithText("샌프란시스코").performScrollTo().assertIsDisplayed()
             capture("cozy_appearance_colors")
+            compose.onNodeWithTag("skin-peach").performScrollTo().performClick()
+            compose.onNodeWithTag("palette-sage").performScrollTo().assertIsSelected()
+            compose.runOnIdle { assertEquals(StyleSkin.SAGE.palette(true), ThemeState.palette) }
+            compose.onNodeWithTag("palette-peach").performScrollTo().performClick().assertIsSelected()
             compose.onNodeWithTag("skin-classic").performScrollTo().performClick()
             compose.runOnIdle {
                 assertEquals(savedAccent, ThemeState.accentColor)
@@ -1185,6 +1206,8 @@ class EditorImeRegressionTest {
             }
         } finally {
             compose.runOnUiThread {
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.applyPalette(priorColors)
                 ThemeState.applyTheme(oldName, oldAccent, oldDark)
                 ThemeState.updateFollowSystemDark(oldFollow)
                 ThemeState.applyStyleSkin(oldSkin)
@@ -4467,6 +4490,20 @@ class EditorImeRegressionTest {
         }
     }
 
+    @androidx.compose.runtime.Composable
+    private fun PlannerTabs(selected: String, onTap: (String) -> Unit) {
+        val tabs = listOf("할 일" to BottomNavItem.Tasks.icon, "달력" to BottomNavItem.Calendar.icon,
+            "일기" to BottomNavItem.Diary.icon, "근무자용" to com.bettertick.ui.screens.custom.customTabIcon("work"),
+            "설정" to BottomNavItem.More.icon)
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().background(ThemeState.palette.surface)
+            .navigationBarsPadding()) {
+            for ((label, icon) in tabs) {
+                BottomNavTab(Modifier.weight(1f).testTag("planner-$label"), icon, label,
+                    label == selected, ThemeState.accentColor) { onTap(label) }
+            }
+        }
+    }
+
     @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
     @Test fun diaryStampsKeepDateAndTabControlsAccessibleAcrossSkins() {
         val month = java.time.YearMonth.of(2031, 6)
@@ -4478,9 +4515,6 @@ class EditorImeRegressionTest {
             day to listOf(Task(id = "plan-$number", title = title,
                 dueDate = Timestamp(Date.from(day.atStartOfDay(ZoneId.systemDefault()).toInstant()))))
         })
-        val tabs = listOf("할 일" to BottomNavItem.Tasks.icon, "달력" to BottomNavItem.Calendar.icon,
-            "일기" to BottomNavItem.Diary.icon, "근무자용" to com.bettertick.ui.screens.custom.customTabIcon("work"),
-            "설정" to BottomNavItem.More.icon)
         var tabTapped = ""
         val selected = mutableStateOf(month.atDay(17))
         val today = month.atDay(8)
@@ -4516,12 +4550,7 @@ class EditorImeRegressionTest {
                                     height = 96.dp)
                             }
                         }
-                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().background(ThemeState.palette.surface)) {
-                            for ((label, icon) in tabs) {
-                                BottomNavTab(Modifier.weight(1f).testTag("planner-$label"), icon, label,
-                                    label == "달력", ThemeState.accentColor) { tabTapped = label }
-                            }
-                        }
+                        PlannerTabs("달력") { tabTapped = it }
                     }
                 }
             }

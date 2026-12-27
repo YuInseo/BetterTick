@@ -65,7 +65,6 @@ import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.ViewColumn
-import androidx.compose.material.icons.outlined.Work
 import kotlinx.coroutines.launch
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -1212,7 +1211,7 @@ internal fun blockIcon(type: String): androidx.compose.ui.graphics.vector.ImageV
     DashBlockType.QUICK_ADD -> Icons.Outlined.AddTask
     DashBlockType.STATS -> Icons.Outlined.DonutLarge
     DashBlockType.MINI_CALENDAR -> Icons.Outlined.CalendarMonth
-    DashBlockType.WEEK_SHIFTS -> Icons.Outlined.Work
+    DashBlockType.WEEK_SHIFTS -> WorkBagIcon
     DashBlockType.UPCOMING -> Icons.Outlined.Event
     DashBlockType.DDAY -> Icons.Outlined.Flag
     DashBlockType.HABITS -> Icons.Outlined.Repeat
