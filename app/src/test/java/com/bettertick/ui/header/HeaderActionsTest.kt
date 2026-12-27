@@ -31,6 +31,15 @@ class HeaderActionsTest {
         assertEquals(HeaderLayout(pinned.take(2), listOf(ADD)), headerLayout(pinned, pinned, true))
     }
 
+    @Test fun photoOptionsStayOneTapAwayOnSmallScreensUnlessTheUserMovesThem() {
+        val photos = requireNotNull(headerPage("photos"))
+        val compact = compactHeader(photos.key, 320)
+        val defaults = headerLayout(photos.defaults, photos.native, compact)
+        assertEquals(listOf(REFRESH, PHOTO_SEARCH, PHOTO_LAYOUT), defaults.visible)
+        assertTrue(defaults.overflow.isEmpty())
+        assertEquals(listOf(PHOTO_LAYOUT), headerLayout(photos.defaults - PHOTO_LAYOUT, photos.native, compact).overflow)
+    }
+
     @Test fun customTabRenamesKeepButtonsButChangingBlocksHidesUnavailableOperations() {
         val tab = CustomTab("custom-1", "A", blocks = listOf(DashBlock(type = DashBlockType.WEEK_SHIFTS)))
         val roster = customHeaderPage(tab.copy(name = "B"))

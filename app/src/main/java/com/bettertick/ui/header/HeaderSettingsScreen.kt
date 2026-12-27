@@ -77,7 +77,7 @@ internal fun HeaderSettingsContent(
     OptionPage("상단 바 설정", onBack) {
         val page = pages.firstOrNull { it.key == pageKey } ?: pages.firstOrNull() ?: return@OptionPage
         val active = selected(page)
-        val layout = headerLayout(active, page.native, LocalConfiguration.current.screenWidthDp < 360)
+        val layout = headerLayout(active, page.native, compactHeader(page.key, LocalConfiguration.current.screenWidthDp))
         val available = page.tools.filterNot { it in active }
         val canReset = customized(page.key)
         OptionCard {

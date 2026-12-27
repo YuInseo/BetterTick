@@ -273,20 +273,39 @@ class EditorImeRegressionTest {
         capture("photo_inline_agenda")
         photos.performClick().assertIsSelected()
         compose.onAllNodes(isDialog()).assertCountEquals(0)
-        val galleryTab = compose.onNodeWithText("월별").assertIsSelected().getUnclippedBoundsInRoot()
-        assertTrue(galleryTab.bottom <= photos.getUnclippedBoundsInRoot().top)
+        compose.onNodeWithText("월별").assertDoesNotExist()
+        compose.onNodeWithText("날짜별").assertDoesNotExist()
+        compose.onNodeWithText("앨범").assertDoesNotExist()
+        val grid = compose.onNodeWithTag("gallery-pages").getUnclippedBoundsInRoot()
+        assertEquals(photos.getUnclippedBoundsInRoot().top.value, grid.bottom.value, 1f)
         compose.onNodeWithContentDescription("5월 4일 사진 추가 및 관리").performClick()
         compose.runOnIdle { assertTrue(hideCalendarButtons); assertEquals(day, added) }
         compose.waitForIdle()
         capture("photo_inline")
+        val options = compose.onNodeWithContentDescription("사진 보기 옵션")
+        options.assertIsDisplayed().performClick()
+        val month = compose.onNodeWithTag("gallery-layout-MONTH")
+        val date = compose.onNodeWithTag("gallery-layout-DATE")
+        val albumView = compose.onNodeWithTag("gallery-layout-ALBUM")
+        month.assertIsSelected().assertTextEquals("월별")
+        date.assertIsNotSelected().assertTextEquals("날짜별")
+        albumView.assertIsNotSelected().assertTextEquals("앨범")
+        capture("photo_view_options")
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("gallery-layout-MONTH").fetchSemanticsNodes().isEmpty() }
+        photos.assertIsSelected()
         compose.onNodeWithTag("gallery-pages").performTouchInput { swipeLeft() }
-        compose.onNodeWithText("날짜별").assertIsSelected()
         compose.onNodeWithContentDescription("5월 4일 사진 1 크게 보기").assertIsDisplayed()
         compose.waitForIdle()
         capture("photo_inline_dates")
-        compose.onNodeWithText("앨범").performClick()
+        options.performClick()
+        date.assertIsSelected()
+        albumView.performClick()
         compose.onNodeWithText("월별 앨범").assertIsDisplayed()
-        compose.onNodeWithText("월별").performClick()
+        options.performClick()
+        albumView.assertIsSelected()
+        month.performClick()
+        compose.onNodeWithText("월별 앨범").assertDoesNotExist()
         agenda.performClick()
         assertEquals(before, item.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top, 1f)
         compose.runOnIdle { assertFalse(hideCalendarButtons) }
@@ -327,7 +346,10 @@ class EditorImeRegressionTest {
                 BetterTickTheme {
                     if (visible.value) {
                         QuickDraftEditor(store, day, "plants", "준비", emptyList(), emptyList(), requested.value,
-                            onClose = { visible.value = false }) { task, base, submissionId ->
+                            onClose = {
+                                assertSame(android.os.Looper.getMainLooper(), android.os.Looper.myLooper())
+                                visible.value = false
+                            }) { task, base, submissionId ->
                             assertEquals("준비", base.kanbanColumn)
                             attempts.add(submissionId)
                             if (attempts.size == 1) throw java.io.IOException("offline fixture")
@@ -2745,6 +2767,8 @@ class EditorImeRegressionTest {
     }
 
     @Test fun quickAddKeepsSendAndDateVisibleWithTimeAndList() {
+        val editorWidth = mutableStateOf(320.dp)
+        var draftClicks = 0
         val date = LocalDate.of(LocalDate.now().year + 1, 12, 24)
         val time = java.time.LocalTime.of(16, 45)
         val submissions = mutableListOf<com.bettertick.ui.screens.tasks.QuickAddDraft>()
@@ -2764,8 +2788,9 @@ class EditorImeRegressionTest {
             compose.setContent {
                 BetterTickTheme {
                     com.bettertick.ui.navigation.QuickAddDialog(onDismiss = {}) {
-                        Box(Modifier.widthIn(max = 320.dp).fillMaxWidth()) {
+                        Box(Modifier.widthIn(max = editorWidth.value).fillMaxWidth()) {
                             TaskInputSheet(initialDate = date, initialTime = time, lists = listOf(list),
+                                onOpenDrafts = { draftClicks++ },
                                 onAddTask = { submissions += it }, onDismiss = {})
                         }
                     }
@@ -2788,6 +2813,7 @@ class EditorImeRegressionTest {
             compose.waitForIdle()
             compose.onNodeWithText("메모 추가").assertIsDisplayed()
             capture("quick_compact")
+            compose.onNodeWithTag("quick-drafts").assertIsDisplayed().assertWidthIsAtLeast(48.dp)
             compose.onNodeWithContentDescription("목록, 장보기").assertIsDisplayed()
             compose.onNodeWithText("${date.year}/12/24 16:45").assertIsDisplayed()
             compose.onNodeWithContentDescription("더보기").assertIsDisplayed()
@@ -2798,10 +2824,13 @@ class EditorImeRegressionTest {
                 assertEquals(time, draft.time)
                 assertEquals("home", draft.listId)
                 assertEquals("우유 사기", draft.title)
+                editorWidth.value = 280.dp
                 ThemeState.applyTheme("진주색", TickBlue, false)
                 ThemeState.applyStyleSkin(StyleSkin.SAGE)
             }
             title.performTextReplacement("도서관")
+            compose.onNodeWithTag("quick-drafts").assertIsDisplayed().assertWidthIsAtLeast(48.dp).performClick()
+            compose.runOnIdle { assertEquals(1, draftClicks) }
             compose.onNodeWithContentDescription("목록").assertIsDisplayed()
             compose.onNodeWithContentDescription("추가").assertWidthIsAtLeast(48.dp)
             compose.waitForIdle()
@@ -4167,7 +4196,7 @@ class EditorImeRegressionTest {
             }
         }
         compose.onNodeWithContentDescription("사진 보기 옵션").performClick()
-        compose.onNodeWithText("날짜별로 보기").performClick()
+        compose.onNodeWithTag("gallery-layout-DATE").performClick()
         compose.onNodeWithText("2026년 12월").assertIsDisplayed()
         compose.onNodeWithText("12월 27일 일요일").assertIsDisplayed()
         compose.onNodeWithText("12월 26일 토요일").assertIsDisplayed()
@@ -4212,14 +4241,16 @@ class EditorImeRegressionTest {
         val second = compose.onNodeWithContentDescription("12월 27일 사진 2 크게 보기").assertIsDisplayed()
         assertEquals(first.fetchSemanticsNode().boundsInRoot.width, second.fetchSemanticsNode().boundsInRoot.width, 1f)
         capture("gallery_mosaic")
-        compose.onNodeWithText("앨범").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("사진 보기 옵션").performClick()
+        compose.onNodeWithTag("gallery-layout-ALBUM").assertIsDisplayed().performClick()
         compose.onNodeWithText("사진 그룹").assertIsDisplayed()
         compose.onNodeWithText("겨울 산책").assertIsDisplayed().performClick()
         second.assertDoesNotExist()
         first.performClick()
         compose.onNodeWithText("1 / 1").assertIsDisplayed()
         compose.onNodeWithContentDescription("닫기").performClick()
-        compose.onNodeWithText("사진").performClick()
+        compose.onNodeWithContentDescription("사진 보기 옵션").performClick()
+        compose.onNodeWithTag("gallery-layout-MONTH").performClick()
         compose.onNodeWithContentDescription("사진 검색").performClick()
         compose.onNode(hasSetTextAction()).performTextReplacement("카페")
         first.assertDoesNotExist()
