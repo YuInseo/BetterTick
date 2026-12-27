@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
@@ -13,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.bettertick.data.model.Task
@@ -33,12 +35,15 @@ internal fun WeeklyPlanSheet(
     val thisWeek = planWeekStart(today, weekStart)
     var week by remember(anchor, weekStart) { mutableStateOf(planWeekStart(anchor, weekStart)) }
     val names = remember(lists) { lists.associate { it.id to it.name } }
-    val plan by produceState<WeeklyPlan?>(null, week, tasks, filter) {
-        val target = week
-        value = null
-        value = withContext(Dispatchers.Default) { calculateWeeklyPlan(tasks, target, filter) }
+    // Report-only scope: do not change what is visible in the calendar.
+    var includeCompleted by remember(filter.showCompleted) { mutableStateOf(filter.showCompleted) }
+    val reportFilter = filter.copy(showCompleted = includeCompleted)
+    val shown = key(week, tasks, reportFilter) {
+        val plan by produceState<WeeklyPlan?>(null) {
+            value = withContext(Dispatchers.Default) { calculateWeeklyPlan(tasks, week, reportFilter) }
+        }
+        plan
     }
-    val shown = plan?.takeIf { it.start == week }
     val dates = remember(week) {
         val last = week.plusDays(6)
         val sameYear = week.year == last.year
@@ -66,7 +71,18 @@ internal fun WeeklyPlanSheet(
             item {
                 Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
-                        Text("총 계획 시간", style = MaterialTheme.typography.labelLarge)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
+                                value = includeCompleted, role = Role.Switch, onValueChange = { includeCompleted = it }
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("완료 일정 포함", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                            Switch(checked = includeCompleted, onCheckedChange = null)
+                        }
+                        Text(if (includeCompleted) "총 계획 시간" else "미완료 일정 계획 시간",
+                            style = MaterialTheme.typography.labelLarge)
                         Text(shown?.let { planMinutesLabel(it.minutes) } ?: "계산 중",
                             style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         if (shown != null) Text("시간이 지정된 일정 ${shown.count}개", style = MaterialTheme.typography.bodySmall)
@@ -92,7 +108,7 @@ internal fun WeeklyPlanSheet(
                 item { Text("이 주에는 집계할 일정이 없어요.", color = colors.onSurfaceVariant) }
             }
             item {
-                Text("달력의 목록·태그·완료 표시 필터를 적용해요. 종일·취소 일정은 제외하고, 겹치는 일정은 각각 더해요. 실제 집중 시간과는 별개예요.",
+                Text("달력의 목록·태그 필터는 그대로 적용해요. 종일·취소 일정은 제외하고, 겹치는 일정은 각각 더해요. 실제 집중 시간과는 별개예요.",
                     style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             }
         }

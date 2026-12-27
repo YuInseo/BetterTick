@@ -3622,6 +3622,46 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun weeklyPlanCompletionScopeKeepsCalendarFilter() {
+        val day = LocalDate.of(2026, 12, 28)
+        val time = Timestamp(Date.from(day.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant()))
+        val open = Task(id = "open", title = "샘플", dueDate = time,
+            durationMinutes = 30, listId = "dev", tagIds = listOf("work"))
+        val tasks = listOf(open,
+            open.copy(id = "completed", durationMinutes = 90, isCompleted = true),
+            open.copy(id = "study", durationMinutes = 60, listId = "study"),
+            open.copy(id = "hidden", durationMinutes = 120, listId = "hidden"),
+            open.copy(id = "other-tag", durationMinutes = 120, tagIds = listOf("other")),
+            open.copy(id = "canceled", durationMinutes = 120, isAbandoned = true)
+        )
+        val calendarFilter = com.bettertick.ui.screens.calendar.WeeklyPlanFilter(
+            hiddenLists = setOf("hidden"), tags = setOf("work"), showCompleted = false
+        )
+        val visible = mutableStateOf(true)
+        compose.setContent {
+            BetterTickTheme {
+                if (visible.value) com.bettertick.ui.screens.calendar.WeeklyPlanSheet(
+                    day, day, tasks, listOf(TaskList("dev", "개발"), TaskList("study", "공부")),
+                    calendarFilter, onDismiss = { visible.value = false })
+            }
+        }
+        val toggle = compose.onNodeWithText("완료 일정 포함")
+        fun awaitTotal(total: String) {
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(total).fetchSemanticsNodes().isNotEmpty() }
+        }
+        awaitTotal("1시간 30분")
+        toggle.assertIsOff().performClick()
+        awaitTotal("3시간")
+        toggle.assertIsOn()
+        compose.onNodeWithText("총 계획 시간").assertIsDisplayed()
+        compose.runOnIdle { visible.value = false }
+        toggle.assertDoesNotExist()
+        compose.runOnIdle { visible.value = true }
+        awaitTotal("1시간 30분")
+        toggle.assertIsOff()
+        assertFalse(calendarFilter.showCompleted)
+    }
+
     @Test fun weeklyPlanSheetChangesWeekAndKeepsPlannedTimeSeparate() {
         val day = LocalDate.of(2026, 12, 28)
         val zone = ZoneId.systemDefault()
