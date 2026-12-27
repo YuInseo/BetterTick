@@ -150,7 +150,7 @@ internal fun VariableDialog(
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(if (choosing) 0.dp else 12.dp)) {
                     if (choosing) {
-                        NoteSource.entries.forEach { option ->
+                        NoteSource.entries.filter { it != NoteSource.LEAVE }.forEach { option ->
                             Row(Modifier.fillMaxWidth().clickable { source = option; choosing = false }
                                 .heightIn(min = 50.dp).padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically) {

@@ -622,21 +622,21 @@ private fun MainContent(
                         }
                     )
                 }
-                composable("leave_settings/{type}/{day}") { entry ->
-                    val type = entry.arguments?.getString("type") ?: "지휴"
-                    com.bettertick.ui.screens.more.LeaveTypeSettingsScreen(
-                        type = type,
-                        selectedDay = entry.arguments?.getString("day")?.let { java.time.LocalDate.parse(it) },
-                        onBack = { navController.popBackStack() }
-                    )
+                // Old back stacks/shortcuts may still point at retired settings.
+                composable("leave_settings/{type}/{day}") {
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        if (!navController.popBackStack()) navController.navigate(BottomNavItem.More.route)
+                    }
                 }
                 SettingsCategory.entries.forEach { category ->
                     composable(category.route) {
-                        SettingsCategoryScreen(
-                            category = category,
-                            onBack = { navController.popBackStack() },
-                            onOpenLeave = { type, day -> navController.navigate("leave_settings/$type/$day") }
-                        )
+                        if (category.availableInPlanner) {
+                            SettingsCategoryScreen(category = category, onBack = { navController.popBackStack() })
+                        } else {
+                            androidx.compose.runtime.LaunchedEffect(category) {
+                                if (!navController.popBackStack()) navController.navigate(BottomNavItem.More.route)
+                            }
+                        }
                     }
                 }
                 composable("smartlists") {
@@ -862,16 +862,6 @@ private fun MainContent(
                         .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     contentAlignment = Alignment.BottomEnd
                 ) {
-                    // 스케줄 보기: 왼쪽 아래, + 버튼과 떨어뜨려 둔다.
-                    if (currentRoute == BottomNavItem.Calendar.route &&
-                        com.bettertick.ui.screens.tasks.LeavePrefs.showScheduleButton
-                    ) {
-                        com.bettertick.ui.screens.calendar.components.LeaveBalanceMenu(
-                            tasks = allTasks,
-                            onSettings = { (type, day) -> navController.navigate("leave_settings/$type/$day") },
-                            modifier = Modifier.align(Alignment.BottomStart)
-                        )
-                    }
                     if (currentRoute == BottomNavItem.Calendar.route) {
                         CalendarAddButtons(
                             date = calendarSelectedDate,

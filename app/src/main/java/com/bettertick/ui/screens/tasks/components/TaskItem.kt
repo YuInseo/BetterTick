@@ -54,7 +54,7 @@ import com.bettertick.data.model.memosOn
 import com.bettertick.data.model.HALF_DAY_LEAVE_TYPES
 import com.bettertick.data.model.SELECTABLE_LEAVE_TYPES
 import com.bettertick.data.model.formatLeaveDays
-import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.data.model.leaveOn
 import com.bettertick.data.model.shiftTitleOn
 import com.bettertick.data.model.shiftKindOn
@@ -106,7 +106,7 @@ fun TaskItem(
     onStatusAction: ((com.bettertick.data.model.TaskStatusAction) -> Unit)? = null
 ) {
     val compactRow = LocalCompactTaskRow.current
-    val isShift = task.isShiftTask()
+    val isShift = task.usesWorkPresentation()
     val shiftDay = if (isShift) task.shiftDay(overrideDate) else null
     val leave = if (isShift) task.leaveOn(shiftDay) else null
     val shownDate = overrideDate ?: task.dueDate?.toLocalDate()
@@ -114,7 +114,7 @@ fun TaskItem(
     // due date is in the past, the rule keeps producing fresh occurrences.
     val isOverdue = shownDate?.let {
         it.isBefore(LocalDate.now()) && !task.isCompleted && !task.isAbandoned &&
-            task.repeatRule.isNullOrBlank() && !task.isShiftTask()
+            task.repeatRule.isNullOrBlank() && !task.usesWorkPresentation()
     } ?: false
     val isDone = task.isCompleted || task.isAbandoned
 
@@ -463,7 +463,7 @@ fun defaultShiftColor(kind: String): Color? = when (kind) {
 
 /** [base] unless [task] is a shift — then the color of what [day] counts as. */
 fun shiftAwareColor(task: Task, day: LocalDate?, base: Color): Color {
-    if (!task.isShiftTask()) return base
+    if (!task.usesWorkPresentation()) return base
     val kind = task.shiftKindOn(day)
     if (kind == "주" && ThemeState.isDark && ThemeState.styleSkin.isCozy &&
         kind !in com.bettertick.ui.screens.tasks.LeavePrefs.shiftColors) {

@@ -463,7 +463,7 @@ internal fun TemplateSettings(tabId: String, block: DashBlock, ctx: DashContext)
     var fieldKey by remember { mutableStateOf(0) }
 
     Label("문장 · {변수}는 지금 값으로 바뀌어요")
-    DashField(cfg.text, "예: 오늘 {shift.today}, 할 일 {today.left}개", "tpl${block.id}$fieldKey", singleLine = false) {
+    DashField(cfg.text, "예: 오늘 할 일 {today.left}개", "tpl${block.id}$fieldKey", singleLine = false) {
         save(TemplateConfig.decode(currentText(tabId, block.id)).copy(text = it))
     }
     Text("+ 변수 넣기", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Medium,
@@ -581,7 +581,7 @@ internal fun MacroSettings(tabId: String, block: DashBlock, ctx: DashContext) {
                 }
                 MacroType.APPEND_MEMO -> {
                     Label("기록할 문구 (앞에 시각이 붙어요)")
-                    DashField(step.text, "예: 출근 · 오늘 {shift.today}", "n${step.id}") { v -> saveStep(step.id) { it.copy(text = v) } }
+                    DashField(step.text, "예: 오늘 남은 할 일 {today.left}개", "n${step.id}") { v -> saveStep(step.id) { it.copy(text = v) } }
                     Label("메모 블록")
                     if (memoBlocks.isEmpty()) Text("이 탭에 메모 블록을 먼저 추가하세요", color = OverdueRed, fontSize = 12.sp)
                     else Chips(memoBlocks.mapIndexed { j, b -> b.id to (b.title.ifBlank { "메모 ${j + 1}" }) },
@@ -689,9 +689,9 @@ private fun MacroTriggerSettings(
                             }
                         }
                     }
-                    Label("근무 · 그 근무인 날에만")
-                    Chips(listOf("" to "상관없음", "주" to "주간", "야" to "야간", "비" to "비번", "휴" to "휴무", "당직" to "당직", "일근" to "일근"),
-                        t.shift) { v -> saveTrigger(t.id) { it.copy(shift = v) } }
+                    if (t.shift.isNotBlank()) {
+                        Text("이 근무 조건이 있는 자동 실행은 중지됐어요.", color = TextSecondary, fontSize = 11.sp)
+                    }
                     Text("앱이 꺼져 있어도 그 시각에 실행돼요 (화면 이동 단계는 건너뜀)", color = TextSecondary, fontSize = 11.sp,
                         modifier = Modifier.padding(top = 6.dp))
                 }

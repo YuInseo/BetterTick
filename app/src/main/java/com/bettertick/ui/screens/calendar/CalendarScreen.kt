@@ -95,7 +95,7 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bettertick.data.model.Task
-import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
 import com.bettertick.ui.screens.calendar.components.ActiveDrag
 import com.bettertick.ui.screens.calendar.components.ListCalendarView
@@ -223,7 +223,7 @@ fun CalendarScreen(
         }
     }
     val filterKey = listOf<Any>(
-        CalendarPrefs.showCompleted, CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter, CalendarPrefs.rotationOnly
+        CalendarPrefs.showCompleted, CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter
     )
     val repeatCycles = CalendarPrefs.showRepeatCycles
     val checkItems = CalendarPrefs.showCheckItems
@@ -247,9 +247,8 @@ fun CalendarScreen(
     }
     val occurrenceFilter: (Task, java.time.LocalDate) -> Boolean = remember(currentCycle, repeatCycles, filterKey) {
         { t, d ->
-            (!CalendarPrefs.rotationOnly || CalendarPrefs.passesFilter(t, d)) &&
-                (repeatCycles || t.repeatRule.isNullOrBlank() ||
-                    (currentCycle[parentTaskId(t.id)]?.let { it == d } ?: true))
+            repeatCycles || t.repeatRule.isNullOrBlank() ||
+                (currentCycle[parentTaskId(t.id)]?.let { it == d } ?: true)
         }
     }
     val dayOrders = CalendarPrefs.dayOrders
@@ -257,14 +256,13 @@ fun CalendarScreen(
         tasksByDate.mapValues { (d, l) ->
             CalendarPrefs.applyDayOrder(d, l.filter { CalendarPrefs.passesFilter(it) && occurrenceFilter(it, d) })
                 // 근무(주/야/비/휴) blocks always on top; order kept within each group.
-                .sortedBy { if (it.isShiftTask()) 0 else 1 }
+                .sortedBy { if (it.usesWorkPresentation()) 0 else 1 }
         }
     }
     // Panel lists keep real tasks only; grid chips may add check items.
     val lookup = remember(filteredByDate) { TaskDateLookup(filteredByDate) }
-    val rotationOnly = CalendarPrefs.rotationOnly
-    val displayLookup = remember(filteredByDate, checkItems, rotationOnly) {
-        if (!checkItems || rotationOnly) lookup
+    val displayLookup = remember(filteredByDate, checkItems) {
+        if (!checkItems) lookup
         else TaskDateLookup(filteredByDate.mapValues { (_, l) ->
             l.flatMap { listOf(it) + it.checkItemEntries() }.filter { CalendarPrefs.passesFilter(it) }
         })
@@ -429,17 +427,6 @@ fun CalendarScreen(
                             onDismissRequest = { showMoreMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("주·야·비·휴만 보기") },
-                                onClick = {
-                                    CalendarPrefs.updateRotationOnly(!CalendarPrefs.rotationOnly)
-                                    showMoreMenu = false
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.FilterList, null, modifier = Modifier.size(20.dp)) },
-                                trailingIcon = {
-                                    if (CalendarPrefs.rotationOnly) Icon(Icons.Default.Check, contentDescription = "켜짐")
-                                }
-                            )
-                            DropdownMenuItem(
                                 text = { Text("전체 사진") },
                                 onClick = { showMoreMenu = false; album.openGallery() },
                                 leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(20.dp)) }
@@ -492,12 +479,12 @@ fun CalendarScreen(
                 val anchor = date ?: java.time.LocalDate.now()
                 val timelineTasks = remember(weekTasks, filterKey, checkItems) {
                     val base = weekTasks.filter { CalendarPrefs.passesFilter(it) }
-                    if (!checkItems || rotationOnly) base
+                    if (!checkItems) base
                     else base.flatMap { listOf(it) + it.checkItemEntries() }.filter { CalendarPrefs.passesFilter(it) }
                 }
                 val secondaryZone = CalendarPrefs.secondaryZones.firstOrNull()
                     ?.takeIf { CalendarPrefs.secondaryTzEnabled }
-                val shownFocus = if (CalendarPrefs.showFocusRecords && !CalendarPrefs.rotationOnly) focusSessions else emptyList()
+                val shownFocus = if (CalendarPrefs.showFocusRecords) focusSessions else emptyList()
                 Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (viewMode == CalendarViewMode.DAY) {
                         DayViewNavStrip(

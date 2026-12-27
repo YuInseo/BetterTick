@@ -59,7 +59,7 @@ import com.bettertick.widget.theme.WidgetColorValues
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.data.model.forDay
 import com.bettertick.data.model.occursOn
-import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.data.model.groupedUnderParents
 import com.bettertick.data.model.subtaskDepths
 import com.bettertick.data.model.leaveOn
@@ -151,22 +151,22 @@ class ReminderWidget : GlanceAppWidget() {
             }
             // How many (non-shift) tasks each day has, for the little dots (max 3).
             val taskCount = weekDates.associateWith { d ->
-                visible.count { !it.isShiftTask() && it.occursOn(d) &&
+                visible.count { !it.usesWorkPresentation() && it.occursOn(d) &&
                     (settings.showCompleted || it.forDay(d).let { row -> !row.isCompleted && !row.isAbandoned }) }.coerceAtMost(3)
             }
             // 근무 그 날의 종류 (주간/야간/비번/휴무) — shown as a small chip under each date.
             val shiftOn = weekDates.associateWith { d ->
-                visible.firstOrNull { it.isShiftTask() && it.occursOn(d) }?.shiftKindOn(d)?.takeIf { it.isNotBlank() }
+                visible.firstOrNull { it.usesWorkPresentation() && it.occursOn(d) }?.shiftKindOn(d)?.takeIf { it.isNotBlank() }
             }
             // 병가·연차·특휴 that day: its own solid chip instead of the shift's.
             val leaveOnDay = weekDates.associateWith { d ->
-                visible.firstOrNull { it.isShiftTask() && it.occursOn(d) }?.leaveOn(d)
+                visible.firstOrNull { it.usesWorkPresentation() && it.occursOn(d) }?.leaveOn(d)
             }
             // 기한 지난 할일 포함: unfinished one-off tasks from earlier days
             // are listed under today, like TickTick's 오늘 view.
             val overdue = if (settings.showOverdue && selectedDate == today) {
                 visible.filter { t ->
-                    !t.isCompleted && !t.isAbandoned && t.repeatRule.isNullOrBlank() && !t.isShiftTask() &&
+                    !t.isCompleted && !t.isAbandoned && t.repeatRule.isNullOrBlank() && !t.usesWorkPresentation() &&
                         (t.localDueDate()?.isBefore(today) == true)
                 }
             } else emptyList()
@@ -190,7 +190,7 @@ class ReminderWidget : GlanceAppWidget() {
                 .sortedWith(
                     compareBy<Task> { it.isCompleted || it.isAbandoned }
                         // 근무(주/야/비/휴) first, like the calendar.
-                        .thenBy { if (it.isShiftTask()) 0 else 1 }
+                        .thenBy { if (it.usesWorkPresentation()) 0 else 1 }
                         .then(comparator)
                 )
             val dayTasks = CalendarPrefs.applyDayOrder(selectedDate, sortedTasks).groupedUnderParents()
@@ -368,7 +368,7 @@ class ReminderWidget : GlanceAppWidget() {
                             Column(
                                 modifier = row.padding(start = (12 + 10 * depth).dp, end = 12.dp)
                                     .clickable(
-                                        if (task.isShiftTask()) actionStartActivity<MainActivity>()
+                                        if (task.usesWorkPresentation()) actionStartActivity<MainActivity>()
                                         else actionStartActivityWithIntent(
                                             WidgetTaskMenuActivity.intent(context, task.id, selectedDate)
                                         )
@@ -424,7 +424,7 @@ class ReminderWidget : GlanceAppWidget() {
     /** "오늘 · 3개 남음 · 2개 완료" (or the picked day, with its holiday name). */
     @androidx.compose.runtime.Composable
     private fun DaySummary(today: LocalDate, selectedDate: LocalDate, tasks: List<Task>, pal: WidgetPalette, fs: Float) {
-        val plain = tasks.filter { !it.isShiftTask() }
+        val plain = tasks.filter { !it.usesWorkPresentation() }
         val done = plain.count { it.isCompleted || it.isAbandoned }
         val left = plain.size - done
         val dayLabel = when (selectedDate) {
@@ -773,7 +773,7 @@ class ReminderWidget : GlanceAppWidget() {
         val context = LocalContext.current
         val done = task.isCompleted || task.isAbandoned
         // 근무 일정: badge instead of a checkbox, plus the leave used that day.
-        val isShift = task.isShiftTask()
+        val isShift = task.usesWorkPresentation()
         val leave = if (isShift) task.leaveOn(today) else null
         val ring = when {
             done -> pal.text3
@@ -1007,7 +1007,7 @@ class ReminderWidget : GlanceAppWidget() {
      * start, so showing red there misrepresents an actively-recurring task.
      */
     private fun Task.isOverdueNow(): Boolean {
-        if (isCompleted || isAbandoned || isShiftTask()) return false
+        if (isCompleted || isAbandoned || usesWorkPresentation()) return false
         if (!repeatRule.isNullOrBlank()) return false
         val due = dueDate?.toDate()?.toInstant()?.atZone(ZoneId.systemDefault())?.toLocalDate()
             ?: return false

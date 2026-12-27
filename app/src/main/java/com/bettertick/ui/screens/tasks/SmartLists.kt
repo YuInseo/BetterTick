@@ -8,7 +8,7 @@ import com.bettertick.data.model.Task
 import com.bettertick.data.model.abandonedOn
 import com.bettertick.data.model.completedOn
 import com.bettertick.data.model.forDay
-import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.isPastShift
 import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.occursOn
 import com.bettertick.util.DateUtils.toLocalDate
@@ -118,7 +118,7 @@ private fun Task.isOpen() = !isCompleted && !isAbandoned
 
 private fun Task.isOverdue(today: LocalDate): Boolean =
     isOpen() && repeatRule.isNullOrBlank() && dueDate?.toLocalDate()?.isBefore(today) == true &&
-        !isShiftTask()
+        !isPastShift(today)
 
 private fun Task.dueOn(day: LocalDate): Boolean =
     if (repeatRule.isNullOrBlank()) dueDate?.toLocalDate() == day else occursOn(day)

@@ -48,7 +48,6 @@ import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
 import com.bettertick.ui.screens.calendar.CalendarHeaderActions
 import com.bettertick.ui.screens.calendar.components.CalendarWeekdays
-import com.bettertick.ui.screens.calendar.components.LeaveBalanceMenu
 import com.bettertick.ui.screens.calendar.components.weekStripHeight
 import com.bettertick.ui.screens.tasks.TaskListSummary
 import com.bettertick.ui.theme.PlannerTitle
@@ -301,8 +300,6 @@ class HomeLayoutTest {
                                                     { selected.value = it }, showMonthChips = true)
                                             }
                                         }
-                                        LeaveBalanceMenu(tasks = emptyList(), onSettings = {},
-                                            modifier = Modifier.align(Alignment.BottomStart).padding(16.dp))
                                         TickFab(onClick = {}, size = 48.dp,
                                             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp))
                                     }
@@ -370,19 +367,7 @@ class HomeLayoutTest {
                 scenario.onActivity { showMonth.value = true }
                 bounds("full month in day mode") { it.text?.toString() == "30" }
                 checkFrame(false, "calendar_peach_month")
-                fun inspectLeaveSheet(label: String) {
-                    val schedule = bounds("schedule icon") { it.contentDescription?.toString() == "스케줄 보기" }
-                    assertEquals("Schedule action should stay square", schedule.width(), schedule.height())
-                    tap(schedule)
-                    bounds("leave sheet title") { it.text?.toString() == "남은 휴가" }
-                    bounds("leave label") { it.text?.contains("병가") == true }
-                    capture(label)
-                    shell("input keyevent KEYCODE_BACK")
-                    awaitCondition("leave sheet dismissed") {
-                        find(automation.rootInActiveWindow) { it.text?.toString() == "남은 휴가" } == null
-                    }
-                }
-                inspectLeaveSheet("leave_peach")
+                assertNull(find(automation.rootInActiveWindow) { it.contentDescription?.toString() == "스케줄 보기" })
                 scenario.onActivity { showMonth.value = false }
                 bounds("back in selected week") { it.contentDescription?.toString() == "하루 일정 펼치기" }
                 tap(bounds("December 24 in the selected week") { it.text?.toString() == "24" })
@@ -408,7 +393,6 @@ class HomeLayoutTest {
                 checkFrame(true, "calendar_lavender_dark", StyleSkin.LAVENDER)
                 scenario.onActivity { selected.value = week[4] }
                 checkFrame(true, "calendar_lavender_selected", StyleSkin.LAVENDER)
-                inspectLeaveSheet("leave_lavender_dark")
             }
         } finally {
             instrumentation.runOnMainSync {

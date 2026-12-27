@@ -116,7 +116,7 @@ object CalendarPrefs {
         secondaryZones = p.getString("secondary_zones", "").orEmpty().split(",").filter { it.isNotBlank() }
         hiddenListIds = p.getStringSet("hidden_lists", emptySet()).orEmpty().map { if (it == INBOX_KEY) "" else it }.toSet()
         tagFilter = p.getStringSet("tag_filter", emptySet()).orEmpty().toSet()
-        rotationOnly = p.getBoolean("rotation_only", false)
+        rotationOnly = false // A stored legacy filter must not hide ordinary tasks after update.
         collapsedParents = p.getStringSet("collapsed_parents", emptySet()).orEmpty().toSet()
         inboxColor = if (p.contains("inbox_color")) p.getInt("inbox_color", 0) else null
         noTagColor = if (p.contains("no_tag_color")) p.getInt("no_tag_color", 0) else null
@@ -197,6 +197,7 @@ object CalendarPrefs {
     }
 
     fun updateRotationOnly(enabled: Boolean) {
+        if (!com.bettertick.data.model.LegacyWorkFeatures.ENABLED) return
         rotationOnly = enabled
         edit { putBoolean("rotation_only", enabled) }
     }
@@ -261,7 +262,7 @@ object CalendarPrefs {
     /** Applies 필터 보기 범위 + 완료된 할일 보기. */
     fun passesFilter(task: Task, day: LocalDate? = null): Boolean {
         if (!showCompleted && task.isCompleted) return false
-        if (rotationOnly) return isRotationShift(task, day)
+        if (com.bettertick.data.model.LegacyWorkFeatures.ENABLED && rotationOnly) return isRotationShift(task, day)
         if (task.listId in hiddenListIds) return false
         if (tagFilter.isNotEmpty() && task.tagIds.none { it in tagFilter }) return false
         return true

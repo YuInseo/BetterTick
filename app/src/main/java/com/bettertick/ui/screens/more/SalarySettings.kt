@@ -75,14 +75,14 @@ private enum class PayPage(val title: String) {
 }
 
 /**
- * 설정 > 회사와 근무 > 월급. Each 근무지 has its own 월급날, items (매달 / 분기마다 /
+ * 설정 > 월급 · 가계부. Saved payroll profiles keep their existing 월급날, items (매달 / 분기마다 /
  * 매년 정한 달 / 한 번만, each with an optional 기간) and 달별 총액 직접 입력.
  */
 @Composable
 fun SalarySettingsScreen(onBack: () -> Unit) {
     var wpId by rememberSaveable { mutableStateOf(SalaryPrefs.workplaceFor(YearMonth.now())?.id ?: LeavePrefs.currentWorkplace.id) }
     if (LeavePrefs.workplaces.none { it.id == wpId }) wpId = LeavePrefs.currentWorkplace.id
-    val wp = LeavePrefs.workplaces.first { it.id == wpId }
+    val legacyWorkStart = LeavePrefs.workplaces.firstOrNull { it.id == wpId }?.start
     val rules = SalaryPrefs.rulesFor(wpId)
 
     var editItem by remember { mutableStateOf<SalaryItem?>(null) }
@@ -103,18 +103,9 @@ fun SalarySettingsScreen(onBack: () -> Unit) {
     BackHandler(enabled = page != PayPage.HOME, onBack = back)
     pages.SaveableStateProvider(page.name) {
         OptionPage(title = page.title, onBack = back) {
-            if (page != PayPage.HOME && page != PayPage.RECURRING) SettingsSectionLabel(wp.name)
             when (page) {
                 PayPage.HOME -> {
                     OptionCard {
-                        OptionChoiceRow(
-                            title = "설정할 근무지",
-                            subtitle = wp.rangeLabel,
-                            value = wpId,
-                            options = LeavePrefs.workplaces.sortedByDescending { it.start ?: java.time.LocalDate.MIN }.map { it.id },
-                            label = { id -> LeavePrefs.workplaces.firstOrNull { it.id == id }?.name ?: id },
-                            onPick = { wpId = it }
-                        )
                         OptionNavRow(
                             "월급날",
                             value = if (rules.payday >= 31) "매달 말일" else "매달 ${rules.payday}일"
@@ -142,7 +133,7 @@ fun SalarySettingsScreen(onBack: () -> Unit) {
                     SettingsSectionLabel("가계부")
                     OptionCard {
                         OptionNavRow(PayPage.RECURRING.title, value = if (recurring.isEmpty()) null else "${recurring.size}개",
-                            subtitle = "근무지와 관계없이 매달 반복돼요.") { open(PayPage.RECURRING) }
+                            subtitle = "매달 자동으로 반복돼요.") { open(PayPage.RECURRING) }
                     }
                 }
                 PayPage.ITEMS -> {
@@ -175,7 +166,7 @@ fun SalarySettingsScreen(onBack: () -> Unit) {
                             checked = mil.enabled,
                             onCheckedChange = { on ->
                                 // 입대일이 없으면 이 근무지의 시작일을 입대일로 쓴다.
-                                val enlist = mil.enlist ?: wp.start
+                                val enlist = mil.enlist ?: legacyWorkStart
                                 SalaryPrefs.updateMilitary(wpId) { it.copy(enabled = on, enlist = enlist) }
                                 if (on && enlist == null) pickEnlist = true
                             }
@@ -239,7 +230,7 @@ fun SalarySettingsScreen(onBack: () -> Unit) {
                         }
                     }
                     if (mil.enabled) {
-                        PayHint("입대한 달이 이병 1개월째이고, 다음 계급은 그 개월 수를 채운 뒤 1일에 진급합니다. 기본값(이병 75만·일병 90만·상병 120만·병장 150만, 2·6·6·4개월)은 직접 고칠 수 있어요. 복무 형태를 고르거나, 진급 누락 등은 계급별 개월 수를 직접 바꾸세요. 이 근무지 기간은 입대일~전역일로 맞춰집니다.")
+                        PayHint("입대한 달이 이병 1개월째이고, 다음 계급은 그 개월 수를 채운 뒤 1일에 진급합니다. 기본값(이병 75만·일병 90만·상병 120만·병장 150만, 2·6·6·4개월)은 직접 고칠 수 있어요. 복무 형태를 고르거나, 진급 누락 등은 계급별 개월 수를 직접 바꾸세요.")
                     }
                 }
                 PayPage.MONTHS -> {
@@ -263,7 +254,7 @@ fun SalarySettingsScreen(onBack: () -> Unit) {
                                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "이전 해", tint = TextSecondary)
                             }
                             Text(
-                                "${previewYear}년 · ${wp.name}",
+                                "${previewYear}년",
                                 fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary,
                                 textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
                             )
@@ -306,7 +297,7 @@ fun SalarySettingsScreen(onBack: () -> Unit) {
                             )
                         }
                     }
-                    PayHint("이 근무지 규칙만으로 계산한 금액입니다. 근무 기간 밖의 달은 '가계부' 탭에서 0원으로 나옵니다.")
+                    PayHint("저장된 월급 규칙을 기준으로 계산한 금액이에요.")
                 }
                 PayPage.RECURRING -> {
                     OptionCard {
@@ -321,7 +312,7 @@ fun SalarySettingsScreen(onBack: () -> Unit) {
                         OptionNavRow("고정 수입 추가 (용돈 등)") { addRecurring = true }
                         OptionNavRow("고정 지출 추가 (월세·통신비 등)") { addRecurring = false }
                     }
-                    PayHint("근무지와 상관없이 매달 들어오고 나가는 돈입니다. 한 번뿐인 수입·지출은 '가계부' 탭에서 바로 추가하세요.")
+                    PayHint("매달 들어오고 나가는 돈이에요. 한 번뿐인 수입·지출은 '가계부' 탭에서 바로 추가하세요.")
                 }
             }
         }

@@ -245,7 +245,7 @@ object SalaryPrefs {
             val payday = if (next.enabled && !before.military.enabled && r.items.isEmpty() && r.payday == 25) 10 else r.payday
             r.copy(military = next, payday = payday)
         }
-        if (next.enabled && next.enlist != null) {
+        if (com.bettertick.data.model.LegacyWorkFeatures.ENABLED && next.enabled && next.enlist != null) {
             LeavePrefs.updateWorkplaceDates(workplaceId, next.enlist, next.discharge)
         }
     }
