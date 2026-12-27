@@ -16,6 +16,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.action.actionSendBroadcast
@@ -45,11 +46,11 @@ import com.bettertick.MainActivity
 import com.bettertick.QuickAddActivity
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
-import com.bettertick.data.model.occursOn
-import com.bettertick.data.model.forDay
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.widget.WidgetServiceLocator
 import com.bettertick.widget.theme.WidgetColors
 import com.bettertick.widget.theme.WidgetColorValues
+import com.bettertick.widget.theme.WidgetPalette
 import com.bettertick.widget.util.WidgetDateUtils
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
@@ -88,12 +89,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
                 ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
                 ?: today
             val weekDates = WidgetDateUtils.weekDates(anchorDate)
-            val tasksByDate = weekDates.associateWith { d ->
-                tasks
-                    .filter { it.occursOn(d) }.map { it.forDay(d) }
-                    .filter { !it.isCompleted && !it.isAbandoned }
-                    .take(3)
-            }
+            val tasksByDate = weekDates.associateWith { weeklyWidgetTasks(tasks, it) }
             CalendarContent(today, anchorDate, weekDates, tasksByDate, listById)
         }
     }
@@ -110,7 +106,8 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
         tasksByDate: Map<LocalDate, List<Task>>,
         listById: Map<String, TaskList>
     ) {
-        val context = LocalContext.current
+        val scale = LocalContext.current.resources.configuration.fontScale
+        val compact = LocalSize.current.height < 135.dp
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
@@ -121,11 +118,11 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .padding(10.dp)
+                    .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 10.dp)
             ) {
                 HeaderRow(anchorDate)
-                Spacer(GlanceModifier.height(6.dp))
-                DayOfWeekRow()
+                Spacer(GlanceModifier.height(if (compact) 2.dp else 6.dp))
+                if (!compact || scale <= 1.35f) DayOfWeekRow()
                 Spacer(GlanceModifier.height(2.dp))
                 WeekRow(today, weekDates, tasksByDate, listById)
             }
@@ -306,7 +303,22 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
             }
             Spacer(GlanceModifier.height(2.dp))
             tasks.forEach { task ->
-                TaskChip(task, listById)
+                val kind = task.widgetShiftKind(date)
+                if (kind != null) {
+                    val scale = LocalContext.current.resources.configuration.fontScale
+                    val palette = WidgetPalette.current()
+                    WidgetShiftChip(kind, palette, minOf(1f, 1.04f / scale))
+                    // On taller widgets keep the shift start without displacing the chip.
+                    val time = task.dueDate?.toDate()?.toInstant()?.atZone(ZoneId.systemDefault())?.toLocalTime()
+                    if (LocalSize.current.height >= 135.dp && time != null && time != LocalTime.MIDNIGHT) {
+                        Text(
+                            text = "%02d:%02d".format(time.hour, time.minute),
+                            style = TextStyle(color = ColorProvider(palette.text2.readableOn(palette.background)),
+                                fontSize = (9 * minOf(1f, 1.08f / scale)).sp),
+                            maxLines = 1
+                        )
+                    }
+                } else TaskChip(task, listById)
                 Spacer(GlanceModifier.height(2.dp))
             }
         }

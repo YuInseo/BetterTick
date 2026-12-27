@@ -69,6 +69,16 @@ data class Workplace(
         get() = "${start?.toString() ?: "처음"} ~ ${end?.toString() ?: "재직 중"}"
 }
 
+/** Keep the exact choice as well as the days it charged to the shared allowance. */
+data class LeaveHistoryEntry(val day: LocalDate, val type: String, val days: Double)
+
+/** An isolated view of a task emission. Reading history never changes the editor's balances. */
+internal data class LeaveLedger(
+    val entries: List<LeaveHistoryEntry>,
+    val usage: Map<String, Double>,
+    val earned: Map<String, Int>
+)
+
 /** One period of one leave kind at one workplace, for the 기록 screen. */
 data class LeaveHistoryPeriod(
     val type: String,
@@ -80,7 +90,8 @@ data class LeaveHistoryPeriod(
     /** Days the leave was taken, oldest first. */
     val days: List<LocalDate>,
     val firstDay: LocalDate,
-    val carried: Double = 0.0
+    val carried: Double = 0.0,
+    val entries: List<LeaveHistoryEntry> = emptyList()
 ) {
     val total: Double? get() = allowance?.plus(carried)
 }
@@ -546,11 +557,11 @@ object LeavePrefs {
     }
 
     /** Allowance that applies on [day], using that day's workplace and reset boundary. */
-    fun quota(type: String, day: LocalDate = LocalDate.now()): Int {
+    fun quota(type: String, day: LocalDate = LocalDate.now(), earnedTotals: Map<String, Int> = earned): Int {
         val wp = workplaceOn(day) ?: return 0
         wp.monthTotal(type, day)?.let { return it }
         val own = wp.ownQuota(type, day) ?: return 0
-        return if (isAuto(type)) earnedIn(day) + own else own
+        return if (isAuto(type)) (earnedTotals[periodKey(type, day)] ?: 0) + own else own
     }
 
     // 이월은 별도의 지급 기록을 만들지 않는다. 지난 기간의 사용량이나 지급 규칙을
@@ -590,7 +601,10 @@ object LeavePrefs {
     }
 
     /** Incoming unused days. Manual totals already include any carry, and half days stay exact. */
-    fun carriedIn(leave: String, day: LocalDate, ledger: Map<String, Double> = usage): Double {
+    fun carriedIn(
+        leave: String, day: LocalDate, ledger: Map<String, Double> = usage,
+        earnedTotals: Map<String, Int> = earned
+    ): Double {
         val type = leaveAllowanceType(leave)
         val wp = workplaceOn(day) ?: return 0.0
         if (wp.carryChanges[type].isNullOrEmpty() || wp.monthTotal(type, day) != null) return 0.0
@@ -601,13 +615,13 @@ object LeavePrefs {
             if (!wp.covers(previous) || workplaceOn(previous)?.id != wp.id) break
             first = wp.periodStart(type, previous) ?: break
             if (!wp.carries(type, first)) break
-            periods += quota(type, previous) - used(type, previous, ledger)
+            periods += quota(type, previous, earnedTotals) - used(type, previous, ledger)
             if (wp.monthTotal(type, previous) != null) break
         }
         return periods.foldRight(0.0) { net, incoming -> (incoming + net).coerceAtLeast(0.0) }
     }
 
-    private fun periodKey(type: String, day: LocalDate): String? {
+    internal fun periodKey(type: String, day: LocalDate): String? {
         val wp = workplaceOn(day) ?: return null
         val period = when (wp.periodOf(type)) {
             LeavePeriod.MONTH -> "%04d-%02d".format(day.year, day.monthValue)
@@ -626,7 +640,7 @@ object LeavePrefs {
             LeavePeriod.YEAR -> "${day.year}년"
             LeavePeriod.SERVICE_YEAR -> {
                 val year = wp.serviceYearOn(day)
-                val range = wp.start?.let { serviceYearRange(it, year) }
+                val range = wp.start?.takeIf { year > 0 }?.let { serviceYearRange(it, year) }
                 if (range == null || year == 0) "근무 시작 전" else "${year}년차 (${range.start} ~ ${range.endInclusive})"
             }
             LeavePeriod.NONE -> "전체"
@@ -638,41 +652,51 @@ object LeavePrefs {
      * newest first — what was given, how much was used and on which days.
      */
     fun history(workplaceId: String): List<LeaveHistoryPeriod> =
-        weightedLeaves(lastTasks)
-            .filter { (day, _, _) -> workplaceOn(day)?.id == workplaceId }
-            .groupBy { (day, type, _) -> type to periodKey(type, day) }
+        history(workplaceId, LeaveLedger(weightedLeaves(lastTasks), usage, earned))
+
+    internal fun history(workplaceId: String, ledger: LeaveLedger): List<LeaveHistoryPeriod> =
+        ledger.entries.filter { workplaceOn(it.day)?.id == workplaceId }
+            .groupBy { entry ->
+                val type = leaveAllowanceType(entry.type)
+                type to periodKey(type, entry.day)
+            }
             .map { (key, entries) ->
                 val type = key.first
-                val days = entries.map { it.first }.sorted()
-                val first = days.first()
+                val ordered = entries.sortedWith(compareBy({ it.day }, { SELECTABLE_LEAVE_TYPES.indexOf(it.type) }))
+                val first = ordered.first().day
                 LeaveHistoryPeriod(
                     type = type,
                     label = periodLabel(type, first),
-                    allowance = remaining(type, first)?.let { quota(type, first) },
-                    used = entries.sumOf { it.third },
-                    days = days,
+                    allowance = remaining(type, first, ledger = ledger.usage, earnedTotals = ledger.earned)
+                        ?.let { quota(type, first, ledger.earned) },
+                    used = ordered.sumOf { it.days },
+                    days = ordered.map { it.day }.distinct(),
                     firstDay = first,
-                    carried = carriedIn(type, first)
+                    carried = carriedIn(type, first, ledger.usage, ledger.earned),
+                    entries = ordered
                 )
             }
             .sortedWith(compareByDescending<LeaveHistoryPeriod> { it.firstDay }.thenBy { LEAVE_TYPES.indexOf(it.type) })
+
+    internal fun readLedger(tasks: List<Task>, today: LocalDate): LeaveLedger {
+        val entries = weightedLeaves(tasks)
+        return LeaveLedger(entries, usageOf(entries), earnedTotals(workedDays(tasks, today)))
+    }
 
     /** Recount weighted usage from the full task list. */
     fun recount(tasks: List<Task>) {
         lastTasks = tasks
         usage = countUsage(tasks)
-        recountEarned(tasks)
+        earnedDays = workedDays(tasks, LocalDate.now())
+        earned = earnedTotals(earnedDays)
     }
 
-    private fun recountEarned(tasks: List<Task>) {
-        if (!autoJihyu) {
-            earnedDays = emptyList(); earned = emptyMap(); return
-        }
-        val today = LocalDate.now()
+    private fun workedDays(tasks: List<Task>, today: LocalDate): List<Pair<LocalDate, String>> {
+        if (!autoJihyu) return emptyList()
         val starts = tasks.filter { it.isWorkShift() }.mapNotNull {
             it.dueDate?.toDate()?.toInstant()?.atZone(java.time.ZoneId.systemDefault())?.toLocalDate()
         }
-        val first = starts.minOrNull() ?: run { earnedDays = emptyList(); earned = emptyMap(); return }
+        val first = starts.minOrNull() ?: return emptyList()
         // 리셋 없음 only counts what has been worked; a monthly/yearly period also
         // counts the shifts already scheduled in it.
         val to = LocalDate.of(today.year + 1, 12, 31)
@@ -680,7 +704,7 @@ object LeavePrefs {
         val threeYears = today.minusYears(3).withDayOfYear(1)
         val earliestStart = workplaces.mapNotNull { it.start }.minOrNull()
         val from = maxOf(first, if (earliestStart != null && earliestStart.isBefore(threeYears)) earliestStart else threeYears)
-        val days = redDaysWorked(tasks, from, to, ::isRedDay).filter { (d, _) ->
+        return redDaysWorked(tasks, from, to, ::isRedDay).filter { (d, _) ->
             val wp = workplaceOn(d) ?: return@filter false
             when (wp.periodOf(AUTO_TYPE)) {
                 LeavePeriod.NONE -> !d.isAfter(today)
@@ -688,11 +712,12 @@ object LeavePrefs {
                 else -> true
             }
         }
-        earnedDays = days
-        earned = days.mapNotNull { e -> periodKey(AUTO_TYPE, e.first)?.let { it to e } }
+    }
+
+    private fun earnedTotals(days: List<Pair<LocalDate, String>>): Map<String, Int> =
+        days.mapNotNull { e -> periodKey(AUTO_TYPE, e.first)?.let { it to e } }
             .groupBy({ it.first }, { it.second })
             .mapValues { (_, list) -> list.sumOf { weightOf(it.second) } }
-    }
 
     /**
      * How many days of leave taking [t] off on [day] uses: every calendar day the
@@ -709,29 +734,32 @@ object LeavePrefs {
     }
 
     /** Deduplicate each leave choice by day, then combine portions into their shared allowance. */
-    private fun weightedLeaves(tasks: List<Task>): List<Triple<LocalDate, String, Double>> =
+    private fun weightedLeaves(tasks: List<Task>): List<LeaveHistoryEntry> =
         tasks.flatMap { t ->
             t.leaveEntries().map { (day, type) ->
-                Triple(day, type, if (type in HALF_DAY_LEAVE_TYPES) 0.5 else leaveDays(t, day).toDouble())
+                LeaveHistoryEntry(day, type, if (type in HALF_DAY_LEAVE_TYPES) 0.5 else leaveDays(t, day).toDouble())
             }
         }
-            .groupBy { it.first to it.second }
-            .map { (_, list) -> list.maxByOrNull { it.third }!! }
-            .groupBy { it.first to leaveAllowanceType(it.second) }
-            .map { (key, list) ->
-                // A whole leave day covers any same-day partial records, never charge twice.
-                val full = list.filterNot { it.second in HALF_DAY_LEAVE_TYPES }.maxOfOrNull { it.third }
-                Triple(key.first, key.second, full ?: list.sumOf { it.third })
+            .groupBy { it.day to it.type }
+            .map { (_, list) -> list.maxBy { it.days } }
+            .groupBy { it.day to leaveAllowanceType(it.type) }
+            .flatMap { (_, list) ->
+                // A whole day supersedes same-day portions. Otherwise retain both half labels.
+                val full = list.filterNot { it.type in HALF_DAY_LEAVE_TYPES }.maxByOrNull { it.days }
+                if (full == null) list else listOf(full)
             }
 
-    fun countUsage(tasks: List<Task>): Map<String, Double> =
-        weightedLeaves(tasks)
-            .filter { (day, type, _) ->
-                val wp = workplaceOn(day)
-                wp != null && (wp.periodOf(type) != LeavePeriod.SERVICE_YEAR || wp.serviceYearOn(day) > 0)
-            }
-            .groupBy { (day, type, _) -> "$type|${periodKey(type, day)}" }
-            .mapValues { (_, list) -> list.sumOf { it.third } }
+    fun countUsage(tasks: List<Task>): Map<String, Double> = usageOf(weightedLeaves(tasks))
+
+    private fun usageOf(entries: List<LeaveHistoryEntry>): Map<String, Double> = buildMap {
+        for (entry in entries) {
+            val type = leaveAllowanceType(entry.type)
+            val wp = workplaceOn(entry.day) ?: continue
+            if (wp.periodOf(type) == LeavePeriod.SERVICE_YEAR && wp.serviceYearOn(entry.day) == 0) continue
+            val key = "$type|${periodKey(type, entry.day)}"
+            put(key, (get(key) ?: 0.0) + entry.days)
+        }
+    }
 
     fun used(type: String, day: LocalDate, ledger: Map<String, Double> = usage): Double {
         val bucket = leaveAllowanceType(type)
@@ -753,11 +781,12 @@ object LeavePrefs {
 
     /** Days left in the period containing [day]; null when no allowance is set. */
     fun remaining(
-        leave: String, day: LocalDate, extraUsed: Double = 0.0, ledger: Map<String, Double> = usage
+        leave: String, day: LocalDate, extraUsed: Double = 0.0, ledger: Map<String, Double> = usage,
+        earnedTotals: Map<String, Int> = earned
     ): Double? {
         val type = leaveAllowanceType(leave)
         val wp = workplaceOn(day) ?: return null
-        val q = quota(type, day) + carriedIn(type, day, ledger)
+        val q = quota(type, day, earnedTotals) + carriedIn(type, day, ledger, earnedTotals)
         // A typed-in month total always counts as an allowance, even 0.
         if (wp.monthTotal(type, day) != null) return q - used(type, day, ledger) - extraUsed
         val serviceBased = wp.periodOf(type) == LeavePeriod.SERVICE_YEAR
