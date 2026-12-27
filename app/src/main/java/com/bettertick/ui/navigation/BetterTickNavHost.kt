@@ -731,6 +731,11 @@ private fun MainContent(
                 composable(CUSTOM_TAB_ROUTE) { entry ->
                     com.bettertick.ui.screens.custom.CustomTabScreen(
                         tabId = entry.arguments?.getString("id").orEmpty(),
+                        onBalances = { day ->
+                            val route = if (LeavePrefs.workplaceOn(day)?.covers(day) == true)
+                                "leave_balance/$day" else SettingsCategory.WORKPLACES.route
+                            navController.navigate(route) { launchSingleTop = true }
+                        },
                         onNavigate = { target ->
                             val route = tabRouteFor(target) ?: return@CustomTabScreen
                             navController.openMainTab(route)

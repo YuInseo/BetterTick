@@ -137,7 +137,7 @@ class ReminderWidget : GlanceAppWidget() {
                     .toList()
             }
             val taskCount = weekTasks.mapValues { (_, rows) -> rows.count { !it.isWidgetShift() }.coerceAtMost(3) }
-            val shiftOn = weekTasks.mapValues { (day, rows) -> rows.firstNotNullOfOrNull { it.widgetShiftKind(day) } }
+            val shiftOn = weekTasks.mapValues { (day, rows) -> reminderShiftKind(rows, day) }
             // 기한 지난 할일 포함: unfinished one-off tasks from earlier days
             // are listed under today, like TickTick's 오늘 view.
             val overdue = if (settings.showOverdue && selectedDate == today) {

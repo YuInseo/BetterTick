@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
@@ -68,6 +70,23 @@ class CustomTabViewModel @Inject constructor(
 
     fun deleteTask(task: Task) { viewModelScope.launch { runCatching { repository.deleteTask(task.id) } } }
 
+    private val shiftEdits = Mutex()
+
+    internal suspend fun saveShift(day: LocalDate, original: Task?, kind: String, leave: String?) {
+        shiftEdits.withLock {
+            val draft = dashboardShiftDraft(original, day, kind, leave)
+            if (original == null) {
+                repository.createDashboardShift(draft, day)
+            } else {
+                repository.saveDashboardShift(original, draft, day)
+            }
+        }
+    }
+
+    internal suspend fun removeShift(day: LocalDate, task: Task) {
+        shiftEdits.withLock { repository.removeDashboardShift(task, day) }
+    }
+
     fun toggleFromDetail(task: Task, day: LocalDate?) {
         viewModelScope.launch {
             runCatching {
@@ -87,9 +106,11 @@ class CustomTabViewModel @Inject constructor(
 
     private val today = LocalDate.now()
 
-    val tasks: StateFlow<List<Task>> = repository.observeAllTasks()
+    // null lasts only until the first local snapshot. A restored editor must wait
+    // for its original shift rather than opening as a new registration.
+    val tasks: StateFlow<List<Task>?> = repository.observeAllTasks()
         .catch { emit(emptyList()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val lists: StateFlow<List<TaskList>> = listRepository.observeLists()
         .catch { emit(emptyList()) }

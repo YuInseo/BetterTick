@@ -71,7 +71,7 @@ private val leaveDate = DateTimeFormatter.ofPattern("yyyy.MM.dd (E)", Locale.KOR
 
 /** Rebuild once per unfiltered task list or rule change, not on each month tap. */
 @Composable
-private fun rememberLeaveReport(
+internal fun rememberLeaveReport(
     workplace: Workplace, tasks: List<Task>, today: LocalDate, month: YearMonth, reference: LocalDate
 ): LeaveReport? {
     val rules = remember(LeavePrefs.workplaces, LeavePrefs.autoJihyu, LeavePrefs.shiftWeights,

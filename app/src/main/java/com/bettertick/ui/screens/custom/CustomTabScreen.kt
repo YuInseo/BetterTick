@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -110,11 +109,14 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.bettertick.data.model.DiaryEntry
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
+import com.bettertick.data.model.calendarEntryTitle
 import com.bettertick.data.model.completedOn
-import com.bettertick.data.model.usesWorkPresentation
+import com.bettertick.data.model.isShiftTask
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.shiftKindOn
-import com.bettertick.data.model.shiftTitleOn
+import com.bettertick.data.model.shiftKindName
+import com.bettertick.data.model.shiftKind
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.screens.tasks.HabitTodayItem
 import com.bettertick.ui.screens.tasks.MoneyPrefs
 import com.bettertick.ui.screens.tasks.SalaryPrefs
@@ -142,7 +144,9 @@ private class DashData(
     val lists: List<TaskList>,
     val habits: List<HabitTodayItem>,
     val diary: DiaryEntry?,
-    val today: LocalDate
+    val today: LocalDate,
+    val onShiftDay: (LocalDate) -> Unit,
+    val onBalances: (LocalDate) -> Unit
 ) {
     val ctx = DashContext(tasks, lists, habits, diary, today)
 }
@@ -162,6 +166,7 @@ fun CustomTabScreen(
     tabId: String,
     onNavigate: (String) -> Unit,
     onDeleted: () -> Unit,
+    onBalances: (LocalDate) -> Unit,
     viewModel: CustomTabViewModel = hiltViewModel()
 ) {
     val tab = CustomTabsPrefs.tabs.firstOrNull { it.id == tabId }
@@ -171,7 +176,8 @@ fun CustomTabScreen(
         }
         return
     }
-    val tasks by viewModel.tasks.collectAsState()
+    val loadedTasks by viewModel.tasks.collectAsState()
+    val tasks = loadedTasks.orEmpty()
     val lists by viewModel.lists.collectAsState()
     val habits by viewModel.habits.collectAsState()
     val diary by viewModel.diary.collectAsState()
@@ -184,7 +190,8 @@ fun CustomTabScreen(
             value = LocalDate.now()
         }
     }
-    val data = DashData(tasks, lists, habits, diary, today)
+    var shiftDay by rememberSaveable(tabId) { mutableStateOf<LocalDate?>(null) }
+    val data = DashData(tasks, lists, habits, diary, today, { shiftDay = it }, onBalances)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -355,7 +362,8 @@ fun CustomTabScreen(
         if (block == null) settingsFor = null
         else BlockSettingsSheet(tab.id, block, lists, data.ctx, tags, onDismiss = { settingsFor = null }) {
             // Live preview: the block exactly as it will look, updating with every change.
-            DashBlockView(tab, block.copy(collapsed = false), data, viewModel, onNavigate = {}, onToggle = { _, _ -> })
+            val preview = DashData(tasks, lists, habits, diary, today, {}, {})
+            DashBlockView(tab, block.copy(collapsed = false), preview, viewModel, onNavigate = {}, onToggle = { _, _ -> })
         }
     }
     menuFor?.let { id ->
@@ -387,6 +395,27 @@ fun CustomTabScreen(
                             CustomTabsPrefs.update(now.copy(blocks = restored + now.blocks.filter { n -> restored.none { it.id == n.id } }))
                         }
                     }
+                }
+            }
+        )
+    }
+    shiftDay?.takeUnless { editing || loadedTasks == null }?.let { day ->
+        DashboardShiftEditor(
+            day = day, tasks = tasks, onDismiss = { shiftDay = null },
+            onOpenTask = { task, date -> openTask = task.id to date },
+            onBalances = onBalances,
+            onSave = { original, kind, leave ->
+                viewModel.saveShift(day, original, kind, leave)
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar("${day.monthValue}월 ${day.dayOfMonth}일 근무를 저장했어요.")
+                }
+            },
+            onRemove = { original ->
+                viewModel.removeShift(day, original)
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar("${day.monthValue}월 ${day.dayOfMonth}일 근무를 삭제했어요.")
                 }
             }
         )
@@ -735,7 +764,7 @@ private fun Card(title: String?, fill: Boolean, onClick: (() -> Unit)? = null, c
             .padding(16.dp)
     ) {
         if (title != null) {
-            Text(title, style = MaterialTheme.typography.labelLarge, color = blockHeadingColor(), fontWeight = FontWeight.SemiBold,
+            Text(title, style = MaterialTheme.typography.labelLarge, color = blockHeadingColor().readableOn(blockBackground()), fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(10.dp))
         }
@@ -749,7 +778,7 @@ private fun Task.timeLabel(): String? {
     return "%02d:%02d".format(t.hour, t.minute)
 }
 
-private fun Task.isPlainTask() = !usesWorkPresentation() && parentId.isBlank() && !isAbandoned
+private fun Task.isPlainTask() = parentId.isBlank() && !isAbandoned
 
 private fun parseHex(hex: String): Color? =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
@@ -787,6 +816,19 @@ private fun DashBlockView(
 }
 
 @Composable
+internal fun DashboardRosterBlock(
+    block: DashBlock, today: LocalDate, tasks: List<Task>, onDay: (LocalDate) -> Unit,
+    onBalances: (LocalDate) -> Unit, fill: Boolean = false, onOpenCalendar: () -> Unit
+) {
+    val weekly = block.type == DashBlockType.WEEK_SHIFTS
+    val heading = block.title.ifBlank { if (weekly) "이번 주 근무" else null }
+    Card(heading, fill) {
+        if (weekly) DashboardWeek(today, tasks, onDay, onBalances, compact = block.half)
+        else DashboardMonth(today, tasks, onDay, onOpenCalendar, compact = block.half)
+    }
+}
+
+@Composable
 private fun DashBlockBody(
     tab: CustomTab,
     block: DashBlock,
@@ -803,22 +845,27 @@ private fun DashBlockBody(
     val context = androidx.compose.ui.platform.LocalContext.current
     when (block.type) {
         DashBlockType.TODAY -> Card(heading, fill) {
-            val shift = tasks.firstOrNull { it.usesWorkPresentation() && it.occursOn(today) }
+            val shift = remember(tasks, today) { dashboardShifts(tasks, today).firstOrNull() }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${today.monthValue}월 ${today.dayOfMonth}일 " +
                         today.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.KOREAN),
                         style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground)
-                    val left = tasks.count { it.isPlainTask() && it.occursOn(today) && !it.completedOn(today) }
+                    val left = tasks.count { it.isPlainTask() && !it.isShiftTask() && it.occursOn(today) && !it.completedOn(today) }
                     Text(if (left == 0) "오늘 남은 할 일이 없어요" else "오늘 남은 할 일 ${left}개",
                         color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
                 }
                 if (shift != null) {
-                    val c = shiftColor(shift.shiftKindOn(today)) ?: MaterialTheme.colorScheme.primary
-                    Text(shift.shiftTitleOn(today), color = c, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(c.copy(alpha = 0.15f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp))
+                    val code = shiftKind(shift.shiftKindOn(today))
+                    val c = shiftColor(code) ?: MaterialTheme.colorScheme.primary
+                    val bg = androidx.compose.ui.graphics.lerp(blockBackground(), c, 0.16f)
+                    val label = listOfNotNull(shiftKindName(code), shift.dashboardLeave(today)).joinToString("\n")
+                    Text(label, color = c.readableOn(bg), fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(bg)
+                            .clickable(onClickLabel = "오늘 근무와 휴가 변경") { data.onShiftDay(today) }
+                            .padding(horizontal = 10.dp, vertical = 8.dp))
                 }
             }
         }
@@ -881,13 +928,8 @@ private fun DashBlockBody(
                 }
             }
         }
-        DashBlockType.MINI_CALENDAR -> Card(heading, fill) {
-            MiniMonth(today, tasks, onOpenTask = onOpenTask, onOpenCalendar = { onNavigate("calendar") })
-        }
-        // Retain existing block data and allow users to rearrange/remove it themselves.
-        DashBlockType.WEEK_SHIFTS -> Card("지원이 종료된 블록", fill) {
-            Text("기존 설정은 그대로 보관돼요.", color = TextSecondary)
-        }
+        DashBlockType.MINI_CALENDAR, DashBlockType.WEEK_SHIFTS ->
+            DashboardRosterBlock(block, today, tasks, data.onShiftDay, data.onBalances, fill) { onNavigate("calendar") }
         DashBlockType.UPCOMING -> Card(heading ?: "다가오는 일정", fill) {
             val items = remember(tasks, today) {
                 (1L..14L).flatMap { d ->
@@ -900,7 +942,7 @@ private fun DashBlockBody(
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${day.monthValue}/${day.dayOfMonth} " + day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.KOREAN),
                         color = TextSecondary, fontSize = 13.sp, modifier = Modifier.width(76.dp))
-                    Text(t.title, color = MaterialTheme.colorScheme.onBackground, maxLines = 1,
+                    Text(t.calendarEntryTitle(day), color = MaterialTheme.colorScheme.onBackground, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     t.timeLabel()?.let { Text(it, color = TextSecondary, fontSize = 13.sp) }
                 }
@@ -1029,103 +1071,6 @@ private fun DashBlockBody(
         DashBlockType.MACRO -> MacroBlockView(block, fill) { cfg -> viewModel.runMacro(context, tab.id, block.id, cfg, data.ctx, onNavigate) }
         else -> Unit
     }
-}
-
-/** This month as a small grid: shift colour behind the day, a dot when tasks are due. */
-@Composable
-private fun MiniMonth(
-    today: LocalDate,
-    tasks: List<Task>,
-    onOpenTask: (Task, LocalDate?) -> Unit = { _, _ -> },
-    onOpenCalendar: () -> Unit = {}
-) {
-    // ‹ › change the month; tapping a day lists that day right inside the block.
-    var month by remember(today) { mutableStateOf(YearMonth.from(today)) }
-    var selected by remember(today) { mutableStateOf<LocalDate?>(null) }
-    val shifts = remember(tasks) { tasks.filter { it.usesWorkPresentation() } }
-    val plain = remember(tasks) { tasks.filter { it.isPlainTask() } }
-    val lead = month.atDay(1).dayOfWeek.value % 7 // Sunday first
-    val cells = lead + month.lengthOfMonth()
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("${month.year}년 ${month.monthValue}월", color = MaterialTheme.colorScheme.onBackground,
-            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-        Text("‹", fontSize = 20.sp, color = TextSecondary,
-            modifier = Modifier.clip(CircleShape).clickable { month = month.minusMonths(1); selected = null }.padding(horizontal = 10.dp))
-        if (month != YearMonth.from(today)) {
-            Text("오늘", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { month = YearMonth.from(today); selected = null }
-                    .padding(horizontal = 6.dp, vertical = 4.dp))
-        }
-        Text("›", fontSize = 20.sp, color = TextSecondary,
-            modifier = Modifier.clip(CircleShape).clickable { month = month.plusMonths(1); selected = null }.padding(horizontal = 10.dp))
-    }
-    Spacer(Modifier.height(6.dp))
-    Row(Modifier.fillMaxWidth()) {
-        listOf("일", "월", "화", "수", "목", "금", "토").forEachIndexed { i, d ->
-            Text(d, fontSize = 11.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
-                color = when (i) { 0 -> OverdueRed.copy(alpha = 0.8f); 6 -> Color(0xFF5E87C9); else -> TextSecondary })
-        }
-    }
-    Spacer(Modifier.height(4.dp))
-    for (week in 0 until (cells + 6) / 7) {
-        Row(Modifier.fillMaxWidth()) {
-            for (col in 0 until 7) {
-                val dayNum = week * 7 + col - lead + 1
-                Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp), contentAlignment = Alignment.Center) {
-                    if (dayNum in 1..month.lengthOfMonth()) {
-                        val day = month.atDay(dayNum)
-                        val kind = shifts.firstOrNull { it.occursOn(day) }?.shiftKindOn(day)
-                        val sc = kind?.let { shiftColor(it) }
-                        val isToday = day == today
-                        val isSelected = day == selected
-                        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))
-                            .background(when {
-                                isSelected -> MaterialTheme.colorScheme.primary
-                                sc != null -> sc.copy(alpha = 0.18f)
-                                else -> Color.Transparent
-                            })
-                            .then(if (isToday && !isSelected) Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp)) else Modifier)
-                            .clickable { selected = if (isSelected) null else day },
-                            contentAlignment = Alignment.Center) {
-                            Text("$dayNum", fontSize = 12.sp,
-                                fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
-                                color = when {
-                                    isSelected -> Color.White
-                                    isToday -> MaterialTheme.colorScheme.primary
-                                    else -> MaterialTheme.colorScheme.onBackground
-                                })
-                            if (plain.any { it.occursOn(day) }) {
-                                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp)
-                                    .clip(CircleShape).background(if (isSelected) Color.White else sc ?: MaterialTheme.colorScheme.primary))
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    selected?.let { day ->
-        Spacer(Modifier.height(8.dp))
-        val shift = shifts.firstOrNull { it.occursOn(day) }
-        val dayTasks = plain.filter { it.occursOn(day) }.sortedBy { it.timeLabel() ?: "" }
-        Text("${day.monthValue}월 ${day.dayOfMonth}일 " + day.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.KOREAN) +
-            (shift?.let { " · " + it.shiftTitleOn(day) } ?: ""),
-            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-        if (dayTasks.isEmpty()) Text("일정 없음", color = TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-        dayTasks.take(8).forEach { t ->
-            val done = t.completedOn(day)
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onOpenTask(t, day) }.padding(vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(t.timeLabel() ?: "종일", fontSize = 12.sp, color = TextSecondary, modifier = Modifier.width(44.dp))
-                Text(t.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    color = if (done) TextSecondary else MaterialTheme.colorScheme.onBackground,
-                    textDecoration = if (done) TextDecoration.LineThrough else null)
-            }
-        }
-        if (dayTasks.size > 8) Text("+${dayTasks.size - 8}개", color = TextSecondary, fontSize = 12.sp)
-    }
-    Text("달력 열기 ›", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp,
-        modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpenCalendar).padding(vertical = 4.dp))
 }
 
 /** 지출·수입 바로 기록: amount, category and a memo, saved to 가계부 for [day]. */
