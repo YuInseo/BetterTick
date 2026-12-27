@@ -1,9 +1,12 @@
 package com.bettertick.ui.screens.more
 
+import com.bettertick.data.model.LEAVE_TYPES
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.WORK_SHIFT_KINDS
 import com.bettertick.data.model.abandonedOn
 import com.bettertick.data.model.buildShiftTasks
 import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.leaveOn
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.shiftKind
 import com.bettertick.data.model.shiftKindName
@@ -16,6 +19,7 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 internal val workplaceRotationKinds = setOf("주", "야", "비", "휴", "일근", "당직")
+private val restShiftKinds = setOf("비", "휴")
 
 /** Unlike leave accounting, never attribute dates before the first workplace started. */
 internal fun workplaceForSchedule(workplaces: List<Workplace>, day: LocalDate): Workplace? =
@@ -43,6 +47,59 @@ internal data class WorkplaceScheduleDay(val date: LocalDate, val shifts: List<T
 private fun shiftsOn(shifts: List<Task>, date: LocalDate): List<Task> =
     shifts.filter { it.occursOn(date) && !it.abandonedOn(date) }
         .sortedBy { it.dueDate?.toDate()?.toInstant()?.atZone(ZoneId.systemDefault())?.toLocalTime() }
+
+internal data class UpcomingRoster(val work: RosterDay? = null, val rest: RosterDay? = null)
+
+/** Search only this employer's dates, from tomorrow through the next 90 days. */
+internal fun upcomingRoster(
+    workplace: Workplace, workplaces: List<Workplace>, today: LocalDate, tasks: List<Task>
+): UpcomingRoster {
+    val dates = (1L..90L).map(today::plusDays).filter { workplaceForSchedule(workplaces, it)?.id == workplace.id }
+    if (dates.isEmpty()) return UpcomingRoster()
+
+    // Index one-offs once. Only live series need recurrence checks on every candidate date.
+    val oneOffs = mutableMapOf<LocalDate, MutableList<Task>>()
+    val recurring = mutableListOf<Task>()
+    for (task in tasks) {
+        if (task.parentId.isNotBlank()) continue
+        val first = task.dueDate?.toLocalDate() ?: continue
+        if (first > dates.last()) continue
+        if (task.repeatRule.isNullOrBlank()) {
+            if (first >= dates.first() && task.isShiftTask()) oneOffs.getOrPut(first) { mutableListOf() }.add(task)
+        } else if (task.isShiftTask()) {
+            if (task.repeatUntil()?.isBefore(dates.first()) == true) continue
+            // A COUNT check scans the series from its origin. If even the earliest
+            // non-skipped match exceeds the cap, avoid repeating that scan for 90 days.
+            if (task.repeatEnd?.startsWith("COUNT:") == true) {
+                val uncapped = task.copy(repeatEnd = null)
+                val next = dates.firstOrNull(uncapped::occursOn) ?: continue
+                if (!task.occursOn(next)) continue
+            }
+            recurring.add(task)
+        }
+    }
+
+    var work: RosterDay? = null
+    var rest: RosterDay? = null
+    for (date in dates) {
+        val candidates = oneOffs[date]?.let { recurring + it } ?: recurring
+        if (candidates.isEmpty()) continue
+        val shifts = shiftsOn(candidates, date)
+        val working = shifts.filter { it.rosterKind(date) in WORK_SHIFT_KINDS && it.leaveOn(date) !in LEAVE_TYPES }
+        if (working.isNotEmpty()) {
+            if (work == null) work = WorkplaceScheduleDay(date, working).toRosterDay()
+        } else if (rest == null) {
+            // A blank day or a leave record alone is not a scheduled day off.
+            val off = shifts.filter { it.rosterKind(date) in restShiftKinds }
+            if (off.isNotEmpty()) rest = WorkplaceScheduleDay(date, off).toRosterDay()
+        }
+        if (work != null && rest != null) break
+    }
+    return UpcomingRoster(work, rest)
+}
+
+private fun Task.repeatUntil(): LocalDate? = repeatEnd?.takeIf { it.startsWith("DATE:") }
+    ?.removePrefix("DATE:")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
 internal fun currentRosterSummary(
     workplace: Workplace, workplaces: List<Workplace>, today: LocalDate, tasks: List<Task>
@@ -89,9 +146,7 @@ private fun Task.mayOverlapRotation(
     val rule = repeatRule?.takeIf { it.isNotBlank() } ?: return false
     if (parentId.isNotBlank() || (checkWholeSeries && isAbandoned) || !isShiftTask()) return false
     val first = dueDate?.toLocalDate() ?: return false
-    val last = repeatEnd?.takeIf { it.startsWith("DATE:") }
-        ?.removePrefix("DATE:")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-    val through = listOfNotNull(end, last).minOrNull()
+    val through = listOfNotNull(end, repeatUntil()).minOrNull()
     val from = maxOf(first, start)
     if (through != null && through < from) return false
 

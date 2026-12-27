@@ -194,11 +194,10 @@ internal fun rememberPhotoAlbum(
 }
 
 @Composable
-internal fun PhotoStrip(photos: List<CalendarPhoto>, album: CalendarAlbum) {
+internal fun PhotoStrip(photos: List<CalendarPhoto>, album: CalendarAlbum, allowDaySwipe: Boolean = false) {
     val size = if (LocalDensity.current.fontScale > 1.5f) 62.dp else 86.dp
     val strip = rememberLazyListState()
     // Finishing a swipe through the thumbnails must not fling the whole agenda into tomorrow.
-    // A short row that fits on screen can still pass a horizontal swipe to the day pager.
     val keepPhotoSwipe = remember(strip) {
         object : NestedScrollConnection {
             val scrollable get() = strip.canScrollBackward || strip.canScrollForward
@@ -212,6 +211,9 @@ internal fun PhotoStrip(photos: List<CalendarPhoto>, album: CalendarAlbum) {
     }
     LazyRow(
         modifier = Modifier.fillMaxWidth().nestedScroll(keepPhotoSwipe).padding(bottom = 10.dp),
+        // Even without overflow LazyRow can consume touch slop before the day pager's
+        // draggable sees it. Only let the agenda strip own a swipe when it can scroll.
+        userScrollEnabled = !allowDaySwipe || strip.canScrollBackward || strip.canScrollForward,
         state = strip, horizontalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         itemsIndexed(photos, key = { _, photo -> photo.id }) { index, photo ->
