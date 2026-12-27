@@ -27,8 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.bettertick.ui.components.FullScreenDialog
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.controlOn
 import com.bettertick.ui.theme.readableOn
@@ -63,8 +62,7 @@ internal fun PhotoUploadDialog(
     val p = ThemeState.palette
     val accent = ThemeState.accentColor.readableOn(p.surface)
     val sticker = ThemeState.styleSkin.stickerRes
-    Dialog(onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreenDialog(onDismissRequest = onDismiss) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), contentAlignment = Alignment.Center) {
             Surface(Modifier.widthIn(max = 420.dp).fillMaxWidth(),
                 color = p.surface, contentColor = p.textPrimary, shape = RoundedCornerShape(24.dp)) {

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Static launcher samples share the live calendar's seven equal columns. -->
+    <style name="WidgetPreviewLabel">
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">10dp</item>
+        <item name="android:autoSizeStepGranularity">1dp</item>
+    </style>
+
+    <style name="WidgetPreviewColumn" parent="WidgetPreviewLabel">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">match_parent</item>
+        <item name="android:autoSizeMaxTextSize">16sp</item>
+    </style>
+
+    <style name="WidgetPreviewWeekday" parent="WidgetPreviewColumn">
+        <item name="android:textColor">#BCBDC4</item>
+        <item name="android:autoSizeMaxTextSize">13sp</item>
+    </style>
+
+    <style name="WidgetPreviewShift" parent="WidgetPreviewColumn">
+        <item name="android:layout_marginHorizontal">2dp</item>
+        <item name="android:background">@drawable/widget_card_bg</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:autoSizeMaxTextSize">13sp</item>
+    </style>
+
+    <string name="widget_sample_month" translatable="false">4월</string>
+    <string name="widget_sample_today" translatable="false">오늘</string>
+    <string name="widget_sample_add" translatable="false">+</string>
+    <string name="widget_sample_sunday" translatable="false">일</string>
+    <string name="widget_sample_monday" translatable="false">월</string>
+    <string name="widget_sample_tuesday" translatable="false">화</string>
+    <string name="widget_sample_wednesday" translatable="false">수</string>
+    <string name="widget_sample_thursday" translatable="false">목</string>
+    <string name="widget_sample_friday" translatable="false">금</string>
+    <string name="widget_sample_saturday" translatable="false">토</string>
+    <string name="widget_sample_date_sun" translatable="false">19</string>
+    <string name="widget_sample_date_mon" translatable="false">20</string>
+    <string name="widget_sample_date_tue" translatable="false">21</string>
+    <string name="widget_sample_date_wed" translatable="false">22</string>
+    <string name="widget_sample_date_thu" translatable="false">23</string>
+    <string name="widget_sample_date_fri" translatable="false">24</string>
+    <string name="widget_sample_date_sat" translatable="false">25</string>
+    <string name="widget_sample_day" translatable="false">주</string>
+    <string name="widget_sample_night" translatable="false">야</string>
+    <string name="widget_sample_off" translatable="false">비</string>
+    <string name="widget_sample_rest" translatable="false">휴</string>
+    <string name="widget_sample_task" translatable="false">화분 물 주기</string>
+    <string name="widget_sample_time" translatable="false">오전 9:00</string>
+</resources>

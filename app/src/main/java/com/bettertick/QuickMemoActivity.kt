@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,8 +47,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.bettertick.ui.components.FullScreenDialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -132,17 +131,11 @@ class QuickMemoActivity : ComponentActivity() {
             BetterTickTheme {
                 com.bettertick.update.ProtectEditFromUpdate()
                 val vm: QuickMemoViewModel = hiltViewModel()
-                Dialog(
-                    onDismissRequest = { finish() },
-                    properties = DialogProperties(
-                        usePlatformDefaultWidth = false,
-                        decorFitsSystemWindows = false
-                    )
-                ) {
+                FullScreenDialog(onDismissRequest = { finish() }) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .imePadding(),
+                            .safeDrawingPadding(),
                         contentAlignment = Alignment.BottomCenter
                     ) {
                         Surface(

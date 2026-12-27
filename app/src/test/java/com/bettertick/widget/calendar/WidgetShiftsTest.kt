@@ -1,7 +1,6 @@
 package com.bettertick.widget.calendar
 
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import com.bettertick.data.model.Task
@@ -166,7 +165,7 @@ class WidgetShiftsTest {
                 for ((index, kind) in codes.withIndex()) {
                     val tint = palette.shiftTint(kind)
                     assertEquals(defaults[index], tint)
-                    val fill = tint.copy(alpha = .24f).compositeOver(palette.background)
+                    val fill = palette.chipFill(tint)
                     val ink = tint.readableOn(fill, 4.6f)
                     val high = maxOf(ink.luminance(), fill.luminance())
                     val low = minOf(ink.luminance(), fill.luminance())

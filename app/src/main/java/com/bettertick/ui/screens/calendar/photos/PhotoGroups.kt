@@ -24,8 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.bettertick.ui.components.FullScreenDialog
 import coil.compose.SubcomposeAsyncImage
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.controlOn
@@ -146,8 +145,7 @@ private fun EditDialog(
     val p = ThemeState.palette
     val accent = ThemeState.accentColor.readableOn(p.surface)
     val busy = edits.progress != null
-    Dialog(onDismissRequest = { if (!busy) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreenDialog(onDismissRequest = { if (!busy) onDismiss() }) {
         Box(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp), contentAlignment = Alignment.Center) {
             Surface(Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = 640.dp),
                 shape = RoundedCornerShape(24.dp), color = p.surface, contentColor = p.textPrimary) {

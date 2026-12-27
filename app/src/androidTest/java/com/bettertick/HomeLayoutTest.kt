@@ -2,11 +2,14 @@ package com.bettertick
 
 import android.appwidget.AppWidgetHostView
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ListView
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,6 +27,8 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ancestors
 import androidx.core.view.descendants
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.mutablePreferencesOf
@@ -675,7 +680,28 @@ class HomeLayoutTest {
                         val listOrigin = IntArray(2)
                         scenario.onActivity {
                             host.getLocationOnScreen(origin)
-                            host.descendants.filterIsInstance<ListView>().first().getLocationOnScreen(listOrigin)
+                            val list = host.descendants.filterIsInstance<ListView>().first()
+                            list.getLocationOnScreen(listOrigin)
+                            val palette = WidgetPalette.current()
+                            val date = host.descendants.filterIsInstance<TextView>()
+                                .single { it.text.toString() == day.dayOfMonth.toString() }
+                            val fill = palette.dateFill.toArgb()
+                            val badge = date.ancestors.filterIsInstance<View>().firstOrNull {
+                                (it.background as? ColorDrawable)?.color == fill
+                            }
+                            assertEquals(palette.dateInk.toArgb(), date.currentTextColor)
+                            assertTrue("Selected date needs a visible solid fill", badge != null &&
+                                badge.getGlobalVisibleRect(Rect()) && ColorUtils.calculateContrast(date.currentTextColor, fill) >= 4.5)
+                            // Glance supports rounded corners from Android 12 onward.
+                            if (android.os.Build.VERSION.SDK_INT >= 31 && badge != null) {
+                                assertTrue("Expected a round date badge", badge.clipToOutline && badge.width == badge.height)
+                            }
+                            val rows = list.descendants.filterIsInstance<TextView>()
+                            val title = rows.first { it.text.toString() == if (showRotation) "비번" else tasks[1].title }
+                            val time = rows.first { ':' in it.text }
+                            assertTrue("The task title should stand out from its time", title.textSize > time.textSize)
+                            val minimum = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 16f, context.resources.displayMetrics)
+                            assertTrue("Expected a 16sp title", title.textSize >= minimum - 1)
                         }
                         // Stay inside the 12dp list padding. At 19dp we can hit the rounded
                         // checkbox stroke when a shift chip changes the available row height.

@@ -627,6 +627,13 @@ class StyleSkinTest {
                     assertTrue(contrast(palette.calendarSelectionInk, palette.calendarSelection) >= 4.5)
                     assertTrue(contrast(palette.calendarTodayInk, palette.background) >= 4.5)
                     assertEquals(1f, palette.calendarSelection.alpha, .001f)
+                    assertTrue(contrast(palette.dateFill, palette.background) >= 3.0)
+                    assertTrue(contrast(palette.dateInk, palette.dateFill) >= 4.5)
+                    for (tint in listOf(Color.White, Color.Black, TickBlue, palette.complete, palette.accent)) {
+                        val chip = palette.chipFill(tint)
+                        assertEquals(1f, chip.alpha, .001f)
+                        assertTrue(contrast(tint.readableOn(chip, 4.6f), chip) >= 4.5)
+                    }
                 }
             }
         }
