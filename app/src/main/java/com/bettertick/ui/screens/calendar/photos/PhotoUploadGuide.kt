@@ -10,8 +10,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -95,7 +96,8 @@ internal fun PhotoUploadDialog(
                                 color = p.textSecondary.readableOn(p.surfaceVariant))
                         }
                         GuideLine(Icons.Outlined.PhotoLibrary, "휴대폰 원본은 그대로 남아요.\n축소본만 Drive 용량을 사용해요.")
-                        GuideLine(Icons.Outlined.Devices, "같은 Daydrift와 Google 계정으로\n다른 기기에서도 볼 수 있어요.")
+                        GuideLine(Icons.Outlined.Info, "사진에서 읽은 촬영 시각과 대략적인 지역은 이 기기에만 저장해요. 정확한 좌표는 저장하지 않아요.")
+                        GuideLine(Icons.Outlined.Devices, "사진과 설명은 같은 Daydrift와 Google 계정으로 다른 기기에서도 볼 수 있어요.")
                         GuideLine(Icons.Outlined.DeleteOutline, "지운 사진은 Drive 휴지통에 남고\n모든 기기의 달력에서 사라져요.")
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 14.dp),

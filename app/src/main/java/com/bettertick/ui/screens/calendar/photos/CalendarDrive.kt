@@ -21,7 +21,8 @@ private val jsonType = "application/json; charset=utf-8".toMediaType()
 
 internal data class CalendarPhoto(
     val id: String, val date: LocalDate, val version: String,
-    val caption: String = "", val parentId: String? = null
+    val caption: String = "", val parentId: String? = null,
+    val capture: PhotoCapture? = null
 ) {
     init { require(idPattern.matches(id)) }
     val url get() = "https://www.googleapis.com/drive/v3/files/$id?alt=media"
@@ -44,6 +45,23 @@ internal data class DriveStorage(
 }
 
 internal class DriveError(val status: Int) : IOException("Drive HTTP $status")
+
+/** A token refresh can fill in local camera details while an editor is open.
+ * Compare all Drive fields and carry forward the refreshed display details. */
+internal fun List<CalendarPhoto>.currentForWrite(original: CalendarPhoto): CalendarPhoto {
+    val current = find { it.id == original.id } ?: throw DriveError(409)
+    if (current != original.copy(capture = current.capture)) throw DriveError(409)
+    return current
+}
+
+/** Optional, read-only camera data. Old re-encoded files often have none. */
+private fun JsonObject.readCapture(): PhotoCapture? {
+    val media = get("imageMediaMetadata")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+    val location = media.get("location")?.takeIf { it.isJsonObject }?.asJsonObject
+    fun number(name: String) = location?.get(name)?.takeIf { it.isJsonPrimitive }?.asString?.toDoubleOrNull()
+    return photoCapture(media.get("time")?.takeIf { it.isJsonPrimitive }?.asString,
+        number("latitude"), number("longitude"))
+}
 
 /** Only files created by this client, owned by this Drive, in this Daydrift account's album.
  * The date lives on each file, so two devices never overwrite a shared index. */
@@ -135,7 +153,8 @@ internal class CalendarDrive(
                 .addQueryParameter("spaces", "drive")
                 .addQueryParameter("pageSize", "1000")
                 .addQueryParameter("orderBy", "createdTime desc")
-                .addQueryParameter("fields", "nextPageToken,files(id,name,description,parents,mimeType,appProperties,version,shared)")
+                .addQueryParameter("fields", "nextPageToken,files(id,name,description,parents,mimeType,appProperties," +
+                    "version,shared,imageMediaMetadata(time,location(latitude,longitude)))")
                 .apply { page?.let { addQueryParameter("pageToken", it) } }.build()
             val result = execute(Request.Builder().url(url))
             for (entry in result.getAsJsonArray("files")) {
@@ -165,7 +184,7 @@ internal class CalendarDrive(
                     }
                     "image/jpeg" -> {
                         val parent = file.getAsJsonArray("parents")?.firstOrNull()?.asString
-                        photos += CalendarPhoto(id, date, version, description, parent)
+                        photos += CalendarPhoto(id, date, version, description, parent, file.readCapture())
                     }
                 }
             }

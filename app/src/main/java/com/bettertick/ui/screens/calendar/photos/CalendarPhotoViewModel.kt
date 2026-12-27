@@ -99,6 +99,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
         android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
     )
     private val prefs = app.getSharedPreferences("calendar_drive", 0)
+    private fun captures(account: String) = PhotoCaptureStore(app.noBackupFilesDir, album, account)
     internal val uploadGuide = PhotoUploadGuide(prefs, album)
     private val identity by lazy { Identity.getAuthorizationClient(app) }
     private val resolutions = Channel<PendingIntent>(Channel.BUFFERED)
@@ -225,7 +226,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
             cache.complete(quota, usage)
             return
         }
-        val list = withContext(Dispatchers.IO) { api.list() }
+        val list = withContext(Dispatchers.IO) { captures(address).restore(api.list()) }
         check(sameUser())
         storageFor(address)?.reconcile(list.size)
         prefs.edit().putString(album, address).apply()
@@ -297,15 +298,19 @@ internal class CalendarPhotoViewModel @Inject constructor(
         runAction("사진 준비 중") {
             val api = driveForWrite()
             val date = LocalDate.parse(day)
+            val details = captures(account)
             val group = groupId?.let { id -> groups.find { it.id == id && it.date == date } ?: throw DriveError(409) }
             var failed = 0
             for ((index, uri) in uris.withIndex()) {
                 progress = "사진 올리는 중  ${index + 1} / ${uris.size}"
                 val photo = try {
                     withContext(Dispatchers.IO) {
+                        val capture = readPhotoCapture(app.contentResolver, uri)
                         val jpeg = calendarJpeg(app.contentResolver, uri)
                         check(sameUser())
-                        api.upload(date, jpeg, group)
+                        val uploaded = api.upload(date, jpeg, group)
+                        if (capture != null) details.update(uploaded.id, capture)
+                        uploaded.copy(capture = capture)
                     }
                 } catch (cancel: CancellationException) { throw cancel }
                 catch (error: DriveError) { throw error }
@@ -320,7 +325,11 @@ internal class CalendarPhotoViewModel @Inject constructor(
     private fun showGroupRefresh(list: List<CalendarPhoto>, latest: List<PhotoGroup>) {
         check(sameUser())
         email?.let { storageFor(it)?.reconcile(list.size) }
-        photos = list
+        // A group conflict refreshes the same files without a new device import.
+        val previous = photos.associateBy { it.id }
+        photos = list.map { photo ->
+            previous[photo.id]?.capture?.let { photo.copy(capture = it) } ?: photo
+        }
         groups = latest
     }
 
@@ -352,13 +361,13 @@ internal class CalendarPhotoViewModel @Inject constructor(
     fun savePhoto(photo: CalendarPhoto, caption: String, groupId: String?, onSaved: () -> Unit) {
         runAction("사진 정보 저장 중") {
             val api = driveForWrite()
-            if (photo !in photos) throw DriveError(409)
-            val current = groups.find { it.contains(photo) }
+            val latest = photos.currentForWrite(photo)
+            val current = groups.find { it.contains(latest) }
             val target = groupId?.let { id ->
                 groups.find { it.id == id && it.date == photo.date } ?: throw DriveError(409)
             }
             val updated = withContext(Dispatchers.IO) {
-                api.updatePhoto(photo, caption, target, move = current?.id != groupId)
+                api.updatePhoto(latest, caption, target, move = current?.id != groupId)
             }
             check(sameUser())
             photos = photos.map { if (it.id == updated.id) updated else it }
@@ -385,10 +394,14 @@ internal class CalendarPhotoViewModel @Inject constructor(
     fun remove(photo: CalendarPhoto) {
         runAction("휴지통으로 옮기는 중") {
             val api = driveForWrite()
-            if (photo !in photos) throw DriveError(409)
-            withContext(Dispatchers.IO) { api.trash(photo) }
+            val latest = photos.currentForWrite(photo)
+            val account = email
+            withContext(Dispatchers.IO) {
+                api.trash(latest)
+                account?.let { captures(it).update(latest.id, null) }
+            }
             email?.let { storageFor(it)?.invalidate() }
-            photos = photos - photo
+            photos = photos - latest
         }
     }
 }

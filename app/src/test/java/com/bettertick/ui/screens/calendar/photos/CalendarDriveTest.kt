@@ -40,6 +40,40 @@ class CalendarDriveTest {
     private val dayDir = directory("day", "folder")
     private val photosDir = directory("photos", "day")
 
+    @Test fun existingPhotoMetadataIsReadInTheListAndNeverWrittenWithTheCaption() {
+        val detailed = photo.dropLast(1) + ""","description":"꽃",
+            "imageMediaMetadata":{"time":"2032:02:29 14:30:55","location":{"latitude":37.5665,"longitude":126.978}}}"""
+        val invalid = photo.replace("photo1", "bad").dropLast(1) +
+            ""","imageMediaMetadata":{"time":[],"location":{"latitude":{},"longitude":null}}}"""
+        var calls = 0
+        val api = drive { request ->
+            when (++calls) {
+                1 -> {
+                    assertEquals("GET", request.method)
+                    assertTrue("imageMediaMetadata(time,location(latitude,longitude))" in
+                        request.url.queryParameter("fields").orEmpty())
+                    200 to """{"files":[$folder,$detailed,$invalid]}"""
+                }
+                2 -> 200 to owned
+                3 -> {
+                    assertEquals("PATCH", request.method)
+                    assertEquals("""{"description":"꽃길"}""", Buffer().apply { request.body!!.writeTo(this) }.readUtf8())
+                    200 to """{"id":"photo1","version":"8"}"""
+                }
+                else -> error("Unexpected request")
+            }
+        }
+        val photos = api.list()
+        assertEquals(2, photos.size)
+        assertNull(photos.single { it.id == "bad" }.capture)
+        val picked = photos.single { it.id == "photo1" }
+        assertEquals(day, picked.date)
+        assertEquals("꽃", picked.caption)
+        assertEquals("서울 부근 · 2032. 2. 29. 오후 2:30", picked.capture?.label)
+        assertEquals(picked.copy(version = "8", caption = "꽃길"), api.updatePhoto(picked, "꽃길", null, false))
+        assertEquals(3, calls)
+    }
+
     @Test fun quotaDistinguishesDriveFromTotalUsageAndHandlesMissingLimits() {
         val api = drive { request ->
             assertEquals("GET", request.method)

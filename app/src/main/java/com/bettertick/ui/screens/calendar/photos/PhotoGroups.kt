@@ -18,8 +18,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -248,6 +250,16 @@ private fun GroupEditor(
         dismissButton = { TextButton(onClick = { ask = false }) { Text("취소", color = p.textPrimary) } })
 }
 
+@Composable
+internal fun PhotoCaptureLabel(label: String, ink: Color, modifier: Modifier = Modifier, maxLines: Int = Int.MAX_VALUE) {
+    Row(modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Icon(Icons.Outlined.PhotoCamera, null, Modifier.size(16.dp), tint = ink)
+        Text(label, color = ink, style = MaterialTheme.typography.bodyMedium,
+            maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PhotoEditor(photo: CalendarPhoto, edits: PhotoEdits, onDismiss: () -> Unit) {
@@ -263,6 +275,10 @@ internal fun PhotoEditor(photo: CalendarPhoto, edits: PhotoEdits, onDismiss: () 
         if (changed) Text("다른 기기에서 사진 정보가 바뀌었어요. 작성한 설명을 복사한 뒤 사진을 다시 열어 주세요.",
             color = MaterialTheme.colorScheme.error.readableOn(ThemeState.palette.surface))
         DetailField("사진 설명", caption, 1000) { caption = it }
+        photo.capture?.label?.let { label ->
+            val palette = ThemeState.palette
+            PhotoCaptureLabel(label, palette.textSecondary.readableOn(palette.surface))
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("그룹", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             NewGroupButton { create = true }
