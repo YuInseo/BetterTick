@@ -303,14 +303,14 @@ private fun ringtoneTitle(context: android.content.Context, uri: String?): Strin
 // ── 설정 > 일반 ──────────────────────────────────────────────────────────
 
 enum class SettingsCategory(val route: String, val title: String) {
-    WORKPLACES("settings_workplaces", "근무지 · 휴가 기록"),
+    WORKPLACES("settings_workplaces", "근무지"),
     LEAVE("settings_leave", "휴가 설정"),
     PAY("salary_settings", "월급 · 가계부"),
     SHIFTS("settings_shifts", "근무 블록 색상"),
     COLORS("settings_colors", "내 색상"),
     SWIPES("settings_swipes", "스와이프 동작"),
     VARIABLES("settings_variables", "메모 변수");
-    val availableInPlanner: Boolean get() = this != WORKPLACES && this != LEAVE && this != SHIFTS
+    val availableInPlanner: Boolean get() = this != LEAVE && this != SHIFTS
 }
 
 @Composable

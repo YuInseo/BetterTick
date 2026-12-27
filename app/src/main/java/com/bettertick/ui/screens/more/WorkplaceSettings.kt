@@ -1,14 +1,9 @@
 package com.bettertick.ui.screens.more
 
-import com.bettertick.data.model.formatLeaveDays
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
@@ -22,35 +17,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.ui.screens.calendar.OptionCard
 import com.bettertick.ui.screens.calendar.OptionNavRow
 import com.bettertick.ui.screens.calendar.OptionPage
-import com.bettertick.ui.screens.tasks.LeaveHistoryPeriod
 import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.readableOn
-import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
-import com.bettertick.ui.theme.TextTertiary
 import java.time.LocalDate
 
 internal val LeaveKinds = listOf("지휴", "특휴", "연차", "병가")
 private val DangerRed = Color(0xFFE5483F)
 
-private fun koDay(d: LocalDate): String =
-    "${d.year}년 ${d.monthValue}월 ${d.dayOfMonth}일 (${"월화수목금토일"[d.dayOfWeek.value - 1]})"
-
-/**
- * 설정 > 회사와 근무 > 근무지 · 휴가 기록. Each workplace has its own 휴가 규칙, and
- * every leave record counts toward the workplace whose dates contain it.
- */
+/** Manage company names and employment dates without exposing retired leave controls. */
 @Composable
 fun WorkplacesScreen(onBack: () -> Unit) {
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -82,7 +66,7 @@ fun WorkplacesScreen(onBack: () -> Unit) {
                 }
             }
             Text(
-                "근무지를 눌러 재직 기간, 휴가 규칙과 사용 기록을 확인하세요. 휴가는 사용한 날짜의 근무지에 반영돼요.",
+                "근무지를 눌러 회사 이름과 재직 기간을 확인하거나 수정하세요.",
                 fontSize = 13.sp, color = TextSecondary.readableOn(GroupedBackground), lineHeight = 19.sp,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
@@ -115,84 +99,11 @@ private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit) {
     var pickStart by remember { mutableStateOf(false) }
     var pickEnd by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var leaveType by rememberSaveable(id) { mutableStateOf<String?>(null) }
-    var openPeriod by rememberSaveable(id) { mutableStateOf<String?>(null) }
-
-    leaveType?.let { type ->
-        BackHandler { leaveType = null }
-        if (LeavePrefs.editingId != id) {
-            LaunchedEffect(id) { LeavePrefs.selectEditing(id) }
-            return
-        }
-        LeaveTypeSettingsScreen(type = type, onBack = { leaveType = null })
-        return
-    }
-
-    // Recomputed whenever leave is recounted or the workplaces change.
-    val history: List<LeaveHistoryPeriod> = remember(LeavePrefs.usage, LeavePrefs.workplaces, id) {
-        LeavePrefs.history(id)
-    }
-
     OptionPage(title = wp.name, onBack = onBack) {
         OptionCard {
             OptionNavRow("이름", value = wp.name) { renaming = true }
             OptionNavRow("근무 시작일", value = wp.start?.toString() ?: "설정 안 함") { pickStart = true }
             OptionNavRow("퇴사일", value = wp.end?.toString() ?: "재직 중") { pickEnd = true }
-        }
-
-        SettingsSectionLabel("휴가 규칙")
-        OptionCard {
-            LeaveKinds.forEach { type ->
-                OptionNavRow(type, subtitle = LeavePrefs.ruleSummary(wp, type)) {
-                    LeavePrefs.selectEditing(wp.id)
-                    leaveType = type
-                }
-            }
-        }
-
-        SettingsSectionLabel("휴가 기록")
-        if (history.isEmpty()) {
-            Text(
-                "이 회사 기간에 쓴 휴가가 없습니다.",
-                fontSize = 13.sp, color = TextTertiary,
-                modifier = Modifier.padding(horizontal = 20.dp)
-            )
-        } else {
-            OptionCard {
-                history.forEach { h ->
-                    val key = "${h.type}|${h.label}"
-                    val open = openPeriod == key
-                    Column {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable { openPeriod = if (open) null else key }
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(h.type, fontSize = 15.sp, color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                                Text(h.label, fontSize = 12.sp, color = TextTertiary)
-                            }
-                            Text(
-                                "${formatLeaveDays(h.used)}일 사용" + (h.total?.let { " / ${formatLeaveDays(it)}일" } ?: ""),
-                                fontSize = 14.sp,
-                                color = if (h.total?.let { h.used > it } == true) DangerRed else TextSecondary
-                            )
-                        }
-                        if (open) {
-                            h.days.forEach { d ->
-                                Text(
-                                    koDay(d),
-                                    fontSize = 13.sp, color = TextSecondary,
-                                    modifier = Modifier.padding(start = 36.dp, end = 20.dp, bottom = 6.dp)
-                                )
-                            }
-                            Spacer(Modifier.height(6.dp))
-                        }
-                    }
-                }
-            }
         }
 
         if (LeavePrefs.workplaces.size > 1) {
@@ -253,7 +164,7 @@ private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("'${wp.name}'을(를) 삭제할까요?") },
-            text = { Text("휴가 기록은 지워지지 않고, 그 기간의 휴가는 남은 근무지 규칙으로 다시 계산됩니다.") },
+            text = { Text("이 근무지 정보만 삭제돼요. 기존 일정과 기록은 그대로 남아요.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = false
