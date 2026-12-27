@@ -48,14 +48,21 @@ internal class UpdateTransport(
         throw IOException("다운로드 주소가 너무 많이 변경됐어요.")
     }
 
-    fun text(url: String, api: Boolean = false): String = request(url, 20_000, {
+    fun text(url: String, api: Boolean = false): String = request(url, if (api) 3_000 else 8_000, {
+        connectTimeout = readTimeout
         if (api) setRequestProperty("Accept", "application/vnd.github+json")
     }) { connection, _ ->
         connection.inputStream.bufferedReader().use { it.readText() }
     }
 
     /** Only append bytes for the same representation. A full 200 response replaces the partial file. */
-    fun download(url: String, part: File, expectedSize: Long, checkAllowed: () -> Unit = {}) {
+    fun download(
+        url: String,
+        part: File,
+        expectedSize: Long,
+        onProgress: (Long, Long) -> Unit = { _, _ -> },
+        checkAllowed: () -> Unit = {}
+    ) {
         val validator = validatorFor(part)
         val etag = validator.takeIf { it.isFile }?.readText()?.takeIf { it.isStrongETag() }
         val offset = if (etag != null && (expectedSize <= 0 || part.length() < expectedSize)) part.length() else 0L
@@ -89,7 +96,13 @@ internal class UpdateTransport(
                     }
                     FileOutputStream(part, append).use { output ->
                         val buffer = ByteArray(64 * 1024)
-                        var untilCheck = 0
+                        // Limit UI emissions independently of the more frequent network policy checks.
+                        val step = maxOf(256L * 1024, (total - 1) / 100 + 1)
+                        var written = if (append) offset else 0L
+                        var lastReported = written
+                        checkAllowed()
+                        onProgress(written, total)
+                        var untilCheck = 256 * 1024
                         while (true) {
                             if (untilCheck <= 0) {
                                 checkAllowed()
@@ -97,13 +110,24 @@ internal class UpdateTransport(
                             }
                             val count = input.read(buffer)
                             if (count < 0) break
+                            if (count > total - written) {
+                                validator.delete()
+                                throw IOException("업데이트 파일이 안내된 크기보다 커요.")
+                            }
                             output.write(buffer, 0, count)
                             untilCheck -= count
+                            written += count
+                            // Reserve 100% for EOF and the final on-disk length check.
+                            if (written < total && written - lastReported >= step) {
+                                onProgress(written, total)
+                                lastReported = written
+                            }
                         }
                     }
                 }
                 if (part.length() != total) throw EOFException("업데이트 파일 전송이 중단됐어요.")
                 validator.delete()
+                onProgress(total, total)
             }
         } catch (e: UpdateHttpException) {
             if (e.code == 416) validator.delete()

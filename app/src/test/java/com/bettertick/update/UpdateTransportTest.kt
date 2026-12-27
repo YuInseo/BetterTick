@@ -1,5 +1,10 @@
 package com.bettertick.update
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -14,6 +19,36 @@ import java.net.URL
 class UpdateTransportTest {
     @get:Rule val dir = TemporaryFolder()
     private val url = "https://example.org/Daydrift.apk"
+
+    @Test fun leavingSettingsKeepsTransferButWithdrawsPermissionToInterruptEditing() = runBlocking {
+        val transfers = this
+        val started = CompletableDeferred<Boolean>()
+        val finish = CompletableDeferred<Unit>()
+        val handoff = CompletableDeferred<Boolean>()
+        withTimeout(5_000) {
+            val screen = launch {
+                transfers.runManualTransfer { attached ->
+                    started.complete(attached())
+                    finish.await()
+                    handoff.complete(attached())
+                }
+            }
+            assertTrue(started.await())
+            screen.cancelAndJoin()
+            finish.complete(Unit)
+            assertFalse(handoff.await())
+            assertTrue(transfers.runManualTransfer { attached -> attached() })
+        }
+    }
+
+    @Test fun percentWaitsForHeadersAndNeverRoundsAnIncompleteDownloadTo100() {
+        val incoming = UpdateStatus.Downloading("test")
+        assertNull(incoming.percent)
+        assertEquals(0, incoming.copy(total = 2000).percent)
+        assertEquals(57, incoming.copy(bytes = 1140, total = 2000).percent)
+        assertEquals(99, incoming.copy(bytes = 1999, total = 2000).percent)
+        assertEquals(100, incoming.copy(bytes = 2000, total = 2000).percent)
+    }
 
     private class Response(
         private val status: Int,
@@ -39,6 +74,51 @@ class UpdateTransportTest {
 
     private val tag = mapOf("ETag" to "\"asset-1\"")
     private fun interrupted() = Response(200, "abc", 6, tag, timeout = true)
+
+    @Test fun freshProgressUsesTheAcceptedLengthAndThrottlesSmallReads() {
+        val part = dir.newFile()
+        val step = 256L * 1024
+        val length = step * 4 + 1
+        val response = Response(200, "a".repeat(length.toInt()), headers = tag)
+        val progress = mutableListOf<Long>()
+        val transport = UpdateTransport { response }
+        transport.download(url, part, 0, onProgress = { written, total ->
+            assertEquals(length, total)
+            assertEquals(written, part.length())
+            if (written == total) assertFalse(transport.validatorFor(part).exists())
+            progress.add(written)
+        })
+        assertEquals(listOf(0L, step, step * 2, step * 3, step * 4, length), progress)
+    }
+
+    @Test fun rejectedResponsesNeverPublishProgress() {
+        for (response in listOf(Response(404, ""), Response(200, "abcdefg"),
+            Response(206, "def", headers = tag + ("Content-Range" to "bytes 3-5/6")))) {
+            val part = dir.newFile()
+            assertThrows(IOException::class.java) {
+                UpdateTransport { response }.download(url, part, 6, onProgress = { _, _ -> fail("rejected response") })
+            }
+            assertTrue(response.closed)
+            assertEquals(0L, part.length())
+        }
+    }
+
+    @Test fun shortAndOversizedBodiesNeverReportCompletionOrWritePastTheDeclaredSize() {
+        val size = 64 * 1024
+        for (actual in listOf(size - 1, size + 1)) {
+            val part = dir.newFile()
+            val response = Response(200, "a".repeat(actual), size.toLong(), tag)
+            val transport = UpdateTransport { response }
+            val progress = mutableListOf<Long>()
+            assertThrows(IOException::class.java) {
+                transport.download(url, part, size.toLong(), onProgress = { bytes, _ -> progress.add(bytes) })
+            }
+            assertEquals(listOf(0L), progress)
+            assertEquals(minOf(size, actual).toLong(), part.length())
+            assertEquals(actual < size, transport.validatorFor(part).exists())
+            assertTrue(response.closed)
+        }
+    }
 
     @Test fun automaticPolicyNeverBlocksManualUpdates() {
         for (trigger in listOf(AppUpdater.Trigger.BACKGROUND, AppUpdater.Trigger.APP_OPEN)) {
@@ -75,7 +155,10 @@ class UpdateTransportTest {
         assertEquals("abc", part.readText())
         val redirect = Response(302, "", headers = mapOf("Location" to "https://cdn.example.org/data"))
         val rest = Response(206, "def", headers = tag + ("Content-Range" to "bytes 3-5/6"))
-        UpdateTransport { if (it.host == "example.org") redirect else rest }.download(url, part, 6)
+        val progress = mutableListOf<Pair<Long, Long>>()
+        UpdateTransport { if (it.host == "example.org") redirect else rest }
+            .download(url, part, 6, onProgress = { bytes, total -> progress.add(bytes to total) })
+        assertEquals(listOf(3L to 6L, 6L to 6L), progress)
         for (conn in listOf(redirect, rest)) {
             assertEquals("bytes=3-", conn.getRequestProperty("Range"))
             assertEquals("\"asset-1\"", conn.getRequestProperty("If-Range"))
@@ -89,7 +172,12 @@ class UpdateTransportTest {
         val part = dir.newFile()
         assertThrows(IOException::class.java) { UpdateTransport { interrupted() }.download(url, part, 6) }
         val fresh = Response(200, "123456", headers = mapOf("ETag" to "\"asset-2\""))
-        UpdateTransport { fresh }.download(url, part, 6)
+        val progress = mutableListOf<Pair<Long, Long>>()
+        UpdateTransport { fresh }.download(url, part, 6, onProgress = { bytes, total ->
+            assertEquals(bytes, part.length())
+            progress.add(bytes to total)
+        })
+        assertEquals(listOf(0L to 6L, 6L to 6L), progress)
         assertEquals("123456", part.readText())
     }
 
