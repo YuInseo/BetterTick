@@ -766,6 +766,9 @@ class EditorImeRegressionTest {
         val ctx = compose.activity.applicationContext
         val skin = ThemeState.styleSkin
         val prefs = CalendarPrefs
+        // EditorUiTestRunner uses a plain Application. Mirror the production
+        // initialization before exercising the real SharedPreferences setters.
+        compose.runOnUiThread { prefs.init(ctx) }
         val setters = listOf(prefs::updateShowRotation, prefs::updateShowTaskRotation,
             prefs::updateShowWeeklyRotation, prefs::updateShowReminderRotation)
         fun flags() = listOf(prefs.showRotation, prefs.showTaskRotation, prefs.showWeeklyRotation, prefs.showReminderRotation)
@@ -811,10 +814,13 @@ class EditorImeRegressionTest {
             row("reminder").performClick()
             row("weekly").performClick()
             compose.runOnIdle {
+                val expected = listOf(true, true, false, true)
+                assertEquals(expected, flags())
                 prefs.init(ctx)
-                assertEquals(listOf(true, true, false, true), flags())
+                assertEquals(expected, flags())
             }
             compose.onNodeWithText("완료").performClick()
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("rotation-calendar").fetchSemanticsNodes().isEmpty() }
             roster()
             compose.onNodeWithText("야간", useUnmergedTree = true).assertIsDisplayed()
             compose.onNodeWithText("+1").assertIsDisplayed()
@@ -2846,13 +2852,18 @@ class EditorImeRegressionTest {
         compose.waitForIdle()
         val card = compose.onNodeWithTag("skin-mood-3").assertIsSelected()
             .fetchSemanticsNode().boundsInWindow
-        val expected = skin.palette(dark).card.toArgb()
+        awaitSurfaceColor((card.left + card.width * 0.12f).toInt(), card.center.y.toInt(),
+            skin.palette(dark).card.toArgb())
+        capture(name)
+    }
+
+    private fun awaitSurfaceColor(x: Int, y: Int, expected: Int) {
         // Compose can be idle while screencap still sees the previous frame. Sample
-        // the solid fill to the left of the sticker on the actual emulator display.
+        // the solid margin on the actual emulator display.
         compose.waitUntil(5_000) {
             val screen = instrumentation.uiAutomation.takeScreenshot() ?: return@waitUntil false
             try {
-                val actual = screen.getPixel((card.left + card.width * 0.12f).toInt(), card.center.y.toInt())
+                val actual = screen.getPixel(x, y)
                 val ready = listOf(16, 8, 0).all { shift ->
                     abs(((actual shr shift) and 255) - ((expected shr shift) and 255)) <= 3
                 }
@@ -2863,7 +2874,6 @@ class EditorImeRegressionTest {
                 screen.recycle()
             }
         }
-        capture(name)
     }
 
     @Test fun cozyMoodChoiceUsesExistingMoodValues() {
@@ -4490,7 +4500,7 @@ class EditorImeRegressionTest {
                     Column(Modifier.fillMaxSize().background(ThemeState.palette.background)
                         .statusBarsPadding().navigationBarsPadding()) {
                         androidx.compose.material3.TopAppBar(
-                            modifier = Modifier.skinHeader(),
+                            modifier = Modifier.skinHeader().testTag("planner-header"),
                             windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
                             colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                                 containerColor = androidx.compose.ui.graphics.Color.Transparent),
@@ -4515,21 +4525,28 @@ class EditorImeRegressionTest {
                     }
                 }
             }
+            fun capturePlanner(name: String, expectedSkin: StyleSkin, darkMode: Boolean) {
+                val bar = compose.onNodeWithTag("planner-header").fetchSemanticsNode().boundsInWindow
+                val inset = 6 * compose.activity.resources.displayMetrics.density
+                awaitSurfaceColor((bar.left + inset).toInt(), bar.center.y.toInt(),
+                    expectedSkin.palette(darkMode).surfaceVariant.toArgb())
+                capture(name)
+            }
             compose.onNodeWithTag("planner-달력").assertIsSelected()
             compose.onNodeWithText("17").assertIsSelected()
-            capture("planner_lavender")
+            capturePlanner("planner_lavender", StyleSkin.LAVENDER, true)
             compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.PEACH) }
             compose.onNodeWithTag("planner-근무자용").assertIsNotSelected().performClick()
             compose.runOnIdle { assertEquals("근무자용", tabTapped) }
             compose.onNodeWithText("14").performClick().assertIsSelected()
-            capture("planner_peach_dark")
+            capturePlanner("planner_peach_dark", StyleSkin.PEACH, true)
             compose.runOnUiThread { ThemeState.applyTheme("진주색", TickBlue, false) }
             compose.onNodeWithText("14").assertIsSelected()
-            capture("planner_peach_light")
+            capturePlanner("planner_peach_light", StyleSkin.PEACH, false)
             compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.SAGE) }
             compose.onNodeWithTag("planner-달력").assertIsSelected()
             compose.onNodeWithText("8").performClick().assertIsSelected()
-            capture("planner_sage")
+            capturePlanner("planner_sage", StyleSkin.SAGE, false)
         } finally {
             compose.runOnUiThread {
                 ThemeState.applyTheme(theme, accent, dark)
