@@ -3563,6 +3563,31 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun accountShowsTaskSyncStateSeparateFromDrive() {
+        val pending = com.bettertick.data.model.TaskSyncStatus(com.bettertick.data.model.TaskSyncPhase.WAITING_TO_SEND)
+        val status = mutableStateOf(pending)
+        compose.setContent {
+            BetterTickTheme {
+                com.bettertick.ui.screens.more.AccountScreen(
+                    displayName = "샘플", email = "sample@example.com", photoUrl = null, isGoogleUser = false,
+                    onBack = {}, onRename = { false }, onSignOutAll = {}, onDeleteAccount = { null },
+                    taskSync = status.value,
+                    driveStorage = { Text("드라이브 영역") }
+                )
+            }
+        }
+        compose.onNodeWithText("할 일 동기화").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("전송 대기").assertIsDisplayed()
+        compose.onNodeWithText("서버 확인됨").assertDoesNotExist()
+        compose.runOnIdle {
+            status.value = com.bettertick.data.model.TaskSyncStatus(
+                com.bettertick.data.model.TaskSyncPhase.SERVER_CONFIRMED, confirmedAt = 1767225600000L)
+        }
+        compose.onNodeWithText("서버 확인됨").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("마지막 서버 확인", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("드라이브 영역").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun weeklyPlanSheetChangesWeekAndKeepsPlannedTimeSeparate() {
         val day = LocalDate.of(2026, 12, 28)
         val zone = ZoneId.systemDefault()

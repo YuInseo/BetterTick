@@ -28,6 +28,8 @@ class AuthViewModel @Inject constructor(
     val userName: String
         get() = authRepository.currentUser?.email?.substringBefore('@') ?: ""
 
+    internal val userId: String? get() = authRepository.currentUser?.uid
+
     val userEmail: String
         get() = authRepository.currentUser?.email ?: ""
 

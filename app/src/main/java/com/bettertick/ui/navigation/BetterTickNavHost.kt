@@ -753,10 +753,17 @@ private fun MainContent(
                     )
                 }
                 composable("account") {
+                    val userId = authViewModel.userId
+                    val taskSync = if (userId == null) null else {
+                        val status = remember(userId) { quickAddViewModel.taskSyncStatus(userId) }
+                        status.collectAsState(initial = com.bettertick.data.model.TaskSyncStatus(
+                            com.bettertick.data.model.TaskSyncPhase.CHECKING)).value
+                    }
                     AccountScreen(
                         displayName = authViewModel.userDisplayName,
                         email = authViewModel.userEmail,
                         photoUrl = authViewModel.userPhotoUrl,
+                        taskSync = taskSync,
                         isGoogleUser = authViewModel.isGoogleUser,
                         onBack = { navController.popBackStack() },
                         onRename = { authViewModel.updateDisplayName(it) },
