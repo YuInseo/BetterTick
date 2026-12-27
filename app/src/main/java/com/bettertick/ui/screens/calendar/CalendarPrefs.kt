@@ -25,6 +25,7 @@ import com.bettertick.ui.theme.PriorityMedium
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.TickPalette
 import com.bettertick.ui.theme.plannerSecondary
+import com.bettertick.ui.screens.calendar.photos.GalleryLayout
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -53,6 +54,9 @@ object CalendarPrefs {
     var colorBy by mutableStateOf(CalendarColorBy.LIST)
         private set
     var chipStyle by mutableStateOf(CalendarChipStyle.FILLED)
+        private set
+    // Unset keeps the original session behaviour, including the position of the last grid.
+    internal var defaultPhotoLayout by mutableStateOf<GalleryLayout?>(null)
         private set
     var showDetails by mutableStateOf(true)
         private set
@@ -119,6 +123,7 @@ object CalendarPrefs {
         val p = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         colorBy = CalendarColorBy.entries.firstOrNull { it.key == p.getString("color_by", null) } ?: CalendarColorBy.LIST
         chipStyle = CalendarChipStyle.entries.firstOrNull { it.key == p.getString("chip_style", null) } ?: CalendarChipStyle.FILLED
+        defaultPhotoLayout = GalleryLayout.fromKey(p.getString("default_photo_layout", null))
         showDetails = p.getBoolean("show_details", true)
         showCompleted = p.getBoolean("show_completed", true)
         showRotation = p.getBoolean("show_rotation", false)
@@ -207,6 +212,10 @@ object CalendarPrefs {
 
     fun updateColorBy(v: CalendarColorBy) { colorBy = v; edit { putString("color_by", v.key) } }
     fun updateChipStyle(v: CalendarChipStyle) { chipStyle = v; edit { putString("chip_style", v.key) } }
+    internal fun updateDefaultPhotoLayout(value: GalleryLayout?) {
+        defaultPhotoLayout = value
+        edit { putString("default_photo_layout", value?.key) }
+    }
     fun updateShowDetails(v: Boolean) { showDetails = v; edit { putBoolean("show_details", v) } }
     fun updateShowCompleted(v: Boolean) { showCompleted = v; edit { putBoolean("show_completed", v) } }
     fun updateShowRotation(v: Boolean) { showRotation = v; edit { putBoolean("show_rotation", v) } }

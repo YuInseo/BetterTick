@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.swatchInk
 
@@ -72,7 +73,11 @@ internal fun CalendarPhotoHost(
             if (transition.currentState || transition.targetState || transition.isRunning) {
                 Box(Modifier.fillMaxSize().graphicsLayer { translationX = (1f - position.value) * size.width }
                     .then(if (!showingPhotos) Modifier.clearAndSetSemantics {} else Modifier)) {
-                    holder.SaveableStateProvider("photos", photos)
+                    // A configured start view applies on fresh entry. Keep ordinary rememberSaveable
+                    // restoration for rotation, and keep the old session behaviour until configured.
+                    val start = CalendarPrefs.defaultPhotoLayout
+                    if (start == null) holder.SaveableStateProvider("photos", photos)
+                    else key(start.key) { photos() }
                 }
             }
         }

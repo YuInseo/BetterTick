@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
@@ -88,6 +89,9 @@ import com.bettertick.ui.theme.skinHeader
 import com.bettertick.update.AppUpdater
 import com.bettertick.update.AutoUpdates
 import com.bettertick.ui.screens.calendar.OptionSwitchRow
+import com.bettertick.ui.screens.calendar.CalendarPrefs
+import com.bettertick.ui.screens.calendar.photos.GalleryLayout
+import com.bettertick.ui.screens.calendar.photos.GalleryLayoutMenu
 import com.bettertick.update.UpdateStatus
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -176,6 +180,7 @@ fun MoreScreen(
                 SettingsItem(Icons.Outlined.Colorize, SettingsCategory.COLORS.title, { onOpenCategory(SettingsCategory.COLORS) })
                 SettingsItem(Icons.Outlined.ViewWeek, "탭 바", onNavigateToTabBar)
                 SettingsItem(Icons.Outlined.WebAsset, "상단 바", onNavigateToHeader, subtitle = "화면별 버튼과 순서")
+                DefaultPhotoViewRow()
                 SettingsItem(Icons.Outlined.AutoAwesome, "스마트 목록", onNavigateToSmartLists)
                 SettingsItem(Icons.Outlined.Widgets, "위젯", onNavigateToWidgets)
             }
@@ -206,6 +211,20 @@ fun MoreScreen(
                     Text("로그아웃", style = MaterialTheme.typography.bodyLarge, color = OverdueRed.readableOn(GroupedCard))
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun DefaultPhotoViewRow() {
+    var open by remember { mutableStateOf(false) }
+    val current = CalendarPrefs.defaultPhotoLayout ?: GalleryLayout.MONTH
+    Box(Modifier.fillMaxWidth()) {
+        SettingsItem(Icons.Outlined.PhotoLibrary, "사진 기본 보기", { open = true },
+            subtitle = "달력에서 사진을 열 때 · " + current.label)
+        Box(Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(48.dp)) {
+            GalleryLayoutMenu(open, current, onDismiss = { open = false },
+                onSelect = CalendarPrefs::updateDefaultPhotoLayout)
         }
     }
 }

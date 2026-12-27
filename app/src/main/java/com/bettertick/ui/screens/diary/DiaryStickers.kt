@@ -61,6 +61,8 @@ internal fun DiaryBunny(skin: StyleSkin, modifier: Modifier) {
     val cover = when (skin) {
         StyleSkin.PEACH -> Color(0xFFFF956B)
         StyleSkin.SAGE -> Color(0xFF70DFA0)
+        StyleSkin.OCEAN -> Color(0xFF6ACAF0)
+        StyleSkin.MAPLE -> Color(0xFFF58E55)
         else -> Color(0xFFC18BFF)
     }
     Canvas(modifier) {
@@ -78,6 +80,21 @@ internal fun DiaryBunny(skin: StyleSkin, modifier: Modifier) {
                             drawOval(cover, Offset(76f, 3f), Size(8f, 14f))
                         }
                     }
+                }
+                StyleSkin.OCEAN -> {
+                    drawCircle(vanilla, 5f, Offset(78f, 17f), style = outline)
+                    drawCircle(vanilla, 1f, Offset(76f, 15f))
+                    drawCircle(cover, 3f, Offset(86f, 8f))
+                    twinkle(88f, 23f, 3f, gold)
+                }
+                StyleSkin.MAPLE -> {
+                    rotate(35f, Offset(79f, 15f)) {
+                        drawOval(cover, Offset(73f, 9f), Size(12f, 14f))
+                        drawRoundRect(ink, Offset(72f, 8f), Size(14f, 6f),
+                            androidx.compose.ui.geometry.CornerRadius(3f))
+                        drawLine(ink, Offset(79f, 9f), Offset(79f, 5f), 1.6f, StrokeCap.Round)
+                    }
+                    twinkle(89f, 18f, 4f, gold)
                 }
                 StyleSkin.PEACH -> {
                     repeat(5) {
