@@ -1,7 +1,9 @@
 package com.bettertick.ui.screens.custom
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -49,6 +54,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -76,13 +82,33 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** Browsing a page doesn't mark an arbitrary date as selected. When we come
+ * back, the last edited date is still the target for the week/month switch. */
+internal data class RosterPosition(val anchor: LocalDate, val picked: LocalDate? = null) : java.io.Serializable {
+    companion object {
+        fun focus(date: LocalDate) = RosterPosition(date, date)
+    }
+
+    fun page(weekly: Boolean, step: Int): RosterPosition {
+        if (weekly) return copy(anchor = anchor.plusWeeks(step.toLong()))
+        val month = YearMonth.from(anchor).plusMonths(step.toLong())
+        val day = picked?.takeIf { YearMonth.from(it) == month } ?: anchor.plusMonths(step.toLong())
+        return copy(anchor = day)
+    }
+}
+
 /** The stock template shows one calendar. Switching scale keeps the date in view. */
 @Composable
 internal fun DashboardCalendar(
-    today: LocalDate, tasks: List<Task>, onDay: (LocalDate) -> Unit, onOpenCalendar: () -> Unit
+    today: LocalDate, tasks: List<Task>, onDay: (LocalDate) -> Unit, onOpenCalendar: () -> Unit,
+    sharedPosition: MutableState<RosterPosition>? = null
 ) {
     var week by rememberSaveable { mutableStateOf(false) }
-    var anchor by rememberSaveable(today) { mutableStateOf(today) }
+    val state: MutableState<RosterPosition> = sharedPosition
+        ?: rememberSaveable(today) { mutableStateOf(RosterPosition(today)) }
+    var position by state
+    val anchor = position.anchor
+    fun page(step: Int) { position = position.page(week, step) }
     val month = YearMonth.from(anchor)
     val first = if (week) anchor.minusDays(AppPrefs.dayIndexInWeek(anchor.dayOfWeek).toLong()) else month.atDay(1)
     val count = if (week) 7 else month.lengthOfMonth()
@@ -98,14 +124,14 @@ internal fun DashboardCalendar(
     val arrows: @Composable (Modifier) -> Unit = { modifier ->
         Row(modifier, verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
-                anchor = if (week) anchor.minusWeeks(1) else anchor.minusMonths(1)
+                page(-1)
             }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.ChevronLeft, "이전 $unit", tint = ink)
             }
             Text(title, Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite },
                 color = ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
-                anchor = if (week) anchor.plusWeeks(1) else anchor.plusMonths(1)
+                page(1)
             }, contentAlignment = Alignment.Center) {
                 Icon(Icons.Outlined.ChevronRight, "다음 $unit", tint = ink)
             }
@@ -145,13 +171,16 @@ internal fun DashboardCalendar(
         }
     }
     Spacer(Modifier.height(12.dp))
-    RosterGrid(first, count, today, tasks, onDay)
+    RosterGrid(first, count, today, tasks, onDay = { date ->
+        position = RosterPosition.focus(date)
+        onDay(date)
+    }, picked = position.picked, onPage = ::page)
     HorizontalDivider(color = secondary.copy(alpha = .13f), modifier = Modifier.padding(top = 8.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (today !in first..last) {
+        if (today !in first..last || (position.picked != null && position.picked != today)) {
             Text("오늘", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clip(RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button) { anchor = today }.padding(horizontal = 12.dp, vertical = 14.dp))
+                    .clickable(role = Role.Button) { position = RosterPosition(today) }.padding(horizontal = 12.dp, vertical = 14.dp))
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onOpenCalendar)
@@ -179,7 +208,7 @@ internal fun DashboardWeek(
         else -> "${first.year}년 $range"
     }
     RosterHeader(title, "주", compact, offset) { offset = it }
-    RosterGrid(first, 7, today, tasks, onDay)
+    RosterGrid(first, 7, today, tasks, onDay, onPage = { offset += it })
     Spacer(Modifier.height(10.dp))
     DashboardBalances(date = anchor, today = today, tasks = tasks, onBalances = onBalances, compact = compact)
 }
@@ -192,7 +221,7 @@ internal fun DashboardMonth(
     var offset by rememberSaveable(today) { mutableIntStateOf(0) }
     val month = YearMonth.from(today).plusMonths(offset.toLong())
     RosterHeader("${month.year}년 ${month.monthValue}월", "달", compact, offset) { offset = it }
-    RosterGrid(month.atDay(1), month.lengthOfMonth(), today, tasks, onDay)
+    RosterGrid(month.atDay(1), month.lengthOfMonth(), today, tasks, onDay, onPage = { offset += it })
     val ink = ThemeState.accentColor.readableOn(blockBackground())
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
@@ -278,7 +307,8 @@ private fun rosterDays(tasks: List<Task>, first: LocalDate, count: Int): List<Ro
 
 @Composable
 private fun RosterGrid(
-    first: LocalDate, count: Int, today: LocalDate, tasks: List<Task>, onDay: (LocalDate) -> Unit
+    first: LocalDate, count: Int, today: LocalDate, tasks: List<Task>, onDay: (LocalDate) -> Unit,
+    picked: LocalDate? = null, onPage: (Int) -> Unit
 ) {
     val days = remember(tasks, first, count) { rosterDays(tasks, first, count) }
     val lead = AppPrefs.dayIndexInWeek(first.dayOfWeek)
@@ -291,15 +321,31 @@ private fun RosterGrid(
     val minWidth = with(density) { (11.sp.toDp() * 3 + 6.dp).coerceAtLeast(38.dp) * 7 }
     val scroll = rememberScrollState()
     val overflow = scroll.maxValue
-    LaunchedEffect(first, lead, overflow, minWidth, today) {
+    LaunchedEffect(first, lead, overflow, minWidth, today, picked) {
         if (overflow in 1 until Int.MAX_VALUE) {
             val full = with(density) { minWidth.roundToPx() }
-            val focus = if (days.any { it.date == today }) AppPrefs.dayIndexInWeek(today.dayOfWeek) else lead
+            val target = picked?.takeIf { d -> days.any { it.date == d } } ?: today
+            val focus = if (days.any { it.date == target }) AppPrefs.dayIndexInWeek(target.dayOfWeek) else lead
             val center = (focus + .5f) * full / 7
             scroll.scrollTo((center - (full - overflow) / 2).toInt().coerceIn(0, overflow))
         }
     }
-    Column(Modifier.fillMaxWidth().horizontalScroll(scroll).width(minWidth)) {
+    // Never take horizontal drags away from a wide, pannable grid (large type / half blocks).
+    val turn by rememberUpdatedState(onPage)
+    val pager = if (overflow != 0) Modifier else Modifier.pointerInput(first, count) {
+        var distance = 0f
+        val threshold = 40.dp.toPx()
+        detectHorizontalDragGestures(
+            onDragStart = { distance = 0f },
+            onHorizontalDrag = { _, delta -> distance += delta },
+            onDragEnd = {
+                if (distance <= -threshold) turn(1)
+                else if (distance >= threshold) turn(-1)
+            }
+        )
+    }
+    Column(Modifier.fillMaxWidth().testTag("work-grid").horizontalScroll(scroll, enabled = overflow != 0)
+        .then(pager).width(minWidth)) {
         Row(Modifier.fillMaxWidth()) {
             labels.forEachIndexed { i, label ->
                 Text(label, Modifier.weight(1f).clearAndSetSemantics {}, textAlign = TextAlign.Center,
@@ -315,7 +361,7 @@ private fun RosterGrid(
                 for (index in start..start + 6) {
                     val item = days.getOrNull(index)
                     if (item == null) Spacer(Modifier.weight(1f))
-                    else RosterCell(item, item.date == today, dots, count == 7, onDay, Modifier.weight(1f))
+                    else RosterCell(item, item.date == today, item.date == picked, dots, count == 7, onDay, Modifier.weight(1f))
                 }
             }
         }
@@ -334,7 +380,7 @@ private fun dateInk(day: DayOfWeek, normal: Color, surface: Color) = when (day) 
 
 @Composable
 private fun RosterCell(
-    item: RosterDay, today: Boolean, dots: Boolean, weekly: Boolean, onDay: (LocalDate) -> Unit,
+    item: RosterDay, today: Boolean, picked: Boolean, dots: Boolean, weekly: Boolean, onDay: (LocalDate) -> Unit,
     modifier: Modifier
 ) {
     val date = item.date
@@ -355,11 +401,12 @@ private fun RosterCell(
     Column(
         modifier.testTag("$prefix-$date").clip(RoundedCornerShape(9.dp))
             .clickable(role = Role.Button, onClickLabel = "근무와 일정 보기") { onDay(date) }
-            .clearAndSetSemantics { contentDescription = label }
+            .clearAndSetSemantics { contentDescription = label; selected = picked }
             .heightIn(min = 48.dp).padding(horizontal = 1.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(Modifier.clip(CircleShape).background(if (today) accent else Color.Transparent)
+            .then(if (picked && !today) Modifier.border(1.5.dp, accent, CircleShape) else Modifier)
             .size(with(LocalDensity.current) { 14.sp.toDp() * 2 }), contentAlignment = Alignment.Center) {
             Text(date.dayOfMonth.toString(), fontSize = 14.sp,
                 fontWeight = if (today) FontWeight.Bold else FontWeight.Medium,

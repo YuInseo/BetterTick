@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Task
@@ -57,10 +58,19 @@ internal fun DashboardBalances(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("남은 휴가", Modifier.weight(1f), color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Text("남은 휴가", color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                if (!compact && scale <= 1.25f && workplace != null) {
+                    Text(workplace.name, Modifier.weight(1f).padding(horizontal = 8.dp), color = caption,
+                        fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
             if (!compact && workplace != null) Text(if (date == today) "사용 내역" else "${date.monthValue}월 ${date.dayOfMonth}일 기준",
                 color = caption, fontSize = 13.sp)
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = caption)
+        }
+        if ((compact || scale > 1.25f) && workplace != null) {
+            Text(workplace.name, color = caption, fontSize = 13.sp)
         }
         when {
             workplace == null -> Text("이 날짜에 등록된 근무지가 없어요. 근무지 설정 열기", color = caption, fontSize = 12.sp)

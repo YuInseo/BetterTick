@@ -87,6 +87,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -146,8 +147,10 @@ private class DashData(
     val habits: List<HabitTodayItem>,
     val diary: DiaryEntry?,
     val today: LocalDate,
-    val onShiftDay: (LocalDate) -> Unit,
-    val onBalances: (LocalDate) -> Unit
+    val onShiftDay: (LocalDate, String?) -> Unit,
+    val onBalances: (LocalDate) -> Unit,
+    val primaryRosterId: String? = null,
+    val rosterPosition: MutableState<RosterPosition>? = null
 ) {
     val ctx = DashContext(tasks, lists, habits, diary, today)
 }
@@ -192,8 +195,15 @@ fun CustomTabScreen(
         }
     }
     var periodStart by rememberSaveable(tabId) { mutableStateOf<LocalDate?>(null) }
-    var shiftDay by rememberSaveable(tabId) { mutableStateOf<LocalDate?>(null) }
-    val data = DashData(tasks, lists, habits, diary, today, { shiftDay = it }, onBalances)
+    var shiftRequest by rememberSaveable(tabId) { mutableStateOf<Pair<LocalDate, String?>?>(null) }
+    // Only the first stock calendar follows the header and today's shortcuts. Extra
+    // calendars in a custom layout keep their independent page and zoom level.
+    val primaryRosterId = remember(tab.blocks) {
+        tab.blocks.firstOrNull { it.type == DashBlockType.MINI_CALENDAR && tab.blocks.isRosterPair(it) }?.id
+    }
+    val rosterPosition = rememberSaveable(tabId, primaryRosterId, today) { mutableStateOf(RosterPosition(today)) }
+    val data = DashData(tasks, lists, habits, diary, today, { date, id -> shiftRequest = date to id }, onBalances,
+        primaryRosterId, rosterPosition)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val snackbar = remember { androidx.compose.material3.SnackbarHostState() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -348,7 +358,7 @@ fun CustomTabScreen(
         if (block == null) settingsFor = null
         else BlockSettingsSheet(tab.id, block, lists, data.ctx, tags, onDismiss = { settingsFor = null }) {
             // Live preview: the block exactly as it will look, updating with every change.
-            val preview = DashData(tasks, lists, habits, diary, today, {}, {})
+            val preview = DashData(tasks, lists, habits, diary, today, { _, _ -> }, {})
             DashBlockView(tab, block.copy(collapsed = false), preview, viewModel, onNavigate = {}, onToggle = { _, _ -> })
         }
     }
@@ -391,6 +401,7 @@ fun CustomTabScreen(
             onDismiss = { periodStart = null }, onSave = viewModel::registerPeriod,
             onComplete = { first, last ->
                 periodStart = null
+                rosterPosition.value = RosterPosition.focus(first)
                 scope.launch {
                     snackbar.currentSnackbarData?.dismiss()
                     snackbar.showSnackbar("$first ~ $last 근무를 등록했어요.")
@@ -398,9 +409,9 @@ fun CustomTabScreen(
             }
         )
     }
-    shiftDay?.takeUnless { editing || loadedTasks == null }?.let { day ->
+    shiftRequest?.takeUnless { editing || loadedTasks == null }?.let { (day, id) ->
         DashboardShiftEditor(
-            day = day, tasks = tasks, onDismiss = { shiftDay = null },
+            day = day, tasks = tasks, initialShiftId = id, onDismiss = { shiftRequest = null },
             onOpenTask = { task, date -> openTask = task.id to date },
             onPeriod = { periodStart = day },
             onBalances = onBalances,
@@ -842,14 +853,15 @@ private fun DashBlockView(
 @Composable
 internal fun DashboardRosterBlock(
     block: DashBlock, today: LocalDate, tasks: List<Task>, onDay: (LocalDate) -> Unit,
-    onBalances: (LocalDate) -> Unit, fill: Boolean = false, paired: Boolean = false, onOpenCalendar: () -> Unit
+    onBalances: (LocalDate) -> Unit, fill: Boolean = false, paired: Boolean = false,
+    position: MutableState<RosterPosition>? = null, onOpenCalendar: () -> Unit
 ) {
     val weekly = block.type == DashBlockType.WEEK_SHIFTS
     val heading = block.title.ifBlank { null }
     Card(heading, fill) {
         when {
             paired && weekly -> DashboardBalances(today, today, tasks, onBalances)
-            paired -> DashboardCalendar(today, tasks, onDay, onOpenCalendar)
+            paired -> DashboardCalendar(today, tasks, onDay, onOpenCalendar, position)
             weekly -> DashboardWeek(today, tasks, onDay, onBalances, compact = block.half)
             else -> DashboardMonth(today, tasks, onDay, onOpenCalendar, compact = block.half)
         }
@@ -873,7 +885,10 @@ private fun DashBlockBody(
     val context = androidx.compose.ui.platform.LocalContext.current
     when (block.type) {
         DashBlockType.TODAY -> if (tab.blocks.any { it.type == DashBlockType.WEEK_SHIFTS }) {
-            DashboardToday(block, today, tasks, data.onShiftDay, fill)
+            DashboardToday(block, today, tasks, { date, id ->
+                data.rosterPosition?.value = RosterPosition.focus(date)
+                data.onShiftDay(date, id)
+            }, fill)
         } else Card(heading, fill) {
             val shift = remember(tasks, today) { dashboardShifts(tasks, today).firstOrNull() }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -894,7 +909,7 @@ private fun DashBlockBody(
                     Text(label, color = c.readableOn(bg), fontWeight = FontWeight.Bold,
                         fontSize = 13.sp, textAlign = TextAlign.Center,
                         modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(bg)
-                            .clickable(onClickLabel = "오늘 근무와 휴가 변경") { data.onShiftDay(today) }
+                            .clickable(onClickLabel = "오늘 근무와 휴가 변경") { data.onShiftDay(today, shift.id) }
                             .padding(horizontal = 10.dp, vertical = 8.dp))
                 }
             }
@@ -959,8 +974,9 @@ private fun DashBlockBody(
             }
         }
         DashBlockType.MINI_CALENDAR, DashBlockType.WEEK_SHIFTS ->
-            DashboardRosterBlock(block, today, tasks, data.onShiftDay, data.onBalances, fill,
-                paired = tab.blocks.isRosterPair(block)) { onNavigate("calendar") }
+            DashboardRosterBlock(block, today, tasks, { data.onShiftDay(it, null) }, data.onBalances, fill,
+                paired = tab.blocks.isRosterPair(block),
+                position = data.rosterPosition.takeIf { data.primaryRosterId == block.id }) { onNavigate("calendar") }
         DashBlockType.UPCOMING -> Card(heading ?: "다가오는 일정", fill) {
             val items = remember(tasks, today) {
                 (1L..14L).flatMap { d ->

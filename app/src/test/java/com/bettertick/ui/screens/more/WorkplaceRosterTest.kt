@@ -103,6 +103,13 @@ class WorkplaceRosterTest {
         assertNull(result.rest)
     }
 
+    @Test fun shortcutAndEditorUseDatedLeaveEvenWhenSeriesHasAnOldSuffix() {
+        val series = shift("주간 (병가)", day).copy(repeatRule = "DAILY",
+            leaves = mapOf(day.plusDays(1).toString() to "연차"))
+        val next = upcomingRoster(workplace, listOf(workplace), day, listOf(series))
+        assertEquals(day.plusDays(2), next.work?.date)
+    }
+
     @Test fun upcomingSkipsChildrenCancellationsExpiredSeriesAndUnscheduledDates() {
         val tomorrow = day.plusDays(1)
         val tasks = listOf(
@@ -129,7 +136,7 @@ class WorkplaceRosterTest {
 
     @Test fun clipboardContainsOnlyVisibleDatesKindsAndTimes() {
         val days = roster(
-            shift("야간 (병가)", day, 18).copy(durationMinutes = 900, notes = "비공개",
+            shift("야간 (병가)", day, 18).copy(id = "synthetic-private-id", durationMinutes = 900, notes = "비공개",
                 leaves = mapOf(day.toString() to "병가"), dayShifts = mapOf(day.toString() to "알 수 없는 값")),
             shift("휴무", day.minusDays(1)), shift("회의", day, 16)
         )

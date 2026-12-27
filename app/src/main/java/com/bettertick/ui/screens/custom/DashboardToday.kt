@@ -31,6 +31,11 @@ import com.bettertick.data.model.shiftKind
 import com.bettertick.data.model.shiftKindName
 import com.bettertick.data.model.shiftKindOn
 import com.bettertick.ui.screens.more.leaveName
+import com.bettertick.ui.screens.more.shiftHours
+import com.bettertick.ui.screens.more.UpcomingRosterCards
+import com.bettertick.ui.screens.more.rememberUpcomingRoster
+import com.bettertick.ui.screens.more.workplaceForSchedule
+import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.screens.tasks.components.leaveColor
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.labelFill
@@ -50,10 +55,10 @@ internal fun dashboardShiftIcon(code: String?) = when (code) {
     else -> Icons.Outlined.Add
 }
 
-/** The whole card opens today's editor, including when the roster is empty. */
+/** The top row always opens today. Upcoming shifts are independent tap targets. */
 @Composable
 internal fun DashboardToday(
-    block: DashBlock, today: LocalDate, tasks: List<Task>, onDay: (LocalDate) -> Unit, fill: Boolean = false
+    block: DashBlock, today: LocalDate, tasks: List<Task>, onDay: (LocalDate, String?) -> Unit, fill: Boolean = false
 ) {
     val duties = remember(tasks, today) { dashboardShifts(tasks, today) }
     val shift = duties.firstOrNull()
@@ -104,23 +109,35 @@ internal fun DashboardToday(
             color = caption, fontSize = 13.sp)
     }
     Column(Modifier.fillMaxWidth().then(if (fill) Modifier.fillMaxHeight() else Modifier)
-        .clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(listOf(wash, surface)))
-        .testTag("work-today").clickable(role = Role.Button, onClickLabel = action) { onDay(today) }
-        .padding(16.dp)) {
-        if (stacked) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically) {
-                icon()
-                Icon(Icons.Outlined.ChevronRight, null, tint = caption)
+        .clip(RoundedCornerShape(18.dp)).background(surface)) {
+        Column(Modifier.fillMaxWidth().then(if (fill) Modifier.fillMaxHeight() else Modifier)
+            .background(Brush.horizontalGradient(listOf(wash, surface)))
+            .testTag("work-today").clickable(role = Role.Button, onClickLabel = action) { onDay(today, shift?.id) }
+            .padding(16.dp)) {
+            if (stacked) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    icon()
+                    Icon(Icons.Outlined.ChevronRight, null, tint = caption)
+                }
+                Spacer(Modifier.height(8.dp))
+                details()
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    icon()
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) { details() }
+                    Icon(Icons.Outlined.ChevronRight, null, tint = caption)
+                }
             }
-            Spacer(Modifier.height(8.dp))
-            details()
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                icon()
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) { details() }
-                Icon(Icons.Outlined.ChevronRight, null, tint = caption)
+        }
+        // Half blocks live in an intrinsic-height row. Keep their original compact layout.
+        if (!block.half && !fill) {
+            val workplaces = LeavePrefs.workplaces
+            workplaceForSchedule(workplaces, today)?.let { active ->
+                UpcomingRosterCards(rememberUpcomingRoster(active, workplaces, today, tasks), surface) { day ->
+                    onDay(day.date, day.shifts.firstOrNull()?.taskId)
+                }
             }
         }
     }

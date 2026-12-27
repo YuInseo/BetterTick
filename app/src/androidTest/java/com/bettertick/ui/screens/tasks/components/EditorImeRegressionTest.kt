@@ -83,6 +83,7 @@ import com.bettertick.ui.screens.custom.CustomTabHeader
 import com.bettertick.ui.screens.custom.DashboardPeriodDialog
 import com.bettertick.ui.screens.custom.planDashboardPeriod
 import com.bettertick.ui.screens.custom.DashboardToday
+import com.bettertick.ui.screens.custom.RosterPosition
 import com.bettertick.ui.screens.custom.isRosterPair
 import com.bettertick.ui.screens.custom.DashboardRosterBlock
 import com.bettertick.ui.screens.custom.DashboardShiftEditor
@@ -482,6 +483,7 @@ class EditorImeRegressionTest {
                 exceptions = listOf(blank.toString()))
             val records = mutableStateOf(listOf(series, Task(id = "plan", title = "산책", dueDate = series.dueDate)))
             val editing = mutableStateOf<LocalDate?>(null)
+            var shortcutId: String? = null
             var history: LocalDate? = null
             val todayBlock = DashBlock(type = DashBlockType.TODAY)
             val blocks = listOf(DashBlock(type = DashBlockType.WEEK_SHIFTS), DashBlock(type = DashBlockType.MINI_CALENDAR))
@@ -492,7 +494,7 @@ class EditorImeRegressionTest {
                         CustomTabHeader(tab, false, {}, {})
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                            DashboardToday(todayBlock, today, records.value, { editing.value = it })
+                            DashboardToday(todayBlock, today, records.value, { date, id -> shortcutId = id; editing.value = date })
                             blocks.forEach { block ->
                                 DashboardRosterBlock(block, today, records.value, { editing.value = it }, { history = it },
                                     paired = blocks.isRosterPair(block)) {}
@@ -500,7 +502,8 @@ class EditorImeRegressionTest {
                         }
                     }
                     editing.value?.let { day ->
-                        DashboardShiftEditor(day, records.value, { editing.value = null }, { _, _ -> }, { history = it },
+                        DashboardShiftEditor(day, records.value, { editing.value = null; shortcutId = null }, { _, _ -> }, { history = it },
+                            initialShiftId = shortcutId,
                             onSave = { original, kind, leave ->
                                 val next = dashboardShiftDraft(original, day, kind, leave)
                                 records.value = if (original == null) records.value + next.copy(id = "inserted")
@@ -520,8 +523,18 @@ class EditorImeRegressionTest {
             compose.runOnIdle { assertEquals(today, history) }
             chip("work-mode-month").assertIsSelected()
             chip("work-month-$begin").assertContentDescriptionContains("전병가", substring = true)
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("work-next-rest").fetchSemanticsNodes().isNotEmpty() }
+            chip("work-summary").assertTextContains("테스트 근무지")
             compose.waitForIdle()
             capture("worker_dashboard")
+            chip("work-next-duty").assertTextContains("야간", substring = true).performClick()
+            chip("work-kind-야").assertIsSelected()
+            compose.runOnIdle { assertEquals(begin.plusDays(1), editing.value) }
+            compose.onNodeWithContentDescription("근무 편집 닫기").performClick()
+            chip("work-next-rest").assertTextContains("비번", substring = true).performClick()
+            chip("work-kind-비").assertIsSelected()
+            compose.runOnIdle { assertEquals(begin.plusDays(2), editing.value) }
+            compose.onNodeWithContentDescription("근무 편집 닫기").performClick()
             chip("work-today").performClick()
             chip("work-kind-주").assertIsSelected()
             chip("work-kind-휴").performScrollTo().performClick()
@@ -541,6 +554,8 @@ class EditorImeRegressionTest {
             chip("work-kind-야").performScrollTo().performClick()
             chip("work-leave-후반차").performScrollTo().performClick()
             chip("work-leave-후반차").assertIsSelected()
+            chip("work-shift-summary").assertTextContains("주간 · 전병가 → 야간 · 후반차", substring = true)
+            chip("work-leave-preview").assertTextEquals("이 근무 기준 · 연가 0.5일 (4시간)")
             compose.waitForIdle()
             capture("worker_editor")
             save()
@@ -556,6 +571,7 @@ class EditorImeRegressionTest {
             save()
             chip("work-month-$blank").assertContentDescriptionContains("후병가", substring = true).performScrollTo().performClick()
             chip("work-leave-none").performScrollTo().performClick()
+            chip("work-leave-preview").assertTextContains("후병가 기록을 해제", substring = true)
             save()
             assertTrue(records.value.last().leaves.isEmpty())
             chip("work-month-$blank").performScrollTo().performClick()
@@ -575,6 +591,28 @@ class EditorImeRegressionTest {
             chip("work-month-${begin.plusMonths(1)}").assertExists()
             compose.onNodeWithText("오늘").performScrollTo().performClick()
             chip("work-month-$begin").assertExists()
+
+            // A mixed day must open the advertised duty, not the first (off-duty) row.
+            val tomorrow = today.plusDays(1)
+            val late = Task(id = "late", title = "야간", durationMinutes = 900,
+                dueDate = Timestamp(Date.from(tomorrow.atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant())))
+            compose.runOnIdle {
+                records.value = listOf(dashboardShiftDraft(null, tomorrow, "비", null).copy(id = "off"), late)
+            }
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("work-next-duty").fetchSemanticsNodes().isNotEmpty() }
+            chip("work-next-rest").assertDoesNotExist()
+            chip("work-next-duty").performScrollTo().performClick()
+            chip("work-shift-late").assertIsSelected()
+            chip("work-shift-summary").assertTextContains("18:00–09:00 (다음 날)", substring = true)
+            chip("work-leave-병가").performScrollTo().performClick()
+            chip("work-leave-preview").assertTextEquals("이 근무 기준 · 병가 2일")
+            compose.waitForIdle()
+            capture("worker_overnight")
+            save()
+            compose.runOnIdle {
+                assertTrue(records.value.first().leaves.isEmpty())
+                assertEquals("병가", records.value.last().leaves[tomorrow.toString()])
+            }
         } finally {
             compose.runOnUiThread {
                 prefs.deleteWorkplace(company.id)
@@ -584,6 +622,42 @@ class EditorImeRegressionTest {
                 ThemeState.updateFollowSystemDark(oldFollow)
             }
         }
+    }
+
+    @Test fun workerGridKeepsTheEditedDayWhilePagingAndRefocusesAfterRegistration() {
+        val today = LocalDate.of(2034, 5, 1)
+        val edited = today.withDayOfMonth(28)
+        val calendar = DashBlock(type = DashBlockType.MINI_CALENDAR)
+        val position = mutableStateOf(RosterPosition(today))
+        val opened = mutableListOf<LocalDate>()
+        compose.setContent {
+            BetterTickTheme {
+                Column(Modifier.fillMaxWidth().statusBarsPadding().verticalScroll(rememberScrollState())) {
+                    DashboardRosterBlock(calendar, today, emptyList(), { opened.add(it) }, {},
+                        paired = true, position = position) {}
+                }
+            }
+        }
+        fun node(tag: String) = compose.onNodeWithTag(tag)
+        node("work-month-$edited").performClick()
+        node("work-mode-week").performClick()
+        node("work-week-$edited").assertIsSelected()
+        node("work-grid").performTouchInput { swipeLeft() }
+        node("work-week-${edited.plusWeeks(1)}").assertExists()
+        node("work-grid").performTouchInput { swipeRight() }
+        node("work-week-$edited").assertIsSelected()
+        node("work-mode-month").performClick()
+        node("work-month-$edited").assertIsSelected()
+        node("work-grid").performTouchInput { swipeLeft() }
+        node("work-month-${edited.plusMonths(1)}").assertExists()
+        val first = LocalDate.of(2035, 1, 2)
+        compose.runOnIdle {
+            assertEquals(listOf(edited), opened)
+            position.value = RosterPosition.focus(first)
+        }
+        node("work-month-$first").assertIsSelected()
+        compose.onNodeWithText("오늘").performScrollTo().performClick()
+        node("work-month-$today").assertExists()
     }
 
     @Test fun workerPeriodRequiresBothDatesAndRegistersThroughTheEndDay() {
@@ -645,7 +719,7 @@ class EditorImeRegressionTest {
             androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides large) {
                 BetterTickTheme {
                     Column(Modifier.widthIn(max = 320.dp).statusBarsPadding().verticalScroll(rememberScrollState())) {
-                        DashboardToday(today, day, emptyList(), { opened = it })
+                        DashboardToday(today, day, emptyList(), { date, _ -> opened = date })
                         DashboardRosterBlock(calendar, day, emptyList(), { opened = it }, {}, paired = true) {}
                     }
                 }

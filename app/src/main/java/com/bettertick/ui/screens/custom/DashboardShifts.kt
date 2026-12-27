@@ -9,6 +9,7 @@ import com.bettertick.data.model.isShiftTask
 import com.bettertick.data.model.leaveOn
 import com.bettertick.data.model.normalizeShiftLabel
 import com.bettertick.data.model.occursOn
+import com.bettertick.data.model.recordedLeaveOn
 import com.bettertick.data.model.shiftKind
 import com.bettertick.data.model.shiftKindName
 import com.bettertick.data.model.shiftKindOn
@@ -22,9 +23,7 @@ internal fun dashboardShifts(tasks: List<Task>, day: LocalDate): List<Task> =
         it.parentId.isBlank() && it.dueDate != null && it.occursOn(day) && !it.abandonedOn(day) && it.isShiftTask()
     })
 
-// A repeating title's suffix is not a dated entry in the leave ledger.
-internal fun Task.dashboardLeave(day: LocalDate): String? =
-    if (repeatRule.isNullOrBlank()) leaveOn(day) else leaves[day.toString()]?.takeIf { it.isNotBlank() }
+internal fun Task.dashboardLeave(day: LocalDate): String? = recordedLeaveOn(day)
 
 /** A new day is all-day. Edits keep the original times, exceptions, children and other days. */
 internal fun dashboardShiftDraft(original: Task?, day: LocalDate, kind: String, leave: String?): Task {
