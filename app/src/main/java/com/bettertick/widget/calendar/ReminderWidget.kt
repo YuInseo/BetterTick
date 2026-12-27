@@ -254,7 +254,10 @@ class ReminderWidget : GlanceAppWidget() {
         val week = if (settings.showWeek) 32 + weekday + marks + 10 else 9
         val summary = ceil(18 * scale).toInt().coerceAtLeast(18) + 10
         val fullHeader = 32 + 4 + week + summary
-        val compact = if (fitted) size.height.value < fullHeader + 16 + minRow
+        // Removing the retired shift mark reduces the estimated header height.
+        // Still use the compact header when a full one would leave only one row.
+        val targetRows = if (tasks.size > 1) 2 else 1
+        val compact = if (fitted) size.height.value < fullHeader + 16 + minRow * targetRows
             else sticker != null && size.height < (if (settings.showWeek) 195.dp else 150.dp)
         val short = compact && size.height < 148.dp
         val edge = if (compact) 4 else if (fitted) 8 else 12
