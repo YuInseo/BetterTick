@@ -103,8 +103,10 @@ internal fun QuickDraftEditor(
         if (selected == null && drafts != null) {
             selected = drafts?.find { it.id == draftId }
             if (selected == null) {
-                message("임시 저장한 할 일을 찾지 못했어요.")
-                onClose()
+                withContext(Dispatchers.Main.immediate) {
+                    message("임시 저장한 할 일을 찾지 못했어요.")
+                    onClose()
+                }
             }
         }
     }
@@ -120,21 +122,24 @@ internal fun QuickDraftEditor(
         if (busy) return
         val snapshot = state.snapshot(base)
         busy = true
-        scope.launch {
-            try {
-                if (snapshot != base && snapshot.hasInput()) {
+        // IO may resume on a worker under a custom composition dispatcher. Toast and
+        // navigation callbacks must run on Android's UI thread after persistence.
+        scope.launch(Dispatchers.Main.immediate) {
+            if (snapshot != base && snapshot.hasInput()) {
+                try {
                     withContext(NonCancellable + Dispatchers.IO) { store.save(snapshot) }
-                    if (next == null) message("임시 저장했어요.")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    busy = false
+                    message("임시 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.")
+                    return@launch
                 }
-                if (next == null) onClose() else {
-                    selected = next
-                    picking = false
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                message("임시 저장하지 못했어요. 저장 공간을 확인하고 다시 시도해 주세요.")
-            } finally {
+                if (next == null) message("임시 저장했어요.")
+            }
+            if (next == null) onClose() else {
+                selected = next
+                picking = false
                 busy = false
             }
         }
@@ -144,7 +149,7 @@ internal fun QuickDraftEditor(
         if (busy) return
         val snapshot = state.snapshot(base)
         busy = true
-        scope.launch {
+        scope.launch(Dispatchers.Main.immediate) {
             try {
                 submit(task, base, submissionId)
             } catch (e: CancellationException) {
@@ -258,7 +263,7 @@ private fun QuickDraftList(
             confirmButton = {
                 TextButton(onClick = {
                     deleting = null
-                    scope.launch {
+                    scope.launch(Dispatchers.Main.immediate) {
                         val removed = withContext(Dispatchers.IO) {
                             runCatching { store.remove(target) }.getOrDefault(false)
                         }

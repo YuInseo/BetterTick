@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -28,11 +27,11 @@ import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Search
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -42,7 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -58,7 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.bettertick.ui.theme.ThemeState
-import com.bettertick.ui.theme.labelFill
+import com.bettertick.ui.components.DropdownMenu
 import com.bettertick.ui.theme.readableOn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -70,7 +69,11 @@ private val galleryMonth = DateTimeFormatter.ofPattern("yyyy년 M월", Locale.KO
 private val galleryDate = DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
 private val galleryWeekday = DateTimeFormatter.ofPattern("EEEE", Locale.KOREAN)
 
-private enum class GalleryLayout { MONTH, DATE, ALBUM }
+private enum class GalleryLayout(val label: String, val icon: ImageVector) {
+    MONTH("월별", Icons.Outlined.Photo),
+    DATE("날짜별", Icons.Outlined.CalendarMonth),
+    ALBUM("앨범", Icons.Outlined.PhotoLibrary)
+}
 
 /** Both layouts use the same descending photo list, with month and optional day headers. */
 private fun galleryScrollIndex(photos: List<CalendarPhoto>, id: String, dates: Boolean): Int {
@@ -104,7 +107,7 @@ internal fun CalendarGallery(
     var search by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var details by rememberSaveable { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
+    var menu by remember(photos.isNotEmpty()) { mutableStateOf(false) }
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = collections.firstOrNull { it.key == selectedKey }
     val visible = remember(photos, selected, album.groups, query) {
@@ -124,7 +127,9 @@ internal fun CalendarGallery(
     val palette = ThemeState.palette
     val accent = ThemeState.accentColor.readableOn(palette.background)
     val secondary = palette.textSecondary.readableOn(palette.background)
-    BackHandler(enabled = preview == null && !menu, onBack = back)
+    BackHandler(enabled = preview == null) {
+        if (menu) menu = false else back()
+    }
     val layout = when {
         albumTab && !search -> GalleryLayout.ALBUM
         details -> GalleryLayout.DATE
@@ -189,18 +194,10 @@ internal fun CalendarGallery(
                         }, onClick = onRefresh))
                         if (photos.isNotEmpty()) {
                             add(HeaderAction(HeaderTool.PHOTO_SEARCH) { search = true })
-                            if (!albumTab) add(HeaderAction(HeaderTool.PHOTO_LAYOUT) { menu = true })
+                            add(HeaderAction(HeaderTool.PHOTO_LAYOUT) { menu = true })
                         }
                     }, tint = palette.textPrimary)
-                    if (photos.isNotEmpty() && !albumTab) {
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            DropdownMenuItem(text = { Text(if (details) "월별로 보기" else "날짜별로 보기") },
-                                onClick = {
-                                    switchTo(if (details) GalleryLayout.MONTH else GalleryLayout.DATE)
-                                    menu = false
-                                })
-                        }
-                    }
+                    GalleryLayoutMenu(menu, layout, onDismiss = { menu = false }, onSelect = ::switchTo)
                 }
             }
         }
@@ -254,7 +251,6 @@ internal fun CalendarGallery(
                     else -> GalleryMosaic(visible, indices, album, monthState, Modifier.fillMaxSize(), openPhoto)
                 }
             }
-            if (!search) GalleryTabs(layout, addDate != null, ::switchTo)
         }
     }
     // Leave the grid mounted so closing the viewer returns to the same scroll position.
@@ -400,36 +396,26 @@ private fun GalleryAlbumGrid(
 }
 
 @Composable
-private fun GalleryTabs(layout: GalleryLayout, inCalendar: Boolean, onSelect: (GalleryLayout) -> Unit) {
-    val p = ThemeState.palette
-    val accent = ThemeState.accentColor
-    HorizontalDivider(color = p.divider)
-    Row(Modifier.fillMaxWidth().background(p.surface).padding(horizontal = 18.dp, vertical = 6.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GalleryLayout.entries.forEach { page ->
-            val selected = page == layout
-            val label = when (page) {
-                GalleryLayout.MONTH -> if (inCalendar) "월별" else "사진"
-                GalleryLayout.DATE -> "날짜별"
-                GalleryLayout.ALBUM -> "앨범"
-            }
-            val fill = if (selected) p.labelFill(accent) else p.surface
-            val ink = (if (selected) accent else p.textSecondary).readableOn(fill)
-            Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                .background(fill).selectable(selected = selected, role = Role.Tab, onClick = { onSelect(page) })
-                .padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically) {
-                val glyph = when (page) {
-                    GalleryLayout.MONTH -> Icons.Outlined.Photo
-                    GalleryLayout.DATE -> Icons.Outlined.CalendarMonth
-                    GalleryLayout.ALBUM -> Icons.Outlined.PhotoLibrary
-                }
-                if (LocalDensity.current.fontScale <= 1.1f) {
-                    Icon(glyph, null, Modifier.size(20.dp), tint = ink)
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(label, color = ink, style = MaterialTheme.typography.labelLarge)
-            }
+private fun GalleryLayoutMenu(
+    expanded: Boolean, current: GalleryLayout, onDismiss: () -> Unit, onSelect: (GalleryLayout) -> Unit
+) {
+    val surface = ThemeState.palette.surface
+    val accent = ThemeState.accentColor.readableOn(surface)
+    val normal = ThemeState.palette.textPrimary.readableOn(surface)
+    DropdownMenu(expanded, onDismiss, modifier = Modifier.background(surface).selectableGroup()) {
+        GalleryLayout.entries.forEach { mode ->
+            val checked = mode == current
+            val ink = if (checked) accent else normal
+            DropdownMenuItem(
+                modifier = Modifier.widthIn(min = 168.dp).heightIn(min = 48.dp)
+                    .testTag("gallery-layout-${mode.name}").semantics { selected = checked },
+                text = {
+                    Text(mode.label, color = ink, fontWeight = if (checked) FontWeight.Bold else FontWeight.Normal)
+                },
+                leadingIcon = { Icon(mode.icon, null, tint = ink) },
+                trailingIcon = { if (checked) Icon(Icons.Outlined.Check, null, tint = accent) },
+                onClick = { onDismiss(); onSelect(mode) }
+            )
         }
     }
 }
