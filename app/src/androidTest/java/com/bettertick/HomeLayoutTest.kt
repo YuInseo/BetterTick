@@ -42,6 +42,7 @@ import com.bettertick.ui.components.TickFab
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
 import com.bettertick.ui.screens.calendar.LocalChipShowTime
+import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.screens.calendar.skinFilledChip
 import com.bettertick.ui.screens.calendar.detectCalendarPinch
 import com.bettertick.ui.screens.calendar.components.ScrollableMonthCalendar
@@ -619,6 +620,7 @@ class HomeLayoutTest {
 
     @Test fun reminderWithSubtasksFitsWidgetHost() {
         val day = LocalDate.now()
+        val oldRotation = CalendarPrefs.showReminderRotation
         val oldSkin = ThemeState.styleSkin
         val oldDark = ThemeState.darkTheme
         val oldFollow = ThemeState.followSystemDark
@@ -640,7 +642,14 @@ class HomeLayoutTest {
                     ThemeState.applyTheme(name, accent, false)
                     ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
                 }
-                for ((width, height) in listOf(336 to 286, 260 to 190, 250 to 110)) {
+                // Keep all three shift-on layouts. With the parent hidden, all six
+                // ordinary rows (including four children) must remain reachable.
+                for ((width, height, showRotation) in listOf(
+                    Triple(336, 286, true), Triple(260, 190, true), Triple(250, 110, true),
+                    Triple(336, 286, false)
+                )) {
+                    scenario.onActivity { CalendarPrefs.updateShowReminderRotation(showRotation) }
+                    val expectedCount = if (showRotation) tasks.size else tasks.size - 1
                     val remote = runBlocking {
                         withTimeout(15_000) {
                             ReminderWidget().compose(context, size = DpSize(width.dp, height.dp), state = emptyPreferences())
@@ -681,13 +690,20 @@ class HomeLayoutTest {
                             }
                         }
                     }
-                    capture("widgets_tasks_$height")
+                    capture(if (showRotation) "widgets_tasks_$height" else "widgets_children_only")
                     scenario.onActivity {
                         val list = host.descendants.filterIsInstance<ListView>().first()
-                        assertEquals(tasks.size, list.count)
+                        assertEquals(expectedCount, list.count)
                         val labels = host.descendants.filterIsInstance<android.widget.TextView>()
                             .filter { it.text.toString() == "비" }.toList()
-                        assertTrue("Missing shift label at ${height}dp", labels.any { it.getGlobalVisibleRect(Rect()) })
+                        assertEquals("Shift visibility at ${height}dp", showRotation,
+                            labels.any { it.getGlobalVisibleRect(Rect()) })
+                        if (!showRotation) {
+                            assertTrue("First child must stay visible", list.descendants
+                                .filterIsInstance<android.widget.TextView>().any {
+                                    it.text.toString() == tasks[1].title && it.getGlobalVisibleRect(Rect())
+                                })
+                        }
                         if (height >= 190 && context.resources.configuration.fontScale <= 1.5f) {
                             assertTrue("Room for two tasks at ${height}dp", list.childCount >= 2)
                         }
@@ -702,12 +718,12 @@ class HomeLayoutTest {
                             assertTrue("Clipped label ${text.text} at ${height}dp",
                                 text.getGlobalVisibleRect(visible) && visible.height() + 2 >= minInk)
                         }
-                        list.setSelection(tasks.lastIndex)
+                        list.setSelection(expectedCount - 1)
                     }
                     awaitCondition("Last task unreachable") {
                         var end = false
                         scenario.onActivity {
-                            end = host.descendants.filterIsInstance<ListView>().first().lastVisiblePosition == tasks.lastIndex
+                            end = host.descendants.filterIsInstance<ListView>().first().lastVisiblePosition == expectedCount - 1
                         }
                         end
                     }
@@ -716,6 +732,7 @@ class HomeLayoutTest {
         } finally {
             WidgetServiceLocator.publishTasks(oldTasks)
             instrumentation.runOnMainSync {
+                CalendarPrefs.updateShowReminderRotation(oldRotation)
                 ThemeState.applyStyleSkin(oldSkin)
                 ThemeState.applyTheme(name, accent, oldDark)
                 ThemeState.updateFollowSystemDark(oldFollow)
