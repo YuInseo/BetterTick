@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.bettertick.ui.theme.StyleSkin
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.saturdayInk
 import com.bettertick.ui.theme.sundayInk
 
@@ -21,6 +22,10 @@ internal data class WidgetPalette(
     val saturday: Color = Color(0xFF5E87C9),
     val complete: Color = Color(0xFF35B36A),
 ) {
+    val calendarSelection: Color get() = lerp(background, accent, .19f)
+    val calendarSelectionInk: Color get() = accent.readableOn(calendarSelection)
+    val calendarTodayInk: Color get() = accent.readableOn(background)
+
     fun backdrop(opacity: Int) = background.copy(alpha = opacity.coerceIn(0, 100) / 100f)
 
     // Shift and leave colours were chosen for black. Preserve their hue in light mode.

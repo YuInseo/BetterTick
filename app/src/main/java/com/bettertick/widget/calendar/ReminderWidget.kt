@@ -305,7 +305,7 @@ class ReminderWidget : GlanceAppWidget() {
                                 DayOfWeekRow(pal, fs)
                                 Spacer(GlanceModifier.height(2.dp))
                             }
-                            // Keep two digits inside the 28dp selection circle at enlarged font sizes.
+                            // Keep two digits inside the 28dp selection tile at enlarged font sizes.
                             DatesRow(today, selectedDate, weekDates, pal, minOf(fs, 1.30f / systemScale))
                             if (hasMarks && !compact) {
                                 Spacer(GlanceModifier.height(2.dp))
@@ -519,7 +519,7 @@ class ReminderWidget : GlanceAppWidget() {
                     .clickable(selectDateAction(prevWeek)),
                 contentAlignment = Alignment.Center
             ) {
-                com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_chevron_left, pal.text, (16 * fs).dp)
+                com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_chevron_left, pal.text2, (16 * fs).dp)
             }
             Text(
                 text = "${selectedDate.monthValue}월",
@@ -535,7 +535,7 @@ class ReminderWidget : GlanceAppWidget() {
                     .clickable(selectDateAction(nextWeek)),
                 contentAlignment = Alignment.Center
             ) {
-                com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_chevron_right, pal.text, (16 * fs).dp)
+                com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_chevron_right, pal.text2, (16 * fs).dp)
             }
 
             // Right flex region — + and ⋮ right-aligned.
@@ -550,8 +550,14 @@ class ReminderWidget : GlanceAppWidget() {
                             .clickable(actionStartActivityWithIntent(addIntent)),
                         contentAlignment = Alignment.Center
                     ) {
-                        com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_add,
-                            if (ThemeState.styleSkin.isCozy) pal.accent else pal.text, (20 * fs).dp)
+                        Box(
+                            modifier = GlanceModifier.size(25.dp)
+                                .background(ColorProvider(pal.calendarSelection)).cornerRadius(8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_add,
+                                pal.calendarSelectionInk, (18 * fs).dp)
+                        }
                     }
                     Box(
                         modifier = GlanceModifier
@@ -559,7 +565,7 @@ class ReminderWidget : GlanceAppWidget() {
                             .clickable(actionStartActivityWithIntent(menuToggleIntent)),
                         contentAlignment = Alignment.Center
                     ) {
-                        com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_more, pal.text, (18 * fs).dp)
+                        com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_more, pal.text2, (18 * fs).dp)
                     }
                 }
             }
@@ -631,18 +637,17 @@ class ReminderWidget : GlanceAppWidget() {
                 ) {
                     when {
                         date == selectedDate -> {
-                            // Filled blue circle for the chosen date
                             Box(
                                 modifier = GlanceModifier
                                     .size(28.dp)
-                                    .background(ColorProvider(pal.accent))
-                                    .cornerRadius(14.dp),
+                                    .background(ColorProvider(pal.calendarSelection))
+                                    .cornerRadius(8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = date.dayOfMonth.toString(),
                                     style = TextStyle(
-                                        color = ColorProvider(pal.onAccent),
+                                        color = ColorProvider(pal.calendarSelectionInk),
                                         fontSize = (14 * fs).sp,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -650,15 +655,22 @@ class ReminderWidget : GlanceAppWidget() {
                             }
                         }
                         date == today -> {
-                            // Today (but not selected) — blue text, no background
-                            Text(
-                                text = date.dayOfMonth.toString(),
-                                style = TextStyle(
-                                    color = ColorProvider(pal.accent),
-                                    fontSize = (14 * fs).sp,
-                                    fontWeight = FontWeight.Bold
+                            // A tiny underline distinguishes today from the selected date.
+                            Box(GlanceModifier.size(28.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = date.dayOfMonth.toString(),
+                                    style = TextStyle(
+                                        color = ColorProvider(pal.calendarTodayInk),
+                                        fontSize = (14 * fs).sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 )
-                            )
+                                Box(GlanceModifier.fillMaxSize().padding(bottom = 2.dp),
+                                    contentAlignment = Alignment.BottomCenter) {
+                                    Box(GlanceModifier.width(7.dp).height(2.dp)
+                                        .background(ColorProvider(pal.calendarTodayInk)).cornerRadius(1.dp)) {}
+                                }
+                            }
                         }
                         else -> {
                             // 공휴일·일요일 red, 토요일 blue; days already past fade back.
