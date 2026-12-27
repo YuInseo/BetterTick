@@ -3572,7 +3572,7 @@ class EditorImeRegressionTest {
                     displayName = "샘플", email = "sample@example.com", photoUrl = null, isGoogleUser = false,
                     onBack = {}, onRename = { false }, onSignOutAll = {}, onDeleteAccount = { null },
                     taskSync = status.value,
-                    driveStorage = { Text("드라이브 영역") }
+                    driveStorage = { androidx.compose.material3.Text("드라이브 영역") }
                 )
             }
         }
