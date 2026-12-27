@@ -87,6 +87,32 @@ class HomeLayoutTest {
         ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).use { it.readBytes() }
     }
 
+    private fun scrollFrames(scenario: ActivityScenario<ComponentActivity>, name: String, gesture: () -> Unit) {
+        val durations = java.util.concurrent.ConcurrentLinkedQueue<Long>()
+        val drops = java.util.concurrent.atomic.AtomicInteger()
+        val worker = android.os.HandlerThread("scroll-frame-metrics").apply { start() }
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, dropped ->
+            if (metrics.getMetric(android.view.FrameMetrics.FIRST_DRAW_FRAME) == 0L) {
+                val ns = metrics.getMetric(android.view.FrameMetrics.TOTAL_DURATION)
+                if (ns > 0) durations.add(ns)
+            }
+            drops.addAndGet(dropped)
+        }
+        scenario.onActivity { it.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(worker.looper)) }
+        try {
+            gesture()
+            SystemClock.sleep(250)
+        } finally {
+            scenario.onActivity { it.window.removeOnFrameMetricsAvailableListener(listener) }
+            worker.quitSafely()
+            worker.join(1_000)
+        }
+        val sorted = durations.sorted()
+        val p95 = sorted.getOrNull(kotlin.math.ceil(sorted.size * .95).toInt() - 1) ?: 0L
+        android.util.Log.i("BTScroll", "$name frames=${sorted.size} p95_ms=${p95 / 1_000_000.0} " +
+            "frames_ge_50ms=${sorted.count { it >= 50_000_000L }} dropped_reports=${drops.get()}")
+    }
+
     private fun capture(name: String) {
         shell("screencap -p /data/local/tmp/editor-ui/$name.png")
     }
@@ -423,7 +449,9 @@ class HomeLayoutTest {
             val h = frame.height
             frame.recycle()
             fun swipe(from: Int, to: Int) = shell("input swipe ${w / 2} $from ${w / 2} $to 230")
-            repeat(2) { swipe(h * 8 / 10, h * 3 / 10) }
+            scrollFrames(scenario, "month_vertical") {
+                repeat(2) { swipe(h * 8 / 10, h * 3 / 10) }
+            }
             awaitCondition("month header moves forward with the calendar") {
                 find(automation.rootInActiveWindow) { it.text?.toString() in setOf("2026-02", "2026-03", "2026-04", "2026-05", "2026-06") } != null
             }
@@ -437,6 +465,70 @@ class HomeLayoutTest {
             assertEquals(january, visible.value)
             assertEquals("A one-finger fling is not a pinch", 0, pinchCalls.get())
         }
+    }
+
+    @Test fun longTaskListScrollDoesNotOpenRowActions() {
+        val picked = java.util.concurrent.atomic.AtomicInteger(-1)
+        val date = LocalDate.now().atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val tasks = List(120) { n -> Task(id = "task-scroll-$n", title = "목록 성능 ${n.toString().padStart(3, '0')}",
+            notes = "태그와 시간, **메모**가 함께 있는 예시입니다.", dueDate = Timestamp(Date.from(date)),
+            durationMinutes = 60) }
+        val tags = listOf(Tag(name = "연습", color = "#FFAC38"), Tag(name = "회고", color = "#70AAF3"))
+        ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    BetterTickTheme {
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            Modifier.fillMaxSize().background(DarkBackground).systemBarsPadding()
+                        ) {
+                            items(tasks.size, key = { tasks[it].id }, contentType = { "task" }) { index ->
+                                SwipeableTaskItem(tasks[index], onToggleComplete = {}, onClick = { picked.set(index) },
+                                    onMove = {}, onDelete = {}, onReschedule = {}, resolvedTags = tags)
+                            }
+                        }
+                    }
+                }
+            }
+            bounds("task list starts at first row") { it.text?.toString() == "목록 성능 000" }
+            val frame = requireNotNull(automation.takeScreenshot())
+            val w = frame.width
+            val h = frame.height
+            frame.recycle()
+            scrollFrames(scenario, "tasks_vertical") {
+                repeat(2) { shell("input swipe ${w / 2} ${h * 8 / 10} ${w / 2} ${h * 3 / 10} 230") }
+            }
+            awaitCondition("task list moved beyond first row") {
+                find(automation.rootInActiveWindow) { it.text?.toString() == "목록 성능 000" } == null
+            }
+            assertEquals(-1, picked.get())
+            assertNull(find(automation.rootInActiveWindow) { it.contentDescription?.toString() == "메뉴 닫기" })
+            val next = bounds("a later row can be tapped") {
+                (it.text?.toString()?.removePrefix("목록 성능 ")?.toIntOrNull() ?: -1) > 0 &&
+                    it.isVisibleToUser && it.boundsInScreenCenterWithin(h / 5, h * 4 / 5)
+            }
+            tap(next)
+            awaitCondition("tap still opens a later task") { picked.get() > 0 }
+        }
+    }
+
+    private fun AccessibilityNodeInfo.boundsInScreenCenterWithin(top: Int, bottom: Int): Boolean =
+        Rect().also { getBoundsInScreen(it) }.centerY() in top..bottom
+
+    @Test fun indexedColorsKeepFirstValidTagAndFallBackForMissingLists() {
+        val list = com.bettertick.data.model.TaskList(id = "work", color = "#116688")
+        val bad = Tag(id = "bad", color = "invalid")
+        val blue = Tag(id = "blue", color = "#2244AA")
+        val green = Tag(id = "green", color = "#22AA44")
+        val index = com.bettertick.ui.screens.calendar.CalendarColorIndex(
+            listOf(list, list.copy(color = "#FFFFFF")), listOf(bad, blue, green, bad.copy(color = "#FF0000"))
+        )
+        assertEquals(android.graphics.Color.parseColor(list.color), index.forList("work")?.toArgb())
+        assertNull(index.forList(""))
+        assertNull(index.forList("missing"))
+        assertEquals(android.graphics.Color.parseColor(green.color),
+            index.forTags(listOf("missing", "bad", "green", "blue"))?.toArgb())
+        assertEquals(android.graphics.Color.parseColor(blue.color), index.forTags(listOf("blue", "green"))?.toArgb())
+        assertNull(index.forTags(listOf("bad")))
     }
 
     @Test fun openDiaryFromBottomTabAndKeepEditorInWindow() {

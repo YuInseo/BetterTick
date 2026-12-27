@@ -242,13 +242,10 @@ object CalendarPrefs {
     fun inboxColorValue(): Color = inboxColor?.let { Color(it) } ?: ThemeState.accentColor
     fun noTagColorValue(): Color = noTagColor?.let { Color(it) } ?: ThemeState.accentColor
 
-    /** Base color a task is painted with, according to 색상별. */
-    fun colorFor(task: Task, lists: List<TaskList>, tags: List<Tag>): Color = when (colorBy) {
-        CalendarColorBy.LIST -> if (task.listId.isBlank()) inboxColorValue()
-            else lists.firstOrNull { it.id == task.listId }?.color?.let(::parseColorOrNull) ?: inboxColorValue()
-        CalendarColorBy.TAG -> task.tagIds.firstNotNullOfOrNull { id ->
-            tags.firstOrNull { it.id == id }?.color?.let(::parseColorOrNull)
-        } ?: noTagColorValue()
+    /** Resolve colors against an index built once per list/tag snapshot. */
+    internal fun colorFor(task: Task, index: CalendarColorIndex): Color = when (colorBy) {
+        CalendarColorBy.LIST -> index.forList(task.listId) ?: inboxColorValue()
+        CalendarColorBy.TAG -> index.forTags(task.tagIds) ?: noTagColorValue()
         CalendarColorBy.PRIORITY -> priorityColorFor(task.priority)
     }
 
@@ -275,6 +272,23 @@ fun parseColorOrNull(hex: String): Color? =
     runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrNull()
 
 fun Color.toHex(): String = "#%06X".format(toArgb() and 0xFFFFFF)
+
+/** Keep the first ID match and the order of tags on the task, even with malformed import data. */
+internal class CalendarColorIndex(lists: List<TaskList>, tags: List<Tag>) {
+    private val listColors = index(lists, { it.id }, { it.color })
+    private val tagColors = index(tags, { it.id }, { it.color })
+
+    fun forList(id: String): Color? = if (id.isBlank()) null else listColors[id]
+    fun forTags(ids: List<String>): Color? = ids.firstNotNullOfOrNull(tagColors::get)
+
+    private fun <T> index(items: List<T>, id: (T) -> String, color: (T) -> String): Map<String, Color?> =
+        buildMap(items.size) {
+            items.forEach {
+                val key = id(it)
+                if (!containsKey(key)) put(key, parseColorOrNull(color(it)))
+            }
+        }
+}
 
 /** Resolves the paint color for a task inside calendar views. */
 val LocalTaskColor = compositionLocalOf<(Task) -> Color> { { ThemeState.accentColor } }

@@ -124,8 +124,16 @@ fun SwipeableTaskItem(
     }
 
     val cozyCard = ThemeState.styleSkin.isCozy && rowBackground == DarkBackground
+    val side by remember(task.id, startWidthPx, endWidthPx) { derivedStateOf { offset.compareTo(0f) } }
+    // Keep closed rows out of the extra swipe layer during ordinary vertical scroll.
+    val motion = if (side == 0) Modifier else Modifier.graphicsLayer {
+        val reveal = if (offset < 0f && endWidthPx > 0f) -offset / endWidthPx else 0f
+        alpha = ((.76f - reveal) / .4f).coerceIn(0f, 1f)
+        // An invisible checkbox must not intercept taps on the compact title.
+        translationX = if (alpha == 0f) -size.width else offset
+    }
     Box(
-        modifier = modifier.fillMaxWidth().clipToBounds()
+        modifier = modifier.fillMaxWidth().then(if (side != 0) Modifier.clipToBounds() else Modifier)
             .then(if (cozyCard) Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
                 .clip(RoundedCornerShape(16.dp)) else Modifier)
             .pointerInput(task.id, startWidthPx, endWidthPx) {
@@ -150,7 +158,6 @@ fun SwipeableTaskItem(
         // Button strips under the row; matchParentSize() makes them as tall
         // as the TaskItem sibling (fillMaxHeight collapses inside LazyColumn).
         // Hide the actions when closed so their colours cannot bleed through rounded edges.
-        val side by remember(task.id, startWidthPx, endWidthPx) { derivedStateOf { offset.compareTo(0f) } }
         if (side != 0) Row(Modifier.matchParentSize(), verticalAlignment = Alignment.CenterVertically) {
             if (side < 0) {
                 // Keep the task identifiable beside the actions, even when its metadata slid away.
@@ -184,13 +191,7 @@ fun SwipeableTaskItem(
         }
 
         Box(
-            modifier = Modifier
-                .graphicsLayer {
-                    val reveal = if (offset < 0f && endWidthPx > 0f) -offset / endWidthPx else 0f
-                    alpha = ((.76f - reveal) / .4f).coerceIn(0f, 1f)
-                    // An invisible checkbox must not intercept taps on the compact title.
-                    translationX = if (alpha == 0f) -size.width else offset
-                }
+            modifier = motion
                 .fillMaxWidth()
                 .background(if (cozyCard) DarkCard else rowBackground)
         ) {

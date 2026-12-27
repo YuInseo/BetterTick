@@ -21,6 +21,13 @@ fi
 ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.bettertick.ui.screens.tasks.components.EditorImeRegressionTest,com.bettertick.HomeLayoutTest --build-cache --console=plain
 ui_result=$?
 mkdir -p app/build/reports/ui-regression
+# Diagnostic only: emulator frame timing varies with host load.
+adb logcat -d -s BTScroll:I '*:S' | tee app/build/reports/ui-regression/scroll-frames.txt
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  { echo '### Vertical scroll sample (debug emulator)'; echo '```';
+    grep 'frames=' app/build/reports/ui-regression/scroll-frames.txt || true; echo '```';
+  } >> "$GITHUB_STEP_SUMMARY"
+fi
 adb pull /data/local/tmp/editor-ui/. app/build/reports/ui-regression/ || true
 python3 scripts/emit-ui-snapshots.py
 exit "$ui_result"
