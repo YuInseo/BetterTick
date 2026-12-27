@@ -99,6 +99,8 @@ import com.bettertick.ui.screens.matrix.MatrixQuickAddSheet
 import com.bettertick.ui.screens.matrix.MatrixScreen
 import com.bettertick.ui.screens.matrix.QuadrantEditScreen
 import com.bettertick.ui.screens.more.MoreScreen
+import com.bettertick.ui.screens.more.WorkplaceLeaveScreen
+import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.screens.more.SettingsCategory
 import com.bettertick.ui.screens.more.SettingsCategoryScreen
 import com.bettertick.ui.screens.tags.AddTagScreen
@@ -116,6 +118,23 @@ import com.bettertick.ui.theme.DefaultDueDate
 import com.bettertick.ui.theme.TextTertiary
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+
+@Composable
+internal fun CalendarLeaveButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    if (!LeavePrefs.showScheduleButton) return
+    val surface = ThemeState.palette.surface
+    val accent = ThemeState.accentColor.readableOn(surface)
+    Surface(
+        onClick = onClick, modifier = modifier.size(48.dp),
+        shape = if (ThemeState.styleSkin.isCozy) RoundedCornerShape(18.dp) else CircleShape,
+        color = surface, border = BorderStroke(1.dp, accent.copy(alpha = .2f)), shadowElevation = 2.dp
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_schedule_summary),
+                contentDescription = "휴가 잔여·사용 내역", modifier = Modifier.size(25.dp), tint = accent)
+        }
+    }
+}
 
 @Composable
 internal fun CalendarAddButtons(
@@ -595,6 +614,13 @@ private fun MainContent(
                         onBack = { navController.popBackStack() }
                     )
                 }
+                composable("leave_balance/{date}") { entry ->
+                    val today = LocalDate.now()
+                    val anchor = entry.arguments?.getString("date")?.let { LocalDate.parse(it) } ?: today
+                    val workplace = LeavePrefs.workplaceOn(anchor) ?: LeavePrefs.currentWorkplace
+                    WorkplaceLeaveScreen(workplace, allTasks, today,
+                        onBack = { navController.popBackStack() }, anchor = anchor)
+                }
                 composable("settings_datetime") {
                     com.bettertick.ui.screens.more.DateTimeSettingsScreen(
                         onBack = { navController.popBackStack() },
@@ -872,6 +898,10 @@ private fun MainContent(
                     contentAlignment = Alignment.BottomEnd
                 ) {
                     if (currentRoute == BottomNavItem.Calendar.route) {
+                        CalendarLeaveButton(Modifier.align(Alignment.BottomStart)) {
+                            val day = calendarSelectedDate ?: LocalDate.now()
+                            navController.navigate("leave_balance/$day") { launchSingleTop = true }
+                        }
                         CalendarAddButtons(
                             date = calendarSelectedDate,
                             onAdd = { showTaskInput = true },

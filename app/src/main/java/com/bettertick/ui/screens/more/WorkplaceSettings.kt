@@ -27,6 +27,7 @@ import com.bettertick.data.model.Task
 import com.bettertick.ui.screens.calendar.OptionCard
 import com.bettertick.ui.screens.calendar.OptionNavRow
 import com.bettertick.ui.screens.calendar.OptionPage
+import com.bettertick.ui.screens.calendar.OptionSwitchRow
 import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.readableOn
@@ -39,7 +40,7 @@ import kotlinx.coroutines.delay
 internal val LeaveKinds = listOf("지휴", "특휴", "연차", "병가")
 private val DangerRed = Color(0xFFE5483F)
 
-/** Manage company names and employment dates without exposing retired leave controls. */
+/** Manage companies and open the schedule or recorded leave in the right workplace. */
 @Composable
 fun WorkplacesScreen(
     onBack: () -> Unit,
@@ -48,6 +49,7 @@ fun WorkplacesScreen(
 ) {
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var leaveId by rememberSaveable { mutableStateOf<String?>(null) }
     var scheduleId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val screens = rememberSaveableStateHolder()
@@ -59,6 +61,18 @@ fun WorkplacesScreen(
             val tomorrow = value.plusDays(1).atStartOfDay(now.zone)
             delay(Duration.between(now, tomorrow).toMillis().coerceAtLeast(1L))
         }
+    }
+    leaveId?.let { id ->
+        val company = workplaces.firstOrNull { it.id == id }
+        if (company == null) {
+            LaunchedEffect(id) { leaveId = null }
+        } else {
+            BackHandler { leaveId = null }
+            screens.SaveableStateProvider("leave-$id") {
+                WorkplaceLeaveScreen(company, tasks, today, onBack = { leaveId = null })
+            }
+        }
+        return
     }
     scheduleId?.let { id ->
         val company = workplaces.firstOrNull { it.id == id }
@@ -76,7 +90,8 @@ fun WorkplacesScreen(
     detailId?.let { id ->
         BackHandler { detailId = null }
         screens.SaveableStateProvider(id) {
-            WorkplaceDetailScreen(id = id, onBack = { detailId = null }, onSchedule = { scheduleId = id })
+            WorkplaceDetailScreen(id = id, onBack = { detailId = null }, onSchedule = { scheduleId = id },
+                onLeave = { leaveId = id })
         }
         return
     }
@@ -93,6 +108,7 @@ fun WorkplacesScreen(
                         currentRosterSummary(current, workplaces, today, tasks)
                     }
                     OptionNavRow("근무표 바로 보기", subtitle = summary) { scheduleId = current.id }
+                    OptionNavRow("휴가 잔여·사용 내역", subtitle = "병가 · 연가 · 지휴 · 특휴") { leaveId = current.id }
                 }
             }
             if (others.isNotEmpty()) {
@@ -109,6 +125,14 @@ fun WorkplacesScreen(
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             OptionCard { OptionNavRow("근무지 추가") { adding = true } }
+            OptionCard {
+                OptionSwitchRow(
+                    title = "달력에 휴가 버튼 표시",
+                    subtitle = "달력 왼쪽 아래에서 남은 휴가를 확인해요.",
+                    checked = LeavePrefs.showScheduleButton,
+                    onCheckedChange = LeavePrefs::updateShowScheduleButton
+                )
+            }
         }
     }
 
@@ -126,7 +150,9 @@ fun WorkplacesScreen(
 }
 
 @Composable
-private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit, onSchedule: () -> Unit) {
+private fun WorkplaceDetailScreen(
+    id: String, onBack: () -> Unit, onSchedule: () -> Unit, onLeave: () -> Unit
+) {
     val context = LocalContext.current
     val wp = LeavePrefs.workplaces.firstOrNull { it.id == id }
     if (wp == null) {
@@ -144,7 +170,10 @@ private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit, onSchedule: ()
             OptionNavRow("퇴사일", value = wp.end?.toString() ?: "재직 중") { pickEnd = true }
         }
 
-        OptionCard { OptionNavRow("근무 스케줄", subtitle = "주·야·비·휴 일정 보기와 반복 등록", onClick = onSchedule) }
+        OptionCard {
+            OptionNavRow("근무 스케줄", subtitle = "주·야·비·휴 일정 보기와 반복 등록", onClick = onSchedule)
+            OptionNavRow("휴가 잔여·사용 내역", subtitle = "병가 · 연가 · 지휴 · 특휴", onClick = onLeave)
+        }
 
         if (LeavePrefs.workplaces.size > 1) {
             OptionCard {

@@ -1,0 +1,75 @@
+package com.bettertick.widget.calendar
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceModifier
+import androidx.glance.appwidget.cornerRadius
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import com.bettertick.data.model.SHIFT_KINDS
+import com.bettertick.data.model.Task
+import com.bettertick.data.model.abandonedOn
+import com.bettertick.data.model.forDay
+import com.bettertick.data.model.isShiftTask
+import com.bettertick.data.model.normalizeShiftLabel
+import com.bettertick.data.model.occursOn
+import com.bettertick.data.model.shiftKind
+import com.bettertick.data.model.shiftKindName
+import com.bettertick.data.model.shiftKindOn
+import com.bettertick.ui.theme.readableOn
+import com.bettertick.ui.theme.workShiftColor
+import com.bettertick.widget.theme.WidgetPalette
+import java.time.LocalDate
+
+internal fun Task.isWidgetShift() = dueDate != null && parentId.isBlank() && isShiftTask()
+
+/** Use the day-specific override; a skipped or cancelled occurrence must never claim a chip. */
+internal fun Task.widgetShiftKind(day: LocalDate): String? {
+    if (!isWidgetShift() || abandonedOn(day) || !occursOn(day)) return null
+    val kind = shiftKind(shiftKindOn(day))
+    return if (kind in SHIFT_KINDS || kind == "당직") kind else shiftKind(title)
+}
+
+/** Keep a legacy parenthetical note even when the shift name changes for just this date. */
+internal fun Task.widgetShiftTitle(kind: String): String =
+    shiftKindName(kind) + title.trim().removePrefix(normalizeShiftLabel(title))
+
+/** Reserve the first visible slot for a shift on busy days, preserving all other ordering. */
+internal fun weeklyWidgetTasks(tasks: List<Task>, day: LocalDate): List<Task> {
+    val rows = tasks.asSequence().filter { it.occursOn(day) }.map { it.forDay(day) }
+        .filter { !it.isCompleted && !it.isAbandoned }
+    val (shifts, other) = rows.partition { it.isWidgetShift() }
+    return (shifts + other).take(3)
+}
+
+internal fun WidgetPalette.shiftTint(kind: String): Color =
+    workShiftColor(kind, dark = text.luminance() > background.luminance()) ?: accent
+
+/** Opaque pills stay readable even if the user makes the widget backdrop transparent. */
+@Composable
+internal fun WidgetShiftChip(kind: String, palette: WidgetPalette, scale: Float) {
+    val tint = palette.shiftTint(kind)
+    val fill = tint.copy(alpha = .24f).compositeOver(palette.background)
+    Box(
+        modifier = GlanceModifier.fillMaxWidth().height(15.dp).background(ColorProvider(fill)).cornerRadius(5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = kind.take(1),
+            style = TextStyle(color = ColorProvider(tint.readableOn(fill, 4.6f)), fontSize = (10 * scale).sp,
+                fontWeight = FontWeight.Bold),
+            maxLines = 1
+        )
+    }
+}

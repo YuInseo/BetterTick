@@ -58,6 +58,11 @@ import com.bettertick.data.model.usesWorkPresentation
 import com.bettertick.data.model.leaveOn
 import com.bettertick.data.model.shiftTitleOn
 import com.bettertick.data.model.shiftKindOn
+import com.bettertick.data.model.isShiftTask
+import com.bettertick.ui.screens.calendar.CalendarPrefs
+import com.bettertick.ui.screens.calendar.CalendarColorBy
+import com.bettertick.ui.theme.workShiftColor
+import com.bettertick.ui.theme.workShiftDefault
 import com.bettertick.data.model.shiftDay
 import com.bettertick.ui.components.MarkdownText
 import com.bettertick.ui.theme.labelFill
@@ -446,30 +451,16 @@ fun leaveColor(type: String): Color = when (type) {
     else -> Color(0xFF8E6CEF)
 }
 
-/** Block color of a shift kind: the user's pick (설정 > 일반 > 근무 블록 색상), else the default. */
-fun shiftColor(kind: String): Color? =
-    com.bettertick.ui.screens.tasks.LeavePrefs.shiftColors[kind]?.let { Color(it) } ?: defaultShiftColor(kind)
+fun shiftColor(kind: String): Color? = workShiftColor(kind, ThemeState.isDark)
 
-/** Default per shift kind: 주 orange · 야 indigo · 비 teal · 휴 slate · 당직 pink. */
-fun defaultShiftColor(kind: String): Color? = when (kind) {
-    "주" -> Color(0xFFF2994A)
-    "야" -> Color(0xFF5C6BC0)
-    "비" -> Color(0xFF26A69A)
-    "휴" -> Color(0xFF8A94A6)
-    "당직" -> Color(0xFFE0567A)
-    "일근" -> Color(0xFF26A69A)
-    else -> null
-}
+fun defaultShiftColor(kind: String): Color? = workShiftDefault(kind, ThemeState.isDark)
 
-/** [base] unless [task] is a shift — then the color of what [day] counts as. */
+/** Preserve explicit list/tag/priority choices. Use work colours for ordinary inbox shifts. */
 fun shiftAwareColor(task: Task, day: LocalDate?, base: Color): Color {
-    if (!task.usesWorkPresentation()) return base
-    val kind = task.shiftKindOn(day)
-    if (kind == "주" && ThemeState.isDark && ThemeState.styleSkin.isCozy &&
-        kind !in com.bettertick.ui.screens.tasks.LeavePrefs.shiftColors) {
-        return Color(0xFFB997EB)
-    }
-    return shiftColor(kind) ?: base
+    if (task.parentId.isNotBlank() || !task.isShiftTask()) return base
+    if (CalendarPrefs.colorBy != CalendarColorBy.LIST || task.listId.isNotBlank() ||
+        CalendarPrefs.inboxColor != null) return base
+    return shiftColor(task.shiftKindOn(day)) ?: base
 }
 
 /**
