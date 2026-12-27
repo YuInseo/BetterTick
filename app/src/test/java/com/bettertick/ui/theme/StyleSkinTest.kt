@@ -553,6 +553,24 @@ class StyleSkinTest {
         }
     }
 
+    @Test fun peachSeparatesWarmSurfacesAndBrighterActions() {
+        for (dark in listOf(false, true)) {
+            val skin = StyleSkin.PEACH
+            val p = skin.palette(dark)
+            val accent = requireNotNull(skin.accent(dark))
+            for (surface in listOf(p.background, p.surface, p.card, p.surfaceVariant)) {
+                assertTrue(spread(accent) > spread(surface))
+                assertTrue(contrast(p.textPrimary, surface) >= 4.5)
+            }
+            assertTrue(spread(p.surfaceVariant) > spread(p.card))
+            assertTrue(spread(p.surfaceVariant) > spread(p.background))
+            assertTrue(contrast(p.textSecondary, p.surfaceVariant) >= 4.5)
+            assertTrue(contrast(accent, skin.onAccent(dark)) >= 4.5)
+            val selected = p.labelFill(accent)
+            assertTrue(contrast(accent.readableOn(selected), selected) >= 4.5)
+        }
+    }
+
     private fun spread(c: Color) = maxOf(c.red, c.green, c.blue) - minOf(c.red, c.green, c.blue)
 
     private fun contrast(a: Color, b: Color): Double {
