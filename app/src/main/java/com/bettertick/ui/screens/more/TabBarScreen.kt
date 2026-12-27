@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.Add
@@ -92,6 +93,7 @@ fun tabCatalog(): List<TabItem> = listOf(
     TabItem("more", "설정", "현재 설정을 변경하고 확인하세요.", Icons.Outlined.MoreHoriz),
     TabItem("habits", "습관", "매일 기록하며 꾸준히 이어가세요.", Icons.Outlined.Schedule),
     TabItem("diary", "일기", "매일의 생각과 감정을 기록하세요.", Icons.Outlined.Book),
+    TabItem("pages", "메모", "날짜 없이 페이지와 하위 페이지에 기록하세요.", Icons.Outlined.Description),
     TabItem("money", "가계부", "월급·용돈·지출을 한눈에 관리하세요.", Icons.Outlined.AccountBalanceWallet),
     TabItem("dday", "디데이", "특별한 날을 기억하세요.", Icons.Outlined.Star),
     TabItem("search", "검색", "빠르게 작업을 검색하세요.", Icons.Outlined.Search)

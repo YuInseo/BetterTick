@@ -67,7 +67,6 @@ import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
-import kotlin.math.ceil
 
 /** 위젯 설정 > 글자 크기. */
 private fun fontScale(size: String): Float = when (size) {
@@ -210,30 +209,12 @@ class ReminderWidget : GlanceAppWidget() {
         val context = LocalContext.current
         val systemScale = context.resources.configuration.fontScale
         val scale = fs * systemScale
-        // A ListView otherwise starts the next checkbox even when only a few pixels remain.
-        // Reserve a bounded calendar and split the rest into full, scrollable task rows.
-        val minRow = if (settings.showDetail) (34 * scale).coerceAtLeast(38f) else 34f
-        val weekday = ceil(16 * scale).toInt().coerceAtLeast(16) + 2
-        val marks = if (!hasMarks) 0 else if (shifts) 30 else 10
-        val week = if (settings.showWeek) 32 + weekday + marks + 10 else 9
-        val summary = ceil(18 * scale).toInt().coerceAtLeast(18) + 10
-        val fullHeader = 32 + 4 + week + summary
-        // Still use the compact header when a full one would leave only one row.
-        val targetRows = if (tasks.size > 1) 2 else 1
-        val compact = if (fitted) size.height.value < fullHeader + 16 + minRow * targetRows
-            else sticker != null && size.height < (if (settings.showWeek) 195.dp else 150.dp)
-        val short = compact && size.height < 148.dp
-        val edge = if (compact) 4 else if (fitted) 8 else 12
-        val compactWeek = if (!settings.showWeek) 9 else if (short) 35 else 35 + weekday
-        val headerHeight = if (compact) 32 + compactWeek else fullHeader
-        val available = (size.height.value - edge * 2 - headerHeight).coerceAtLeast(1f)
-        // At large type sizes two inline rows can still fit when two stacked rows cannot.
-        val inlineMin = (22 * scale + 6).coerceAtLeast(36f)
-        val preferInline = tasks.size > 1 && available < 2 * minRow && available >= 2 * inlineMin
-        val rows = if (preferInline) 2 else (available / minRow).toInt().coerceAtLeast(1)
-        val density = context.resources.displayMetrics.density
-        val rowHeight = (ceil(available * density / rows) / density).dp
-        val inlineTime = fitted && (preferInline || rowHeight.value < 35 * scale + 2)
+        val layout = ReminderLayout(size.height.value, scale, settings.showWeek, settings.showDetail,
+            shifts, hasMarks, fitted, tasks.size)
+        val compact = layout.compact
+        val short = layout.short
+        val rowHeight = layout.rowHeight(context.resources.displayMetrics.density).dp
+        val taskScale = if (fitted) minOf(fs, rowHeight.value / (21 * systemScale)) else fs
         // Outer Box stacks the menu overlay on top of the main Column.
         // NOTE: do not set `contentAlignment` on this Box — Glance applies
         // that alignment to every child including the fillMaxSize content
@@ -253,25 +234,22 @@ class ReminderWidget : GlanceAppWidget() {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .padding(vertical = edge.dp)
+                    .padding(vertical = layout.edge.dp)
             ) {
                 val header = GlanceModifier.fillMaxWidth().padding(horizontal = 12.dp)
-                Column(modifier = if (fitted) header.height(headerHeight.dp) else header) {
+                Column(modifier = if (fitted) header.height(layout.header.dp) else header) {
                     HeaderRow(today, selectedDate, pal, fs)
                     if (!compact) Spacer(GlanceModifier.height(if (fitted) 4.dp else if (sticker != null) 5.dp else 8.dp))
                     if (settings.showWeek) {
                         // The week and tasks share the root background, including its opacity.
-                        Column(modifier = if (sticker != null) GlanceModifier.fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = if (compact) 0.dp else 4.dp)
-                            else GlanceModifier.fillMaxWidth()) {
+                        Column(modifier = GlanceModifier.fillMaxWidth()
+                            .padding(horizontal = if (sticker != null) 4.dp else 0.dp,
+                                vertical = if (compact) 0.dp else 2.dp)) {
                             if (!short) {
-                                DayOfWeekRow(pal, fs)
-                                Spacer(GlanceModifier.height(2.dp))
+                                DayOfWeekRow(pal, layout.weekdayScale / systemScale, layout.weekday)
                             }
-                            // In compact mode dates and shifts share the original 32dp row budget.
-                            // This leaves room for two tasks in a 190dp widget, even with shifts.
                             val stacked = compact && shifts
-                            val dateScale = minOf(fs, (if (stacked) 1f else 1.30f) / systemScale)
+                            val dateScale = minOf(fs, (if (stacked) 1.04f else 1.22f) / systemScale)
                             DatesRow(today, selectedDate, weekDates, pal, dateScale, stacked)
                             if (hasMarks && (!compact || shifts)) {
                                 if (!compact) Spacer(GlanceModifier.height(2.dp))
@@ -279,13 +257,8 @@ class ReminderWidget : GlanceAppWidget() {
                                     minOf(fs, 1.04f / systemScale), pal, shifts, compact)
                             }
                         }
-                        Spacer(GlanceModifier.height(if (compact) 3.dp else 5.dp))
                     }
-                    if ((sticker == null && !fitted) || !settings.showWeek) {
-                        Box(modifier = GlanceModifier.fillMaxWidth().height(1.dp)
-                            .background(ColorProvider(pal.text3.copy(alpha = 0.18f)))) {}
-                        Spacer(GlanceModifier.height(8.dp))
-                    }
+                    WidgetDateDivider(pal, layout.dividerGap)
                     if (!compact && (tasks.isNotEmpty() || sticker == null || !settings.showWeek)) {
                         DaySummary(today, selectedDate, tasks, pal, fs)
                         if (!fitted) Spacer(GlanceModifier.height(6.dp))
@@ -297,7 +270,7 @@ class ReminderWidget : GlanceAppWidget() {
                     val holiday = com.bettertick.data.model.KoreanHolidays.name(selectedDate)
                     Column(
                         modifier = (if (sticker != null) GlanceModifier.fillMaxSize()
-                            else GlanceModifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp))
+                            else GlanceModifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = if (short) 3.dp else 10.dp))
                             .clickable(actionStartActivityWithIntent(addIntent)),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -314,7 +287,7 @@ class ReminderWidget : GlanceAppWidget() {
                                 sticker != null -> "${selectedDate.monthValue}월 ${selectedDate.dayOfMonth}일은 할 일이 없어요"
                                 else -> "할 일이 없어요"
                             },
-                            style = TextStyle(color = ColorProvider(pal.text2), fontSize = (12 * fs).sp)
+                            style = TextStyle(color = ColorProvider(pal.text2.readableOn(pal.background)), fontSize = (13 * fs).sp)
                         )
                         if (!short) Spacer(GlanceModifier.height(if (sticker != null && !compact) 7.dp else 4.dp))
                         Text(
@@ -325,7 +298,7 @@ class ReminderWidget : GlanceAppWidget() {
                             },
                             modifier = if (sticker != null && !compact) GlanceModifier.padding(vertical = 6.dp)
                                 else GlanceModifier,
-                            style = TextStyle(color = ColorProvider(pal.accent), fontSize = (if (sticker != null) 12 * fs else 11 * fs).sp, fontWeight = FontWeight.Medium)
+                            style = TextStyle(color = ColorProvider(pal.calendarTodayInk), fontSize = (12 * fs).sp, fontWeight = FontWeight.Medium)
                         )
                     }
                 } else {
@@ -344,7 +317,7 @@ class ReminderWidget : GlanceAppWidget() {
                                     ),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                TaskRow(task, listById, settings.showDetail, pal, fs, selectedDate, settings.isMemo, inlineTime)
+                                TaskRow(task, listById, settings.showDetail, pal, taskScale, selectedDate, settings.isMemo, layout.inlineTime)
                             }
                         }
                     }
@@ -409,7 +382,7 @@ class ReminderWidget : GlanceAppWidget() {
                 text = dayLabel + (holiday?.let { " · $it" } ?: ""),
                 style = TextStyle(
                     color = ColorProvider(if (holiday != null) pal.sunday else pal.text),
-                    fontSize = (12 * fs).sp,
+                    fontSize = (13 * fs).sp,
                     fontWeight = FontWeight.Bold
                 ),
                 maxLines = 1
@@ -419,8 +392,8 @@ class ReminderWidget : GlanceAppWidget() {
                 Text(
                     text = if (left == 0) "모두 완료 ✓" else "${left}개 남음" + if (done > 0) " · ${done}개 완료" else "",
                     style = TextStyle(
-                        color = ColorProvider(if (left == 0) pal.complete else pal.text2),
-                        fontSize = (11 * fs).sp,
+                        color = ColorProvider((if (left == 0) pal.complete else pal.text2).readableOn(pal.background)),
+                        fontSize = (12 * fs).sp,
                         fontWeight = FontWeight.Medium
                     ),
                     maxLines = 1
@@ -491,7 +464,7 @@ class ReminderWidget : GlanceAppWidget() {
                 text = "${selectedDate.monthValue}월",
                 style = TextStyle(
                     color = ColorProvider(pal.text),
-                    fontSize = (15 * fs).sp,
+                    fontSize = (15 * minOf(fs, 1.32f / context.resources.configuration.fontScale)).sp,
                     fontWeight = FontWeight.Bold
                 )
             )
@@ -556,7 +529,7 @@ class ReminderWidget : GlanceAppWidget() {
                     text = today.dayOfMonth.toString(),
                     style = TextStyle(
                         color = ColorProvider(pal.text),
-                        fontSize = 10.sp,
+                        fontSize = (10 * minOf(1f, 1.2f / LocalContext.current.resources.configuration.fontScale)).sp,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -565,8 +538,8 @@ class ReminderWidget : GlanceAppWidget() {
     }
 
     @androidx.compose.runtime.Composable
-    private fun DayOfWeekRow(pal: WidgetPalette, fs: Float) {
-        Row(modifier = GlanceModifier.fillMaxWidth()) {
+    private fun DayOfWeekRow(pal: WidgetPalette, fs: Float, height: Int) {
+        Row(modifier = GlanceModifier.fillMaxWidth().height(height.dp), verticalAlignment = Alignment.CenterVertically) {
             for (i in 0..6) {
                 Box(
                     modifier = GlanceModifier.defaultWeight(),
@@ -578,9 +551,9 @@ class ReminderWidget : GlanceAppWidget() {
                             color = ColorProvider(when (i) {
                                 0 -> pal.sunday
                                 6 -> pal.saturday
-                                else -> pal.text3
-                            }),
-                            fontSize = (11 * fs).sp,
+                                else -> pal.text2
+                            }.readableOn(pal.background)),
+                            fontSize = (12 * fs).sp,
                             fontWeight = FontWeight.Medium
                         )
                     )
@@ -593,14 +566,14 @@ class ReminderWidget : GlanceAppWidget() {
     private fun DatesRow(today: LocalDate, selectedDate: LocalDate, weekDates: List<LocalDate>, pal: WidgetPalette,
         fs: Float, stacked: Boolean
     ) {
-        val numberSize = (if (stacked) 11 else 14) * fs
-        val tile = GlanceModifier.width(28.dp).height(if (stacked) 17.dp else 28.dp)
+        val numberSize = (if (stacked) 13 else 15) * fs
+        val tile = GlanceModifier.width(28.dp).height(if (stacked) STACKED_DATE_HEIGHT.dp else 28.dp)
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             weekDates.forEach { date ->
                 Box(
                     modifier = GlanceModifier
                         .defaultWeight()
-                        .height(if (stacked) 17.dp else 32.dp)
+                        .height(if (stacked) STACKED_DATE_HEIGHT.dp else 32.dp)
                         .clickable(selectDateAction(date)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -652,12 +625,8 @@ class ReminderWidget : GlanceAppWidget() {
                             Text(
                                 text = date.dayOfMonth.toString(),
                                 style = TextStyle(
-                                    color = ColorProvider(when {
-                                        !date.isBefore(today) -> base
-                                        !ThemeState.styleSkin.isCozy -> base.copy(alpha = .45f)
-                                        base == pal.text -> pal.text2
-                                        else -> base
-                                    }),
+                                    color = ColorProvider((if (date.isBefore(today) && base == pal.text) pal.text2
+                                        else base).readableOn(pal.background)),
                                     fontSize = numberSize.sp
                                 )
                             )
@@ -684,11 +653,12 @@ class ReminderWidget : GlanceAppWidget() {
         Row(modifier = GlanceModifier.fillMaxWidth()) {
             weekDates.forEach { date ->
                 Column(
-                    modifier = GlanceModifier.defaultWeight().height(if (compact) 15.dp else if (shifts) 26.dp else 6.dp)
+                    modifier = GlanceModifier.defaultWeight().height(if (compact) SHIFT_CHIP_HEIGHT.dp
+                        else if (shifts) (SHIFT_CHIP_HEIGHT + 8).dp else 6.dp)
                         .clickable(selectDateAction(date)).padding(horizontal = 1.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (shifts) Box(GlanceModifier.fillMaxWidth().height(15.dp), contentAlignment = Alignment.Center) {
+                    if (shifts) Box(GlanceModifier.fillMaxWidth().height(SHIFT_CHIP_HEIGHT.dp), contentAlignment = Alignment.Center) {
                         shiftOn[date]?.let { WidgetShiftChip(it, pal, fs) }
                     }
                     if (shifts && !compact) Spacer(GlanceModifier.height(4.dp))
@@ -794,11 +764,11 @@ class ReminderWidget : GlanceAppWidget() {
                     text = shift?.let { task.widgetShiftTitle(it) } ?: task.title,
                     style = TextStyle(
                         color = ColorProvider(when {
-                            done -> pal.text3
+                            done -> pal.text2.readableOn(pal.background)
                             tint != null -> tint.readableOn(pal.background, 4.6f)
                             else -> pal.text
                         }),
-                        fontSize = (13 * fs).sp,
+                        fontSize = (15 * fs).sp,
                         fontWeight = if (shift == null) FontWeight.Medium else FontWeight.Bold,
                         textDecoration = if (done) androidx.glance.text.TextDecoration.LineThrough else null
                     ),
@@ -809,7 +779,7 @@ class ReminderWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.height(2.dp))
                     Text(
                         text = task.notes.trim(),
-                        style = TextStyle(color = ColorProvider(pal.text2), fontSize = (11 * fs).sp),
+                        style = TextStyle(color = ColorProvider(pal.text2.readableOn(pal.background)), fontSize = (12 * fs).sp),
                         maxLines = 3
                     )
                 }
@@ -823,10 +793,9 @@ class ReminderWidget : GlanceAppWidget() {
                                 text = subtitle,
                                 style = TextStyle(
                                     color = ColorProvider(
-                                        if (isOverdue) WidgetColorValues.red
-                                        else pal.text2
+                                        (if (isOverdue) WidgetColorValues.red else pal.text2).readableOn(pal.background)
                                     ),
-                                    fontSize = (11 * fs).sp
+                                    fontSize = (12 * fs).sp
                                 ),
                                 maxLines = 1
                             )
@@ -860,8 +829,9 @@ class ReminderWidget : GlanceAppWidget() {
                     Spacer(GlanceModifier.width(6.dp))
                     Text(
                         text = subtitle.substringBefore(" – "),
-                        style = TextStyle(color = ColorProvider(if (task.isOverdueNow()) WidgetColorValues.red else pal.text2),
-                            fontSize = (11 * fs).sp),
+                        style = TextStyle(color = ColorProvider(
+                            (if (task.isOverdueNow()) WidgetColorValues.red else pal.text2).readableOn(pal.background)),
+                            fontSize = (12 * fs).sp),
                         maxLines = 1
                     )
                 }
@@ -871,8 +841,8 @@ class ReminderWidget : GlanceAppWidget() {
                 Text(
                     text = listName,
                     style = TextStyle(
-                        color = ColorProvider(pal.text3),
-                        fontSize = (10 * fs).sp
+                        color = ColorProvider(pal.text2.readableOn(pal.background)),
+                        fontSize = (11 * fs).sp
                     ),
                     maxLines = 1
                 )

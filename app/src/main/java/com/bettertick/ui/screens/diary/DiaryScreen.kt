@@ -67,6 +67,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Delete
@@ -166,6 +167,7 @@ private fun Modifier.diaryKeyboardViewport(): Modifier {
 @Composable
 fun DiaryScreen(
     viewModel: DiaryViewModel = hiltViewModel(),
+    onPages: (() -> Unit)? = null,
     onQuickAdd: () -> Unit
 ) {
     val selectedDate by viewModel.selectedDate.collectAsState()
@@ -176,7 +178,7 @@ fun DiaryScreen(
     val saveError by viewModel.saveError.collectAsState()
     DiaryPage(selectedDate, currentEntry, entriesMap, draftContent, if (draftContent == null) 0 else viewModel.draftMood(), saveError,
         viewModel::saveDraft, viewModel::saveEntry, viewModel::selectDate, viewModel::deleteDraft,
-        viewModel::deleteCurrentEntry, onQuickAdd)
+        viewModel::deleteCurrentEntry, onQuickAdd, onPages)
 }
 
 // On short screens let the date and mood controls scroll before they displace the editor.
@@ -203,7 +205,8 @@ internal fun DiaryPage(
     selectDate: (LocalDate) -> Unit,
     deleteDraft: () -> Unit,
     deleteCurrentEntry: () -> Unit,
-    onQuickAdd: () -> Unit
+    onQuickAdd: () -> Unit,
+    onPages: (() -> Unit)? = null
 ) {
     val skin = ThemeState.styleSkin
     val cozy = skin.isCozy
@@ -306,6 +309,9 @@ internal fun DiaryPage(
                     val sticker = Modifier.padding(start = 8.dp)
                     DiaryBunny(skin, if (compact) sticker.size(68.dp, 38.dp) else sticker.size(94.dp, 52.dp))
                 }
+            }
+            if (onPages != null && !typing) IconButton(onClick = onPages) {
+                Icon(Icons.Outlined.Description, "메모 페이지", tint = SkinHeaderInk)
             }
             if (cozy && !typing) IconButton(onClick = onQuickAdd) {
                 Icon(Icons.Outlined.Add, contentDescription = "할 일 추가", tint = accent)

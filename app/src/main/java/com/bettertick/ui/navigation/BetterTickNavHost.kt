@@ -246,6 +246,7 @@ internal fun tabRouteFor(tabId: String): String? = when (tabId) {
     "pomodoro" -> BottomNavItem.Focus.route
     "habits" -> BottomNavItem.Habits.route
     "diary" -> BottomNavItem.Diary.route
+    "pages" -> BottomNavItem.Pages.route
     "money" -> BottomNavItem.Money.route
     "more" -> BottomNavItem.More.route
     else -> if (tabId.startsWith(com.bettertick.ui.screens.custom.CustomTabsPrefs.ID_PREFIX) &&
@@ -368,6 +369,8 @@ private fun MainContent(
     var showTaskInput by remember { mutableStateOf(false) }
     var showOverflowSheet by remember { mutableStateOf(false) }
     var calendarSelectedDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
+    var galleryVisible by remember { mutableStateOf(false) }
+    var editingPage by remember { mutableStateOf(false) }
     val calendarPhotoRequests = remember {
         kotlinx.coroutines.flow.MutableSharedFlow<java.time.LocalDate>(extraBufferCapacity = 1)
     }
@@ -469,6 +472,10 @@ private fun MainContent(
                         scope.launch { drawerState.close() }
                         navController.navigate("search")
                     },
+                    onPagesClick = {
+                        scope.launch { drawerState.close() }
+                        navController.navigate(BottomNavItem.Pages.route) { launchSingleTop = true }
+                    },
                     onSettingsClick = {
                         scope.launch { drawerState.close() }
                         navController.openMainTab(BottomNavItem.More.route)
@@ -512,7 +519,7 @@ private fun MainContent(
         Scaffold(
             containerColor = DarkBackground,
             bottomBar = {
-                if (isTabRoute) {
+                if (isTabRoute && !(currentRoute == BottomNavItem.Pages.route && editingPage)) {
                     val accent = MaterialTheme.colorScheme.primary
                     val catalog = remember(com.bettertick.ui.screens.custom.CustomTabsPrefs.tabs) { tabCatalog() }
                     val allUserItems = remember(tabBarConfig, catalog) {
@@ -615,6 +622,7 @@ private fun MainContent(
                     CalendarScreen(
                         onSelectedDateChanged = { calendarSelectedDate = it },
                         photoRequests = calendarPhotoRequests,
+                        onGalleryVisible = { galleryVisible = it },
                         onOpenViewOptions = { navController.navigate("calendar_options") }
                     )
                 }
@@ -737,7 +745,21 @@ private fun MainContent(
                     HabitsScreen()
                 }
                 composable(BottomNavItem.Diary.route) {
-                    DiaryScreen(onQuickAdd = { showTaskInput = true })
+                    DiaryScreen(
+                        onPages = { navController.navigate(BottomNavItem.Pages.route) { launchSingleTop = true } },
+                        onQuickAdd = { showTaskInput = true }
+                    )
+                }
+                composable(BottomNavItem.Pages.route) {
+                    authViewModel.userId?.let { owner ->
+                        androidx.compose.runtime.key(owner) {
+                            com.bettertick.ui.screens.pages.MemoPagesScreen(
+                                ownerId = owner,
+                                onBack = { navController.popBackStack() },
+                                onEditing = { editingPage = it }
+                            )
+                        }
+                    }
                 }
                 composable(CUSTOM_TAB_ROUTE) { entry ->
                     com.bettertick.ui.screens.custom.CustomTabScreen(
@@ -879,6 +901,8 @@ private fun MainContent(
             // 습관 탭은 자체 '습관 추가' 플로팅 버튼이 같은 자리에 있어 제외.
             // 오른쪽 아래, 하단 네비게이션 바 바로 위에 떠 있는 플로팅 버튼.
             if (isTabRoute && currentRoute != "more" &&
+                currentRoute != BottomNavItem.Pages.route &&
+                !(currentRoute == BottomNavItem.Calendar.route && galleryVisible) &&
                 currentRoute != BottomNavItem.Habits.route &&
                 !(currentRoute == BottomNavItem.Diary.route && com.bettertick.ui.theme.ThemeState.styleSkin.isCozy) &&
                 currentRoute != BottomNavItem.Money.route &&
