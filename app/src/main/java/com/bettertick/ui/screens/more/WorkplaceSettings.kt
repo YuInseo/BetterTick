@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bettertick.data.model.Task
 import com.bettertick.ui.screens.calendar.OptionCard
 import com.bettertick.ui.screens.calendar.OptionNavRow
 import com.bettertick.ui.screens.calendar.OptionPage
@@ -36,14 +37,30 @@ private val DangerRed = Color(0xFFE5483F)
 
 /** Manage company names and employment dates without exposing retired leave controls. */
 @Composable
-fun WorkplacesScreen(onBack: () -> Unit) {
+fun WorkplacesScreen(
+    onBack: () -> Unit,
+    tasks: List<Task> = emptyList(),
+    onRegisterShifts: (suspend (List<Task>) -> Unit)? = null
+) {
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var scheduleOpen by rememberSaveable { mutableStateOf(false) }
 
     val screens = rememberSaveableStateHolder()
     detailId?.let { id ->
-        BackHandler { detailId = null }
-        screens.SaveableStateProvider(id) { WorkplaceDetailScreen(id = id, onBack = { detailId = null }) }
+        val company = LeavePrefs.workplaces.firstOrNull { it.id == id }
+        BackHandler { if (scheduleOpen) scheduleOpen = false else detailId = null }
+        if (scheduleOpen && company != null) {
+            screens.SaveableStateProvider("schedule-$id") {
+                WorkplaceScheduleScreen(company, LeavePrefs.workplaces, tasks,
+                    onBack = { scheduleOpen = false }, onRegister = onRegisterShifts)
+            }
+        } else {
+            screens.SaveableStateProvider(id) {
+                WorkplaceDetailScreen(id = id, onBack = { detailId = null; scheduleOpen = false },
+                    onSchedule = { scheduleOpen = true })
+            }
+        }
         return
     }
 
@@ -88,7 +105,7 @@ fun WorkplacesScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit) {
+private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit, onSchedule: () -> Unit) {
     val context = LocalContext.current
     val wp = LeavePrefs.workplaces.firstOrNull { it.id == id }
     if (wp == null) {
@@ -105,6 +122,8 @@ private fun WorkplaceDetailScreen(id: String, onBack: () -> Unit) {
             OptionNavRow("근무 시작일", value = wp.start?.toString() ?: "설정 안 함") { pickStart = true }
             OptionNavRow("퇴사일", value = wp.end?.toString() ?: "재직 중") { pickEnd = true }
         }
+
+        OptionCard { OptionNavRow("근무 스케줄", subtitle = "주·야·비·휴 일정 보기와 반복 등록", onClick = onSchedule) }
 
         if (LeavePrefs.workplaces.size > 1) {
             OptionCard {

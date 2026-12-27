@@ -238,6 +238,19 @@ class TaskRepository @Inject constructor(
         return docRef.id
     }
 
+    /** One explicit workplace registration produces a whole cycle or nothing. */
+    internal suspend fun addWorkplaceShifts(tasks: List<Task>) {
+        require(tasks.size in 1..31 && tasks.all { it.id.isEmpty() })
+        val collection = firestoreProvider.tasksCollection()
+        val batch = collection.firestore.batch()
+        tasks.forEach { task ->
+            val ref = collection.document()
+            batch.set(ref, task.copy(id = ref.id))
+        }
+        batch.commit().await()
+        refreshWidget()
+    }
+
     /** Confirm that the overlay's write is visible on this device before closing it.
      * Waiting for set().await() instead would leave an offline user stuck in the sheet. */
     suspend fun saveOverlayTask(task: Task, id: String) {

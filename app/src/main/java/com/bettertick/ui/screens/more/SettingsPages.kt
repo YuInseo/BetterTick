@@ -317,10 +317,12 @@ enum class SettingsCategory(val route: String, val title: String) {
 internal fun SettingsCategoryScreen(
     category: SettingsCategory,
     onBack: () -> Unit,
-    onOpenLeave: (String, java.time.LocalDate) -> Unit = { _, _ -> }
+    onOpenLeave: (String, java.time.LocalDate) -> Unit = { _, _ -> },
+    workplaceTasks: List<com.bettertick.data.model.Task> = emptyList(),
+    onRegisterWorkplaceShifts: (suspend (List<com.bettertick.data.model.Task>) -> Unit)? = null
 ) {
     when (category) {
-        SettingsCategory.WORKPLACES -> WorkplacesScreen(onBack)
+        SettingsCategory.WORKPLACES -> WorkplacesScreen(onBack, workplaceTasks, onRegisterWorkplaceShifts)
         SettingsCategory.LEAVE -> LeaveOverviewScreen(onBack, onOpenLeave)
         SettingsCategory.PAY -> SalarySettingsScreen(onBack)
         SettingsCategory.VARIABLES -> com.bettertick.ui.screens.tasks.components.NoteVariableSettings(onBack)
