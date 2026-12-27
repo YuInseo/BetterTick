@@ -130,6 +130,7 @@ class QuickMemoActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             BetterTickTheme {
+                com.bettertick.update.ProtectEditFromUpdate()
                 val vm: QuickMemoViewModel = hiltViewModel()
                 Dialog(
                     onDismissRequest = { finish() },

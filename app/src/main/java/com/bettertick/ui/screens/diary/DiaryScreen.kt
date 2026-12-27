@@ -229,6 +229,7 @@ internal fun DiaryPage(
     var textContent by remember(selectedDate) { mutableStateOf(currentEntry?.content.orEmpty()) }
     var selectedMood by remember(selectedDate) { mutableIntStateOf(currentEntry?.mood ?: 0) }
     var hasUnsaved by remember(selectedDate) { mutableStateOf(false) }
+    if (hasUnsaved) com.bettertick.update.ProtectEditFromUpdate()
     var confirmDelete by remember(selectedDate) { mutableStateOf(false) }
 
     LaunchedEffect(selectedDate, currentEntry) {

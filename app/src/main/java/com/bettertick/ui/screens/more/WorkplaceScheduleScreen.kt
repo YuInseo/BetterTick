@@ -25,9 +25,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,10 +75,9 @@ internal fun rememberUpcomingRoster(
     workplace: Workplace, workplaces: List<Workplace>, today: LocalDate, tasks: List<Task>
 ): UpcomingRoster {
     val lookupKey = remember(workplace, workplaces, today, tasks) { Any() }
-    val upcoming by key(lookupKey) {
-        produceState(UpcomingRoster()) {
-            value = withContext(Dispatchers.Default) { upcomingRoster(workplace, workplaces, today, tasks) }
-        }
+    var upcoming by remember(lookupKey) { mutableStateOf(UpcomingRoster()) }
+    LaunchedEffect(lookupKey) {
+        upcoming = withContext(Dispatchers.Default) { upcomingRoster(workplace, workplaces, today, tasks) }
     }
     return upcoming
 }
@@ -120,6 +118,7 @@ internal fun WorkplaceScheduleScreen(
     var startKey by rememberSaveable { mutableStateOf<String?>(null) }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf(false) }
+    if (pending) com.bettertick.update.ProtectEditFromUpdate()
     val scope = rememberCoroutineScope()
 
     // OptionPage draws its own surfaces. The host can still supply black LocalContentColor in dark mode.

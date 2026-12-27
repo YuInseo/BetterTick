@@ -950,6 +950,7 @@ internal fun WorkStartPickerDialog(
     clearLabel: String? = null,
     onClear: (() -> Unit)? = null
 ) {
+    com.bettertick.update.ProtectEditFromUpdate()
     val state = androidx.compose.material3.rememberDatePickerState(
         initialSelectedDateMillis = initial?.atStartOfDay(java.time.ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
     )
@@ -985,6 +986,7 @@ private fun koDow(d: DayOfWeek): String = "월화수목금토일"[d.value - 1].t
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun RedDayPickerDialog(onDismiss: () -> Unit, onPick: (java.time.LocalDate) -> Unit) {
+    com.bettertick.update.ProtectEditFromUpdate()
     val state = androidx.compose.material3.rememberDatePickerState()
     val picked = state.selectedDateMillis?.let {
         java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneOffset.UTC).toLocalDate()
@@ -1034,6 +1036,7 @@ private fun LeaveDaysDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int?) -> Unit
 ) {
+    com.bettertick.update.ProtectEditFromUpdate()
     var text by remember { mutableStateOf(initial?.takeIf { zeroIsAllowance || it > 0 }?.toString() ?: "") }
     val value = text.toIntOrNull()
     val valid = text.isEmpty() || (value != null && value in 0..365)

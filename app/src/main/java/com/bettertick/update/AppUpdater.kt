@@ -18,6 +18,9 @@ import java.net.UnknownHostException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
 /**
@@ -171,7 +174,13 @@ object AppUpdater {
     }
 
     /** True while any activity of ours is started — kept by BetterTickApplication. */
-    @Volatile var isForeground: Boolean = false
+    val isForeground: Boolean get() = InstallWindow.foreground
+
+    // Rotation stops the Activity's polling timer, not a transfer which has already started.
+    internal fun checkWhileOpen(context: Context) {
+        val app = context.applicationContext
+        transfers.launch { run(app, Trigger.APP_OPEN) }
+    }
 
     suspend fun run(
         context: Context,
@@ -256,12 +265,14 @@ object AppUpdater {
             UpdateStatus.Ready(apk, release, automatic)
         }
         val version = prepared.release.versionName
-        val waitForBackground = automatic && canInstallSilently(app)
-        fun mayInstall() = if (automatic) !waitForBackground || !isForeground else manualActive() && isForeground
+        // Once the user has opened the app, all unattended installs go through
+        // the quiet window, including devices that need system confirmation.
+        fun mayInstall() = (!automatic || (!InstallWindow.hasShownUi && canInstallUnattended(app))) &&
+            InstallWindow.mayCommit(automatic, manualActive())
         checkAllowed()
         if (mayInstall()) {
             status.value = UpdateStatus.Preparing(version)
-            if (install(app, prepared.apk, version) {
+            if (install(app, prepared.apk, version, automatic) {
                 coroutineContext.ensureActive()
                 checkAllowed()
                 mayInstall()
@@ -273,23 +284,35 @@ object AppUpdater {
         Outcome.Ready(version)
     }
 
-    /** Only a deferred automatic update may be installed when the app leaves the screen. */
-    suspend fun onAppBackground(context: Context) {
+    /** Revalidate the exact file, preference and editor state after the grace period. */
+    internal suspend fun installPending(context: Context, ready: UpdateStatus.Ready) {
         mutex.withLock {
-            val ready = status.value as? UpdateStatus.Ready ?: return
-            if (!ready.automatic || isForeground) return
+            if (status.value != ready || !ready.automatic || !InstallWindow.mayCommit(true)) return
+            val attempt = currentCoroutineContext().job
             val (apk, release) = ready
             val installed = runCatching {
+                if (!canInstallUnattended(context)) return
                 if (!apk.isFile || !AutoUpdates.read(context).enabled || verify(context, apk, release) != null) {
                     status.compareAndSet(ready, UpdateStatus.Idle)
                     return
                 }
-                install(context, apk, release.versionName) {
-                    !isForeground && status.value == ready && AutoUpdates.read(context).enabled
+                install(context, apk, release.versionName, automatic = true) {
+                    attempt.isActive && InstallWindow.mayCommit(true) && status.value == ready &&
+                        AutoUpdates.read(context).enabled
                 }
             }.onFailure { Log.w(TAG, "deferred install failed", it) }.getOrNull()
             if (installed != false) status.compareAndSet(ready, UpdateStatus.Idle)
         }
+    }
+
+    // Keep Ready accessible in the app when a required background confirmation
+    // would otherwise disappear into a disabled notification channel.
+    private fun canInstallUnattended(context: Context): Boolean {
+        if (canInstallSilently(context)) return true
+        val notifications = context.getSystemService(android.app.NotificationManager::class.java)
+        return notifications != null && notifications.areNotificationsEnabled() &&
+            notifications.getNotificationChannel(AppUpdateWorker.UPDATE_CHANNEL_ID)?.importance !=
+                android.app.NotificationManager.IMPORTANCE_NONE
     }
 
     // A self-update can qualify even if the first APK came from the browser. Android
@@ -369,7 +392,9 @@ object AppUpdater {
      * Without a prompt when allowed ([canInstallSilently]); otherwise
      * [UpdateInstallReceiver] shows the system confirm screen.
      */
-    private fun install(context: Context, apk: File, versionName: String, mayCommit: () -> Boolean): Boolean {
+    private fun install(
+        context: Context, apk: File, versionName: String, automatic: Boolean, mayCommit: () -> Boolean
+    ): Boolean {
         val installer = context.packageManager.packageInstaller
         val params = android.content.pm.PackageInstaller.SessionParams(
             android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
@@ -390,6 +415,7 @@ object AppUpdater {
                 }
                 val intent = Intent(context, UpdateInstallReceiver::class.java)
                     .putExtra(UpdateInstallReceiver.EXTRA_VERSION, versionName)
+                    .putExtra(UpdateInstallReceiver.EXTRA_AUTOMATIC, automatic)
                     .putExtra(UpdateInstallReceiver.EXTRA_SESSION, id)
                 val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
                     (if (Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)

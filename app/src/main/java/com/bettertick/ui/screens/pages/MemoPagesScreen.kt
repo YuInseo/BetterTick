@@ -106,6 +106,7 @@ internal fun MemoPages(
     fun resolve(id: String): Task? = pending[id]?.after ?: byId[id] ?: created?.takeIf { it.id == id }
     val current = path.lastOrNull()?.let(::resolve)
     val editing = current != null
+    if (editing || busy || pending.isNotEmpty()) com.bettertick.update.ProtectEditFromUpdate()
     DisposableEffect(editing) {
         onEditing(editing)
         onDispose { if (editing) onEditing(false) }

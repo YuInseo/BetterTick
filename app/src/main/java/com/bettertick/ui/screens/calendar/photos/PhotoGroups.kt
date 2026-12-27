@@ -142,6 +142,7 @@ private fun EditDialog(
     title: String, edits: PhotoEdits, canSave: Boolean, onDismiss: () -> Unit, onSave: () -> Unit,
     showConflict: Boolean = false, content: @Composable ColumnScope.() -> Unit
 ) {
+    com.bettertick.update.ProtectEditFromUpdate()
     val p = ThemeState.palette
     val accent = ThemeState.accentColor.readableOn(p.surface)
     val busy = edits.progress != null

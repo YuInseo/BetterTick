@@ -29,7 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.mutableStateOf
@@ -78,8 +78,11 @@ internal fun rememberLeaveReport(
         LeavePrefs.redOverrides, LeavePrefs.includeSunday, LeavePrefs.includeSaturday) { Any() }
     val source = remember(workplace.id, tasks, today, rules) { Any() }
     return key(source) {
-        val data by produceState<Pair<com.bettertick.ui.screens.tasks.LeaveLedger, List<LeaveHistoryPeriod>>?>(null) {
-            value = withContext(Dispatchers.Default) {
+        var data by remember {
+            mutableStateOf<Pair<com.bettertick.ui.screens.tasks.LeaveLedger, List<LeaveHistoryPeriod>>?>(null)
+        }
+        LaunchedEffect(Unit) {
+            data = withContext(Dispatchers.Default) {
                 val snapshot = Snapshot.takeSnapshot()
                 try {
                     snapshot.enter {

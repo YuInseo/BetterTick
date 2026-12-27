@@ -36,7 +36,11 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 } ?: return
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                val shown = AppUpdater.isForeground && runCatching { context.startActivity(confirm) }.isSuccess
+                // A delayed result from an automatic install must not open a
+                // confirmation dialog over an editor the user just returned to.
+                val automatic = intent.getBooleanExtra(EXTRA_AUTOMATIC, false)
+                val shown = !automatic && InstallWindow.mayCommit(automatic = false, manualActive = true) &&
+                    runCatching { context.startActivity(confirm) }.isSuccess
                 if (!shown) {
                     notify(
                         context,
@@ -87,6 +91,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
 
     companion object {
         const val EXTRA_SESSION = "com.bettertick.update.SESSION"
+        const val EXTRA_AUTOMATIC = "com.bettertick.update.AUTOMATIC"
         const val EXTRA_VERSION = "com.bettertick.update.VERSION"
         private const val NOTIF_ID = 9001
     }

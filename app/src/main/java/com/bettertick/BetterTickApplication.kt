@@ -19,6 +19,8 @@ import com.bettertick.data.repository.ListRepository
 import com.bettertick.data.repository.TaskRepository
 import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.update.AppUpdateWorker
+import com.bettertick.update.AppUpdater
+import com.bettertick.update.InstallWindow
 import com.bettertick.widget.WidgetServiceLocator
 import com.bettertick.widget.WidgetUpdateWorker
 import com.bettertick.widget.calendar.ReminderWidget
@@ -109,10 +111,13 @@ class BetterTickApplication : Application() {
             .launchIn(appScope)
         // Schedule periodic widget updates
         WidgetUpdateWorker.enqueue(this)
-        // Background app update checks every 6 hours; the app-open check is in
-        // MainActivity. A silent update found on app open installs once the
-        // user leaves the app (see AppUpdater).
+        // Both the worker and foreground checks can finish while an editor is open.
         AppUpdateWorker.createNotificationChannels(this)
+        appScope.launch {
+            InstallWindow.monitor(AppUpdater.updates) { ready ->
+                AppUpdater.installPending(this@BetterTickApplication, ready)
+            }
+        }
         AppUpdateWorker.enqueue(this)
         registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             private var started = 0
@@ -123,13 +128,12 @@ class BetterTickApplication : Application() {
                     runCatching { com.bettertick.ui.screens.custom.MacroEngine.onOpen(this@BetterTickApplication,
                         com.bettertick.ui.screens.custom.TriggerType.APP_OPEN) }
                 }
-                com.bettertick.update.AppUpdater.isForeground = true
+                InstallWindow.foreground = true
             }
             override fun onActivityStopped(activity: android.app.Activity) {
                 started = (started - 1).coerceAtLeast(0)
                 if (started == 0 && !activity.isChangingConfigurations) {
-                    com.bettertick.update.AppUpdater.isForeground = false
-                    appScope.launch { com.bettertick.update.AppUpdater.onAppBackground(this@BetterTickApplication) }
+                    InstallWindow.foreground = false
                 }
             }
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}

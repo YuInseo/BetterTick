@@ -39,8 +39,9 @@ internal fun WeeklyPlanSheet(
     var includeCompleted by remember(filter.showCompleted) { mutableStateOf(filter.showCompleted) }
     val reportFilter = filter.copy(showCompleted = includeCompleted)
     val shown = key(week, tasks, reportFilter) {
-        val plan by produceState<WeeklyPlan?>(null) {
-            value = withContext(Dispatchers.Default) { calculateWeeklyPlan(tasks, week, reportFilter) }
+        var plan by remember { mutableStateOf<WeeklyPlan?>(null) }
+        LaunchedEffect(Unit) {
+            plan = withContext(Dispatchers.Default) { calculateWeeklyPlan(tasks, week, reportFilter) }
         }
         plan
     }

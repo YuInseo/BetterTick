@@ -123,7 +123,7 @@
 
 ### 로컬 실행
 
-**준비:** Android Studio, JDK 17, Android SDK 34
+**준비:** Android Studio, JDK 17, Android SDK 35
 
 ```bash
 git clone https://github.com/YuInseo/BetterTick.git Daydrift
