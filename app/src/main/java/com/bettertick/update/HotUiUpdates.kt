@@ -37,13 +37,16 @@ internal object HotUiUpdates {
     var current by mutableStateOf(Pack())
         private set
 
+    /** The Compose snapshot changes without replacing the Activity or navigation tree. */
+    internal fun applyPack(pack: Pack) { current = pack }
+
     private fun prefs(context: Context) = context.getSharedPreferences("daydrift_hot_ui_v1", Context.MODE_PRIVATE)
 
     fun init(context: Context) {
         val p = prefs(context)
         val raw = p.getString("pack", null) ?: return
         runCatching { parse(raw, p.getLong("revision", 0)) }
-            .onSuccess { current = it }
+            .onSuccess { applyPack(it) }
             .onFailure { Log.w("HotUi", "Cached UI pack rejected", it) }
     }
 
@@ -95,7 +98,7 @@ internal object HotUiUpdates {
             if (!AutoUpdates.allowed(context, trigger)) return@withContext
             // Only publish the in-memory state after durable and atomic cache commit.
             if (p.edit().putString("pack", raw).putLong("revision", revision).commit()) {
-                withContext(NonCancellable + Dispatchers.Main.immediate) { current = pack }
+                withContext(NonCancellable + Dispatchers.Main.immediate) { applyPack(pack) }
             }
         } catch (e: CancellationException) {
             throw e

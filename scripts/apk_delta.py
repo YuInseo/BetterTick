@@ -37,8 +37,34 @@ def build(base, target, patch):
     if patch.stat().st_size >= len(new) * 0.85:
         patch.unlink()
         return None
+    verify_patch(old, new, patch.read_bytes())
     return dict(baseSha256=sha(old), sha256=sha(patch.read_bytes()),
                 size=patch.stat().st_size, name=patch.name)
+
+def verify_patch(old, new, patch):
+    """Reject any non-byte-exact reconstruction before release metadata is published."""
+    if patch[:12] != MAGIC + struct.pack(">Q", len(new)):
+        raise ValueError("Invalid header")
+    pos, written = 12, 0
+    while patch[pos] != 0:
+        op = patch[pos]
+        pos += 1
+        if op == 1:
+            offset, size = struct.unpack_from(">QI", patch, pos)
+            pos += 12
+            block = old[offset:offset + size]
+        elif op == 2:
+            size, = struct.unpack_from(">I", patch, pos)
+            pos += 4
+            block = patch[pos:pos + size]
+            pos += size
+        else:
+            raise ValueError("Invalid operation")
+        if not 1 <= size <= BLOCK or len(block) != size or block != new[written:written + size]:
+            raise ValueError("Invalid reconstructed bytes")
+        written += size
+    if written != len(new) or pos + 1 != len(patch):
+        raise ValueError("Invalid patch length")
 
 def stage(version, target, previous_dir):
     metadata = json.loads(version.read_text())

@@ -311,7 +311,7 @@ object AppUpdater {
                         }
                     }
                 }
-                status.value = prepared.copy(automatic = automatic)
+                status.value = prepared.copy(automatic = automatic || ready?.automatic == true)
                 return@withContext Outcome.Ready(version)
             }
             status.value = UpdateStatus.Preparing(version)

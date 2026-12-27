@@ -268,7 +268,7 @@ internal fun UpdateCard(current: String, status: UpdateStatus, onRequest: () -> 
             val label = if (status.attempt > 1) "다시 연결 중 (${status.attempt}/3)" else "다운로드 준비 중"
             if (percent == null) label to "v${status.version}" else {
                 fun mb(bytes: Long) = String.format(java.util.Locale.KOREA, "%.1f", bytes / 1_000_000.0)
-                (if (status.delta) "변경 부분 받는 중 · $percent%" else "업데이트 받는 중 · $percent%") to "v${status.version} · ${mb(status.bytes)} / ${mb(status.total)} MB"
+                (if (status.delta) "변경 부분 받는 중 · $percent%" else "다운로드 중 · $percent%") to "v${status.version} · ${mb(status.bytes)} / ${mb(status.total)} MB"
             }
         }
         is UpdateStatus.Verifying -> "파일 확인 중" to "v${status.version}"
