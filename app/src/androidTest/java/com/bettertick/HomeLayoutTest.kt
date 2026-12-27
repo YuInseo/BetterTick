@@ -668,13 +668,14 @@ class HomeLayoutTest {
                             host.getLocationOnScreen(origin)
                             host.descendants.filterIsInstance<ListView>().first().getLocationOnScreen(listOrigin)
                         }
-                        // Sample the space above the weekday labels and beside the first shift bar.
+                        // Stay inside the 12dp list padding. At 19dp we can hit the rounded
+                        // checkbox stroke when a shift chip changes the available row height.
                         val expected = WidgetPalette.current().background.toArgb()
                         awaitCondition("The week and task list must share the widget background") {
                             val frame = automation.takeScreenshot() ?: return@awaitCondition false
                             try {
                                 frame.getPixel(origin[0] + host.width / 2, origin[1] + (47 * density).toInt()) == expected &&
-                                    frame.getPixel(origin[0] + (19 * density).toInt(), listOrigin[1] + (12 * density).toInt()) == expected
+                                    frame.getPixel(listOrigin[0] + (8 * density).toInt(), listOrigin[1] + (12 * density).toInt()) == expected
                             } finally {
                                 frame.recycle()
                             }
@@ -684,6 +685,9 @@ class HomeLayoutTest {
                     scenario.onActivity {
                         val list = host.descendants.filterIsInstance<ListView>().first()
                         assertEquals(tasks.size, list.count)
+                        val labels = host.descendants.filterIsInstance<android.widget.TextView>()
+                            .filter { it.text.toString() == "비" }.toList()
+                        assertTrue("Missing shift label at ${height}dp", labels.any { it.getGlobalVisibleRect(Rect()) })
                         if (height >= 190 && context.resources.configuration.fontScale <= 1.5f) {
                             assertTrue("Room for two tasks at ${height}dp", list.childCount >= 2)
                         }

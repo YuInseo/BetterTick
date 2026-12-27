@@ -5,7 +5,6 @@ import androidx.compose.runtime.collectAsState
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
-import android.net.Uri
 import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -18,9 +17,12 @@ import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.actionStartActivity
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionSendBroadcast
-import androidx.glance.appwidget.action.actionStartActivity as actionStartActivityWithIntent
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import com.bettertick.overlay.QuickOverlayReceiver
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.cornerRadius
@@ -66,28 +68,26 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         Log.i("WeeklyCalendarWidget", "provideGlance start id=$id")
-        val cachedTasks = WidgetServiceLocator.tasksCache.value
-        val initialTasks = if (cachedTasks.isNotEmpty()) cachedTasks else
+        val initialTasks = WidgetServiceLocator.tasksCache.initial {
             WidgetServiceLocator.safeLoad(emptyList()) {
                 WidgetServiceLocator.taskRepository.observeAllTasks().first()
             }
-        val cachedLists = WidgetServiceLocator.listsCache.value
-        val initialLists = if (cachedLists.isNotEmpty()) cachedLists else
+        }
+        val initialLists = WidgetServiceLocator.listsCache.initial {
             WidgetServiceLocator.safeLoad(emptyList<TaskList>()) {
                 WidgetServiceLocator.listRepository.observeLists().first()
             }
+        }
 
         provideContent {
             // Follow the live caches — update() only re-runs this composition.
-            val liveTasks by WidgetServiceLocator.tasksCache.collectAsState()
-            val tasks = if (liveTasks.isNotEmpty()) liveTasks else initialTasks
-            val liveLists by WidgetServiceLocator.listsCache.collectAsState()
-            val listById = (if (liveLists.isNotEmpty()) liveLists else initialLists).associateBy { it.id }
+            val liveTasks by WidgetServiceLocator.tasksCache.snapshots.collectAsState()
+            val tasks = liveTasks ?: initialTasks
+            val liveLists by WidgetServiceLocator.listsCache.snapshots.collectAsState()
+            val listById = (liveLists ?: initialLists).associateBy { it.id }
             val state = currentState<Preferences>()
             val today = WidgetDateUtils.today()
-            val anchorDate = state[ANCHOR_DATE_KEY]
-                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                ?: today
+            val anchorDate = displayedWeek(state, today)
             val weekDates = WidgetDateUtils.weekDates(anchorDate)
             val tasksByDate = weekDates.associateWith { weeklyWidgetTasks(tasks, it) }
             CalendarContent(today, anchorDate, weekDates, tasksByDate, listById)
@@ -96,6 +96,9 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
 
     companion object {
         val ANCHOR_DATE_KEY = stringPreferencesKey("weekly_anchor_date")
+
+        internal fun displayedWeek(state: Preferences, today: LocalDate): LocalDate =
+            state[ANCHOR_DATE_KEY]?.let(::parseWeekDate) ?: today
     }
 
     @androidx.compose.runtime.Composable
@@ -137,7 +140,11 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
         val addIntent = Intent(QuickOverlayReceiver.ACTION_QUICK_ADD).apply {
             setClass(context, QuickOverlayReceiver::class.java)
         }
-        val monthName = monthShortName(anchorDate.monthValue)
+        val monthName = weekMonthLabel(anchorDate)
+        val palette = WidgetPalette.current()
+        val scale = context.resources.configuration.fontScale
+        val compact = LocalSize.current.width < 278.dp
+        val monthSize = if (compact && monthName.length > 3) 11f else 14f
 
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
@@ -145,15 +152,20 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
         ) {
             Box(
                 modifier = GlanceModifier
-                    .width(28.dp)
-                    .height(20.dp),
-                contentAlignment = Alignment.CenterStart
+                    .width(40.dp)
+                    .height(28.dp)
+                    .background(ColorProvider(palette.calendarSelection))
+                    .cornerRadius(9.dp)
+                    .semantics { contentDescription = "이번 주로 돌아가기" }
+                    .clickable(selectWeekAction(TODAY_WEEK)),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = anchorDate.monthValue.toString(),
+                    text = "오늘",
+                    maxLines = 1,
                     style = TextStyle(
-                        color = WidgetColors.textPrimary,
-                        fontSize = 12.sp,
+                        color = ColorProvider(palette.calendarSelectionInk),
+                        fontSize = (12 * minOf(1f, 1.30f / scale)).sp,
                         fontWeight = FontWeight.Bold
                     )
                 )
@@ -168,20 +180,18 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
                         modifier = GlanceModifier
                             .width(28.dp)
                             .height(28.dp)
-                            .clickable(
-                                actionStartActivityWithIntent(
-                                    setAnchorIntent(context, prevWeek)
-                                )
-                            ),
+                            .semantics { contentDescription = "이전 주" }
+                            .clickable(selectWeekAction(prevWeek.toString())),
                         contentAlignment = Alignment.Center
                     ) {
                         com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_chevron_left, com.bettertick.widget.theme.WidgetColorValues.textPrimary, 17.dp)
                     }
                     Text(
                         text = monthName,
+                        maxLines = 1,
                         style = TextStyle(
                             color = WidgetColors.textPrimary,
-                            fontSize = 14.sp,
+                            fontSize = (monthSize * minOf(1f, (if (compact) 1f else 1.3f) / scale)).sp,
                             fontWeight = FontWeight.Bold
                         )
                     )
@@ -189,11 +199,8 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
                         modifier = GlanceModifier
                             .width(28.dp)
                             .height(28.dp)
-                            .clickable(
-                                actionStartActivityWithIntent(
-                                    setAnchorIntent(context, nextWeek)
-                                )
-                            ),
+                            .semantics { contentDescription = "다음 주" }
+                            .clickable(selectWeekAction(nextWeek.toString())),
                         contentAlignment = Alignment.Center
                     ) {
                         com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_chevron_right, com.bettertick.widget.theme.WidgetColorValues.textPrimary, 17.dp)
@@ -206,6 +213,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
                     modifier = GlanceModifier
                         .width(28.dp)
                         .height(28.dp)
+                        .semantics { contentDescription = "할 일 추가" }
                         .clickable(actionSendBroadcast(addIntent)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -215,6 +223,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
                     modifier = GlanceModifier
                         .width(20.dp)
                         .height(28.dp)
+                        .semantics { contentDescription = "Daydrift 열기" }
                         .clickable(actionStartActivity<MainActivity>()),
                     contentAlignment = Alignment.Center
                 ) {
@@ -392,18 +401,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
         return runCatching { Color(AndroidColor.parseColor(hex)) }.getOrDefault(fallback)
     }
 
-    private fun monthShortName(month: Int): String {
-        return when (month) {
-            1 -> "Jan"; 2 -> "Feb"; 3 -> "Mar"; 4 -> "Apr"
-            5 -> "May"; 6 -> "Jun"; 7 -> "Jul"; 8 -> "Aug"
-            9 -> "Sep"; 10 -> "Oct"; 11 -> "Nov"; 12 -> "Dec"
-            else -> ""
-        }
-    }
-
-    private fun setAnchorIntent(context: Context, date: LocalDate): Intent =
-        Intent(context, WeeklyCalendarActionDispatcher::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION
-            data = Uri.parse("bettertick://weeklycalendar/anchor/$date")
-        }
+    private fun selectWeekAction(value: String) = actionRunCallback<SelectWidgetWeekAction>(
+        actionParametersOf(SelectWidgetWeekAction.WeekKey to value)
+    )
 }
