@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -26,10 +27,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.bettertick.data.model.*
 import com.bettertick.data.repository.canRemoveDashboardShift
+import com.bettertick.ui.screens.more.shiftHours
+import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.screens.tasks.components.leaveColor
 import com.bettertick.ui.screens.tasks.components.shiftColor
 import com.bettertick.ui.theme.*
@@ -38,24 +44,24 @@ import com.bettertick.util.DateUtils.toLocalDateTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 private val shiftOptions = (SHIFT_KINDS + "당직").distinct()
-private val shiftClock = DateTimeFormatter.ofPattern("HH:mm")
-
-internal fun Task.shiftHours(): String? {
-    val start = dueDate?.toLocalDateTime()?.toLocalTime() ?: return null
-    if (start == LocalTime.MIDNIGHT) return null
-    val end = start.plusMinutes(durationMinutes.toLong())
-    return if (durationMinutes <= 0) start.format(shiftClock)
-    else "${start.format(shiftClock)}–${end.format(shiftClock)}"
-}
 
 private fun leaveCaption(type: String?) = when (type) {
     null -> "휴가 없음"
     "연차" -> "연가"
     else -> type
+}
+
+private fun shiftSelection(kind: String, leave: String?) =
+    listOfNotNull(shiftKindName(kind), leave?.let(::leaveCaption)).joinToString(" · ")
+
+/** One entry's weight. The ledger can merge concurrent entries on the same date. */
+internal fun dashboardLeavePreview(task: Task?, day: LocalDate, type: String): String {
+    val bucket = leaveCaption(leaveAllowanceType(type))
+    val days = formatLeaveDays(LeavePrefs.leaveEntryDays(task, day, type))
+    val hours = if (type in HALF_DAY_LEAVE_TYPES) " (4시간)" else ""
+    return "이 근무 기준 · $bucket ${days}일$hours"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,7 +74,8 @@ internal fun DashboardShiftEditor(
     onBalances: (LocalDate) -> Unit,
     onSave: suspend (original: Task?, kind: String, leave: String?) -> Unit,
     onRemove: suspend (Task) -> Unit,
-    onPeriod: (() -> Unit)? = null
+    onPeriod: (() -> Unit)? = null,
+    initialShiftId: String? = null
 ) {
     // Freeze the selection until dismissal. A sync must not silently replace the task
     // being edited with a different shift (or turn an edit into a new registration).
@@ -78,8 +85,15 @@ internal fun DashboardShiftEditor(
         tasks.filter { it.id !in shiftIds && it.occursOn(day) && !it.abandonedOn(day) }
             .sortedBy { it.dueDate?.toLocalDateTime()?.toLocalTime() }
     }
-    var selectedId by rememberSaveable(day) { mutableStateOf(shifts.firstOrNull()?.id) }
-    val original = shifts.find { it.id == selectedId } ?: shifts.firstOrNull()
+    var selectedId by rememberSaveable(day, initialShiftId) { mutableStateOf(initialShiftId ?: shifts.firstOrNull()?.id) }
+    val original = shifts.find { it.id == selectedId }
+    if (original == null && (selectedId != null || shifts.isNotEmpty())) {
+        // A stale shortcut or a restored draft must never target a different task.
+        AlertDialog(onDismissRequest = onDismiss, title = { Text("근무 일정이 변경됐어요") },
+            text = { Text("근무표에서 해당 날짜를 다시 확인해 주세요.") },
+            confirmButton = { TextButton(onClick = onDismiss) { Text("확인") } })
+        return
+    }
     val hasChildren = remember(tasks, original?.id) {
         original != null && original.id.isNotBlank() && tasks.any { it.parentId == original.id }
     }
@@ -107,6 +121,7 @@ internal fun DashboardShiftEditor(
     var error by remember(day, original?.id) { mutableStateOf<String?>(null) }
     val dirty = kind != originalKind.orEmpty() || leave != originalLeave
     val canSave = dirty && kind in shiftOptions && (kind in WORK_SHIFT_KINDS || leave == null)
+    val selection = shiftSelection(kind, leave)
     var discardAction by remember(day) { mutableStateOf<(() -> Unit)?>(null) }
     fun leaveDraft(action: () -> Unit) {
         if (busy) return
@@ -159,21 +174,23 @@ internal fun DashboardShiftEditor(
         Column(Modifier.fillMaxWidth().weight(1f, fill = false)
             .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(date, modifier = Modifier.semantics { heading() },
-                        style = typography.titleLarge, fontWeight = FontWeight.Bold)
-                    val summary = if (original == null) "새 근무 · 종일" else listOfNotNull(
-                        shiftKindName(originalKind.orEmpty()), originalLeave?.let(::leaveCaption),
-                        hours ?: "종일"
-                    ).joinToString("  ·  ")
-                    Text(summary, color = secondary, style = typography.bodyMedium,
-                        modifier = Modifier.padding(top = 4.dp))
-                }
+                Text(date, modifier = Modifier.weight(1f).semantics { heading() },
+                    style = typography.titleLarge, fontWeight = FontWeight.Bold)
                 IconButton(onClick = { leaveDraft(onDismiss) }, enabled = !busy) {
                     Icon(Icons.Outlined.Close, "근무 편집 닫기", tint = secondary)
                 }
             }
-            Spacer(Modifier.height(16.dp))
+            Text(buildAnnotatedString {
+                if (original != null) append(shiftSelection(originalKind.orEmpty(), originalLeave))
+                else if (!canSave) append("새 근무")
+                if (canSave) {
+                    if (original != null) append(" → ")
+                    withStyle(SpanStyle(color = accent, fontWeight = FontWeight.SemiBold)) { append(selection) }
+                }
+                append("  ·  ${hours ?: "종일"}")
+            }, color = secondary, style = typography.bodyMedium,
+                modifier = Modifier.testTag("work-shift-summary").semantics { liveRegion = LiveRegionMode.Polite })
+            Spacer(Modifier.height(12.dp))
             if (shifts.size > 1) {
                 Text("수정할 근무 선택", style = typography.labelLarge, color = secondary)
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -188,9 +205,7 @@ internal fun DashboardShiftEditor(
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("근무", style = typography.titleMedium, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f).semantics { heading() })
+            EditorHeading("근무") {
                 val scopeHint = listOfNotNull(
                     if (!original?.repeatRule.isNullOrBlank()) "이 날짜만 변경" else null,
                     if (hours != null) "기존 시간 유지" else null
@@ -212,9 +227,8 @@ internal fun DashboardShiftEditor(
                 if (next !in WORK_SHIFT_KINDS && leave != null) confirmRest = next else kind = next
             }
             val showLeave = kind in WORK_SHIFT_KINDS || leave != null
-            Row(Modifier.padding(top = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("휴가", style = typography.titleMedium, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f).semantics { heading() })
+            Spacer(Modifier.height(8.dp))
+            EditorHeading("휴가") {
                 TextButton(onClick = { leaveDraft { onDismiss(); onBalances(day) } }, enabled = !busy,
                     modifier = Modifier.testTag("work-balances"), contentPadding = PaddingValues(horizontal = 2.dp)) {
                     Text("잔여·사용 내역", color = accent)
@@ -226,13 +240,16 @@ internal fun DashboardShiftEditor(
                     error = null
                     leave = choice
                 }
+                val type = leave
                 val hint = when {
-                    kind !in WORK_SHIFT_KINDS -> "이날은 ${leaveCaption(leave)} 기록이 있어요."
-                    leave in HALF_DAY_LEAVE_TYPES -> "${leaveCaption(leave)} · 4시간 (0.5일)"
-                    else -> "전·후병가와 반차는 각각 4시간 (0.5일)"
+                    type == null && originalLeave != null -> "저장하면 이 근무의 ${leaveCaption(originalLeave)} 기록을 해제해요."
+                    type == null -> "전·후병가와 반차는 각각 4시간 (0.5일)"
+                    kind !in WORK_SHIFT_KINDS || type !in SELECTABLE_LEAVE_TYPES ->
+                        "이날은 ${leaveCaption(type)} 기록이 있어요."
+                    else -> dashboardLeavePreview(original, day, type)
                 }
                 Text(hint, color = secondary, style = typography.bodySmall,
-                    modifier = Modifier.padding(top = 8.dp))
+                    modifier = Modifier.padding(top = 8.dp).testTag("work-leave-preview"))
             } else {
                 Text(if (kind.isBlank()) "근무를 선택하면 휴가를 지정할 수 있어요." else "쉬는 날에는 휴가를 차감하지 않아요.",
                     style = typography.bodySmall, color = secondary)
@@ -286,8 +303,6 @@ internal fun DashboardShiftEditor(
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = ThemeState.accentColor,
                 contentColor = ThemeState.onAccentColor.readableOn(ThemeState.accentColor))) {
-            val selection = listOfNotNull(shiftKindName(kind).takeIf { it.isNotBlank() },
-                leave?.let(::leaveCaption)).joinToString(" · ")
             val action = if (original == null) "등록" else "저장"
             Text(when {
                 busy -> "처리 중…"
@@ -342,6 +357,18 @@ internal fun DashboardShiftEditor(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EditorHeading(title: String, action: @Composable () -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+            modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() })
+        Box(Modifier.align(Alignment.CenterVertically).heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
+            action()
+        }
+    }
+}
+
 @Composable
 private fun ShiftKinds(current: String, enabled: Boolean, onSelect: (String) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
@@ -379,15 +406,12 @@ private fun ShiftKinds(current: String, enabled: Boolean, onSelect: (String) -> 
 @Composable
 private fun LeaveChoices(current: String?, enabled: Boolean, working: Boolean, onSelect: (String?) -> Unit) {
     val options: List<String?> = listOf(null) + if (working) SELECTABLE_LEAVE_TYPES else emptyList()
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(DarkSurfaceVariant).padding(4.dp).selectableGroup()) {
+    BoxWithConstraints(Modifier.fillMaxWidth().selectableGroup()) {
         val width = maxWidth.value / LocalDensity.current.fontScale
         val columns = if (!working || width < 150) 1 else if (width < 270) 2 else 3
-        Column {
-            options.chunked(columns).forEachIndexed { index, row ->
-                if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 10.dp),
-                    color = TextSecondary.copy(alpha = .16f))
-                Row(Modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     row.forEach { type ->
                         val color = type?.let(::leaveColor) ?: ThemeState.accentColor
                         ShiftChoice(leaveCaption(type), color, current == type, enabled,
@@ -404,16 +428,19 @@ private fun LeaveChoices(current: String?, enabled: Boolean, working: Boolean, o
 private fun ShiftChoice(
     label: String, tint: Color, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit
 ) {
-    val fill = ThemeState.palette.labelFill(tint)
-    val ink = tint.readableOn(fill)
-    Row(modifier.clip(RoundedCornerShape(12.dp))
-        .then(if (selected) Modifier.background(fill) else Modifier)
+    val palette = ThemeState.palette
+    val fill = if (selected) palette.labelFill(tint)
+        else palette.textPrimary.copy(alpha = if (palette.isDark) .07f else .055f).compositeOver(palette.surface)
+    val ink = (if (selected) tint else palette.textPrimary).readableOn(fill)
+    val shape = RoundedCornerShape(12.dp)
+    Row(modifier.clip(shape).background(fill)
+        .then(if (selected) Modifier.border(1.dp, tint.controlOn(palette.surface), shape) else Modifier)
         .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
         .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically) {
         if (selected) Icon(Icons.Outlined.Check, null, tint = ink, modifier = Modifier.size(16.dp))
-        Text(label, color = if (selected) ink else TextPrimary.readableOn(DarkSurfaceVariant),
+        Text(label, color = ink,
             style = MaterialTheme.typography.labelLarge, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
     }
 }

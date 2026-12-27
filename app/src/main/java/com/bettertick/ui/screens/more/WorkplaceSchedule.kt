@@ -6,7 +6,7 @@ import com.bettertick.data.model.WORK_SHIFT_KINDS
 import com.bettertick.data.model.abandonedOn
 import com.bettertick.data.model.buildShiftTasks
 import com.bettertick.data.model.isShiftTask
-import com.bettertick.data.model.leaveOn
+import com.bettertick.data.model.recordedLeaveOn
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.shiftKind
 import com.bettertick.data.model.shiftKindName
@@ -85,7 +85,7 @@ internal fun upcomingRoster(
         val candidates = oneOffs[date]?.let { recurring + it } ?: recurring
         if (candidates.isEmpty()) continue
         val shifts = shiftsOn(candidates, date)
-        val working = shifts.filter { it.rosterKind(date) in WORK_SHIFT_KINDS && it.leaveOn(date) !in LEAVE_TYPES }
+        val working = shifts.filter { it.rosterKind(date) in WORK_SHIFT_KINDS && it.recordedLeaveOn(date) !in LEAVE_TYPES }
         if (working.isNotEmpty()) {
             if (work == null) work = WorkplaceScheduleDay(date, working).toRosterDay()
         } else if (rest == null) {

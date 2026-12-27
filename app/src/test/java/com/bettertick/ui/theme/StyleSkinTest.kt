@@ -17,6 +17,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun workerShortcutDateRingsAndLeaveTilesAcrossSkins() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            val accent = skin.accent(dark) ?: TickBlue
+            val neutral = p.textPrimary.copy(alpha = if (dark) .07f else .055f).compositeOver(p.surface)
+            assertTrue(contrast(p.textPrimary.readableOn(neutral), neutral) >= 4.5)
+            for (tone in SELECTABLE_LEAVE_TYPES.map { com.bettertick.ui.screens.tasks.components.leaveColor(it) } + accent) {
+                val fill = p.labelFill(tone)
+                assertTrue(contrast(tone.readableOn(fill), fill) >= 4.5)
+                assertTrue(contrast(tone.controlOn(p.surface), p.surface) >= 3.0)
+            }
+            for (surface in listOf(p.card, Color.White)) {
+                assertTrue(contrast(accent.controlOn(surface), surface) >= 3.0)
+                for (code in listOf("주", "야", "비", "휴", "일근", "당직")) {
+                    val tone = workShiftColor(code, dark) ?: p.textPrimary
+                    assertTrue(contrast(tone.readableOn(surface), surface) >= 4.5)
+                }
+            }
+        }
+    }
+
     @Test fun listDestinationsHaveReadableLabelsAndFolderIcons() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)

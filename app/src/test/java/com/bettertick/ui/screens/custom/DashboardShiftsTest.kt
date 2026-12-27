@@ -26,6 +26,17 @@ class DashboardShiftsTest {
         assertEquals(listOf("today", "week_shifts", "mini_calendar", "money"), worker.blocks.map { it.first })
     }
 
+    @Test fun pagingAcrossShortMonthsAndYearsKeepsTheEditedDate() {
+        val last = LocalDate.of(2032, 1, 31)
+        val focused = RosterPosition.focus(last)
+        val next = focused.page(weekly = false, step = 1)
+        assertEquals(LocalDate.of(2032, 2, 29), next.anchor)
+        assertEquals(focused, next.page(weekly = false, step = -1))
+        assertEquals(last, next.picked)
+        assertEquals(LocalDate.of(2031, 12, 27), focused.page(weekly = true, step = -5).anchor)
+        assertNull(RosterPosition(day).page(weekly = false, step = -1).picked)
+    }
+
     @Test fun onlyAdjacentUncustomizedWeekAndMonthShareTheViewSwitch() {
         val week = DashBlock(id = "w", type = DashBlockType.WEEK_SHIFTS)
         val month = DashBlock(id = "m", type = DashBlockType.MINI_CALENDAR)
