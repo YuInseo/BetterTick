@@ -40,6 +40,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,6 +68,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.SubcomposeAsyncImage
 import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.GroupedCard
@@ -82,6 +85,8 @@ import com.bettertick.ui.theme.skinHeader
 import com.bettertick.update.AppUpdater
 import com.bettertick.update.AutoUpdates
 import com.bettertick.ui.screens.calendar.OptionSwitchRow
+import com.bettertick.update.UpdateStatus
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,13 +106,8 @@ fun MoreScreen(
     onOpenCategory: (SettingsCategory) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var confirmSignOut by remember { mutableStateOf(false) }
-    var updateStatus by remember { mutableStateOf<String?>(null) }
-    var updateFailure by remember { mutableStateOf<String?>(null) }
-    updateFailure?.let { message -> UpdateFailureDialog(message) { updateFailure = null } }
     var automatic by remember { mutableStateOf(AutoUpdates.read(context)) }
-    val currentVersion = remember { AppUpdater.currentVersionName(context) }
     val skin = ThemeState.styleSkin
     if (confirmSignOut) {
         AlertDialog(onDismissRequest = { confirmSignOut = false },
@@ -184,42 +184,7 @@ fun MoreScreen(
                     automatic = options
                 }
             }
-            SettingsCard {
-                SettingsItem(
-                    Icons.Outlined.SystemUpdate, "업데이트 확인", showDivider = false,
-                    subtitle = updateStatus ?: "현재 v$currentVersion",
-                    checking = updateStatus != null,
-                    onClick = {
-                        if (updateStatus != null) return@SettingsItem
-                        updateStatus = "확인 중…"
-                        scope.launch {
-                            try {
-                                val msg = when (val o = AppUpdater.run(context, AppUpdater.Trigger.USER) { r ->
-                                    updateStatus = "v${r.versionName} 다운로드 중…"
-                                }) {
-                                    is AppUpdater.Outcome.UpToDate ->
-                                        "이미 최신 버전입니다 (설치: ${o.current} / 최신: ${o.latest})"
-                                    is AppUpdater.Outcome.Failed -> {
-                                        updateFailure = o.message
-                                        null
-                                    }
-                                    AppUpdater.Outcome.Paused -> null
-                                    AppUpdater.Outcome.Publishing -> AppUpdater.PUBLISHING_MESSAGE
-                                    AppUpdater.Outcome.Busy -> "이미 업데이트를 받는 중이에요. 잠시만 기다려 주세요."
-                                    is AppUpdater.Outcome.Ready -> "v${o.versionName} 준비됨 — 앱을 나가면 설치돼요"
-                                    // Silent: the app closes and updates; else the system screen opens.
-                                    is AppUpdater.Outcome.Installing ->
-                                        if (AppUpdater.canInstallSilently(context)) "v${o.versionName} 설치 중 — 앱이 잠깐 닫혔다가 업데이트돼요"
-                                        else null
-                                }
-                                if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
-                            } finally {
-                                updateStatus = null
-                            }
-                        }
-                    }
-                )
-            }
+            AppUpdates()
 
             SettingsCard {
                 Box(
@@ -231,6 +196,69 @@ fun MoreScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun AppUpdates() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val current = remember { AppUpdater.currentVersionName(context) }
+    val status by AppUpdater.updates.collectAsStateWithLifecycle()
+    var request by remember { mutableStateOf<Job?>(null) }
+    var failure by remember { mutableStateOf<String?>(null) }
+    LifecycleResumeEffect(Unit) {
+        onPauseOrDispose { request?.cancel() }
+    }
+    failure?.let { message -> UpdateFailureDialog(message) { failure = null } }
+    UpdateCard(current, status) {
+        if (request?.isActive == true) return@UpdateCard
+        request = scope.launch {
+            when (val result = AppUpdater.run(context, AppUpdater.Trigger.USER)) {
+                is AppUpdater.Outcome.Failed -> failure = result.message
+                is AppUpdater.Outcome.Installing -> if (AppUpdater.canInstallSilently(context)) {
+                    Toast.makeText(context, "v${result.versionName} 설치 중에 앱이 잠시 닫혀요.", Toast.LENGTH_LONG).show()
+                }
+                else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+internal fun UpdateCard(current: String, status: UpdateStatus, onRequest: () -> Unit) {
+    val percent = (status as? UpdateStatus.Downloading)?.percent
+    val busy = status is UpdateStatus.Checking || status is UpdateStatus.Downloading ||
+        status is UpdateStatus.Verifying || status is UpdateStatus.Preparing
+    val (title, detail) = when (status) {
+        UpdateStatus.Idle -> "업데이트 확인" to "현재 v$current"
+        UpdateStatus.Current -> "업데이트 확인" to "v$current · 최신 버전이에요"
+        UpdateStatus.Checking -> "새 버전 확인 중" to "현재 v$current"
+        is UpdateStatus.Downloading -> {
+            val label = if (status.attempt > 1) "다시 연결 중 (${status.attempt}/3)" else "다운로드 준비 중"
+            if (percent == null) label to "v${status.version}" else {
+                fun mb(bytes: Long) = String.format(java.util.Locale.KOREA, "%.1f", bytes / 1_000_000.0)
+                "다운로드 중 · $percent%" to "v${status.version} · ${mb(status.bytes)} / ${mb(status.total)} MB"
+            }
+        }
+        is UpdateStatus.Verifying -> "파일 확인 중" to "v${status.version}"
+        is UpdateStatus.Preparing -> {
+            val label = if (status.sessionId == null) "설치 준비 중" else "Android 설치 확인 중"
+            label to "v${status.version} · 앱이 잠시 닫힐 수 있어요"
+        }
+        is UpdateStatus.Ready -> "지금 설치" to if (status.automatic) {
+            "v${status.release.versionName} · 앱을 나가면 자동으로 설치돼요"
+        } else {
+            "v${status.release.versionName} · 다운로드 완료"
+        }
+        UpdateStatus.Publishing -> "업데이트 다시 확인" to AppUpdater.PUBLISHING_MESSAGE
+        is UpdateStatus.Failed -> "업데이트 다시 시도" to status.reason
+    }
+    SettingsCard {
+        SettingsItem(
+            Icons.Outlined.SystemUpdate, title, onClick = onRequest, showDivider = false,
+            subtitle = detail, checking = busy, progress = percent
+        )
     }
 }
 
@@ -253,7 +281,7 @@ internal fun AutomaticUpdateOptions(options: AutoUpdates, onUpdate: (AutoUpdates
 }
 
 @Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
+internal fun SettingsCard(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(GroupedCard)) {
         content()
     }
@@ -338,7 +366,8 @@ private fun SettingsItem(
     showDivider: Boolean = true,
     appearance: String? = null,
     subtitle: String? = null,
-    checking: Boolean = false
+    checking: Boolean = false,
+    progress: Int? = null
 ) {
     val palette = ThemeState.palette
     val accent = ThemeState.accentColor
@@ -364,15 +393,23 @@ private fun SettingsItem(
                     color = TextSecondary.readableOn(GroupedCard),
                     maxLines = if (checking) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
             }
+            if (progress != null) {
+                val color = accent.controlOn(GroupedCard)
+                LinearProgressIndicator(
+                    progress = { progress / 100f }, color = color, trackColor = fill,
+                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp).clip(CircleShape)
+                )
+            }
             if (stacked && appearance != null) ActiveAppearance(appearance)
         }
         if (!stacked && appearance != null) ActiveAppearance(appearance)
         Spacer(Modifier.width(6.dp))
-        if (checking) {
+        if (!checking) SettingsChevron()
+        else if (progress == null) {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = accent.controlOn(GroupedCard)
             )
-        } else SettingsChevron()
+        }
     }
 }
 

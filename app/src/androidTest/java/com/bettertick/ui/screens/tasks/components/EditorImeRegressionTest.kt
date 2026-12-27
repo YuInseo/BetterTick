@@ -48,6 +48,7 @@ import com.bettertick.ui.navigation.openMainTab
 import com.bettertick.ui.navigation.quickAddContext
 import com.bettertick.ui.screens.tasks.TaskFilter
 import com.bettertick.ui.theme.DefaultDueDate
+import com.bettertick.update.UpdateStatus
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -200,6 +201,85 @@ class EditorImeRegressionTest {
             compose.waitUntil(5_000) { surfaceHeight() >= drawerHeight / 0.78f - 4f }
         }
         compose.waitForIdle()
+    }
+
+    @Test fun updateManifestChecksAssetSizeOnlyForNewerValidatedReleases() = kotlinx.coroutines.runBlocking {
+        val manifest = "https://github.com/YuInseo/BetterTick/releases/download/latest-debug/version.json"
+        val api = "https://api.github.com/repos/YuInseo/BetterTick/releases/tags/latest-debug"
+        val requests = mutableListOf<String>()
+        suspend fun lookup(
+            code: Long, apiStatus: Int = 200, apkUrl: String = com.bettertick.update.AppUpdater.APK_URL
+        ): com.bettertick.update.AppUpdater.Release? {
+            requests.clear()
+            val fake = com.bettertick.update.UpdateTransport { endpoint ->
+                val target = endpoint.toExternalForm()
+                requests.add(target)
+                val body = when (target) {
+                    manifest -> """{"versionCode":$code,"versionName":"test","apkUrl":"$apkUrl"}"""
+                    api -> """{"assets":[{"name":"version.json","size":50},{"name":"Daydrift.apk","size":45678}]}"""
+                    else -> throw AssertionError("Unexpected update request: $target")
+                }
+                object : java.net.HttpURLConnection(endpoint) {
+                    override fun connect() {}
+                    override fun disconnect() {}
+                    override fun usingProxy() = false
+                    override fun getResponseCode() = if (target == api) apiStatus else 200
+                    override fun getInputStream() = body.byteInputStream()
+                }
+            }
+            return com.bettertick.update.AppUpdater.fetchLatest(fake, installedCode = 123)
+        }
+
+        for (code in listOf(122L, 123L)) {
+            val release = requireNotNull(lookup(code))
+            assertEquals(code, release.versionCode)
+            assertEquals(0L, release.sizeBytes)
+            assertEquals(listOf(manifest), requests)
+        }
+        org.junit.Assert.assertNull(lookup(124, apkUrl = "https://example.invalid/wrong.apk"))
+        assertTrue(requests.isNotEmpty() && requests.all { it == manifest })
+        assertEquals(45678L, requireNotNull(lookup(124)).sizeBytes)
+        assertEquals(listOf(manifest, api), requests)
+        assertEquals(0L, requireNotNull(lookup(124, apiStatus = 403)).sizeBytes)
+        assertEquals(listOf(manifest, api), requests)
+    }
+
+    @Test fun updatesShowTransferProgressThenOfferOneTapInstallAndRetry() {
+        val state = mutableStateOf<UpdateStatus>(
+            UpdateStatus.Downloading("1.2.3", bytes = 48_000_000, total = 80_000_000)
+        )
+        val release = com.bettertick.update.AppUpdater.Release(123, "1.2.3",
+            com.bettertick.update.AppUpdater.APK_URL, "Daydrift.apk", 80_000_000)
+        var taps = 0
+        compose.setContent {
+            BetterTickTheme {
+                Column(
+                    Modifier.fillMaxSize().background(com.bettertick.ui.theme.GroupedBackground)
+                        .statusBarsPadding().padding(16.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
+                ) {
+                    com.bettertick.ui.screens.more.SettingsSectionLabel("앱 관리")
+                    com.bettertick.ui.screens.more.SettingsCard {
+                        com.bettertick.ui.screens.more.AutomaticUpdateOptions(com.bettertick.update.AutoUpdates()) {}
+                    }
+                    com.bettertick.ui.screens.more.UpdateCard("1.2.2", state.value) { taps++ }
+                }
+            }
+        }
+        compose.onNodeWithText("다운로드 중 · 60%").assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithText("v1.2.3 · 48.0 / 80.0 MB").assertIsDisplayed()
+        capture("update_progress")
+        compose.runOnIdle { state.value = UpdateStatus.Verifying("1.2.3") }
+        compose.onNodeWithText("파일 확인 중").assertIsNotEnabled()
+        compose.runOnIdle { state.value = UpdateStatus.Ready(java.io.File("test.apk"), release, false) }
+        compose.onNodeWithText("v1.2.3 · 다운로드 완료").assertIsDisplayed()
+        capture("update_ready")
+        compose.onNodeWithText("지금 설치").assertIsEnabled().performClick()
+        compose.runOnIdle { state.value = UpdateStatus.Preparing("1.2.3", sessionId = 5) }
+        compose.onNodeWithText("Android 설치 확인 중").assertIsNotEnabled()
+        compose.runOnIdle { state.value = UpdateStatus.Failed("네트워크를 확인해 주세요.") }
+        compose.onNodeWithText("업데이트 다시 시도").assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(2, taps) }
     }
 
     @Test fun automaticUpdateOptionsRememberWifiChoiceWhenDisabled() {
