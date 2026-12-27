@@ -16,6 +16,22 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 
+/** Only a cache that has never received a snapshot may use a one-shot widget read. */
+class WidgetListCache<T> internal constructor() {
+    private val state = MutableStateFlow<List<T>?>(null)
+    internal val snapshots = state.asStateFlow()
+    val value: List<T> get() = state.value.orEmpty()
+
+    internal fun publish(items: List<T>) { state.value = items }
+
+    internal suspend fun initial(load: suspend () -> List<T>): List<T> {
+        state.value?.let { return it }
+        val loaded = load()
+        // A live snapshot may have arrived while the one-shot read was suspended.
+        return state.value ?: loaded
+    }
+}
+
 /**
  * ServiceLocator for widgets — bypasses Hilt (not available in AppWidgetProvider).
  * Initialized from BetterTickApplication after Hilt injection completes.
@@ -31,18 +47,15 @@ object WidgetServiceLocator {
     // provideGlance raced against the 1500ms safeLoad timeout on freshly-added
     // tasks — by the time the new cache listener spun up, the render had
     // already fallen back to emptyList.
-    private val _tasksCache = MutableStateFlow<List<Task>>(emptyList())
-    val tasksCache: StateFlow<List<Task>> = _tasksCache.asStateFlow()
-
-    private val _listsCache = MutableStateFlow<List<TaskList>>(emptyList())
-    val listsCache: StateFlow<List<TaskList>> = _listsCache.asStateFlow()
+    val tasksCache = WidgetListCache<Task>()
+    val listsCache = WidgetListCache<TaskList>()
 
     // Focus sessions for the current week — feeds FocusDistributionWidget.
     private val _focusWeekCache = MutableStateFlow<List<FocusSession>>(emptyList())
     val focusWeekCache: StateFlow<List<FocusSession>> = _focusWeekCache.asStateFlow()
 
-    fun publishTasks(tasks: List<Task>) { _tasksCache.value = tasks }
-    fun publishLists(lists: List<TaskList>) { _listsCache.value = lists }
+    fun publishTasks(tasks: List<Task>) { tasksCache.publish(tasks) }
+    fun publishLists(lists: List<TaskList>) { listsCache.publish(lists) }
     fun publishFocusWeek(sessions: List<FocusSession>) { _focusWeekCache.value = sessions }
 
     // Selected date for the ReminderWidget (persisted so it survives process

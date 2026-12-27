@@ -3,6 +3,7 @@ package com.bettertick.widget.calendar
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.datastore.preferences.core.mutablePreferencesOf
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.abandonedKey
 import com.bettertick.data.model.buildShiftTasks
@@ -29,6 +30,29 @@ class WidgetShiftsTest {
         id = title, title = title,
         dueDate = Timestamp(Date.from(start.atStartOfDay(ZoneId.systemDefault()).toInstant()))
     )
+
+    @Test fun navigatingOneWeekDoesNotMoveOtherWidgetsAndTodayFollowsTheNextWeek() {
+        val first = mutablePreferencesOf()
+        val other = mutablePreferencesOf(WeeklyCalendarWidget.ANCHOR_DATE_KEY to start.minusWeeks(1).toString())
+        selectWeek(first, start.plusWeeks(1).toString())
+        assertEquals(start.plusWeeks(1), WeeklyCalendarWidget.displayedWeek(first, start))
+        assertEquals(start.minusWeeks(1), WeeklyCalendarWidget.displayedWeek(other, start))
+        selectWeek(first, "not a date")
+        assertEquals(start.plusWeeks(1), WeeklyCalendarWidget.displayedWeek(first, start))
+        selectWeek(first, TODAY_WEEK)
+        assertNull(first[WeeklyCalendarWidget.ANCHOR_DATE_KEY])
+        assertEquals(start, WeeklyCalendarWidget.displayedWeek(first, start))
+        assertEquals(start.plusDays(4), WeeklyCalendarWidget.displayedWeek(first, start.plusDays(4)))
+        assertEquals(start.minusWeeks(1), WeeklyCalendarWidget.displayedWeek(other, start.plusDays(4)))
+    }
+
+    @Test fun headerShowsTheMonthsOfBothEndsOfTheWeekAndMalformedDatesFallBack() {
+        assertEquals("12월–1월", weekMonthLabel(start))
+        assertEquals("12월–1월", weekMonthLabel(start.plusDays(3)))
+        assertEquals("1월", weekMonthLabel(start.plusDays(4)))
+        val malformed = mutablePreferencesOf(WeeklyCalendarWidget.ANCHOR_DATE_KEY to "2027-02-29")
+        assertEquals(start, WeeklyCalendarWidget.displayedWeek(malformed, start))
+    }
 
     @Test fun generatedRotationIncludesBothRestDaysAcrossNewYearAndStopsAtEnd() {
         val series = buildShiftTasks(start, listOf("주간", "야간", "비번", "휴무"),

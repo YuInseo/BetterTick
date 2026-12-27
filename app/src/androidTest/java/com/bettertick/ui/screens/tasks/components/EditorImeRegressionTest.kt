@@ -2027,6 +2027,14 @@ class EditorImeRegressionTest {
                             rect.centerX() to text.text.toString()
                         }.sortedBy { it.first }.toList()
                     assertEquals("Sunday through Saturday at ${sizes[index]}", expected, labels.map { it.second })
+                    if (sizes[index].second == 190) {
+                        val texts = host.descendants.filterIsInstance<android.widget.TextView>().toList()
+                        for (label in listOf("오늘", "12월–1월")) {
+                            val text = texts.single { it.text.toString() == label }
+                            assertTrue("$label must fit the week header", text.getGlobalVisibleRect(Rect()) &&
+                                text.layout?.getEllipsisCount(0) == 0)
+                        }
+                    }
                 }
             }
         } finally {
