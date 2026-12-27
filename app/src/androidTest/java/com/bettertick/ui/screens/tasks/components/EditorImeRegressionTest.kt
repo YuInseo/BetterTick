@@ -3563,6 +3563,34 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun weeklyPlanSheetChangesWeekAndKeepsPlannedTimeSeparate() {
+        val day = LocalDate.of(2026, 12, 28)
+        val zone = ZoneId.systemDefault()
+        val time = Timestamp(Date.from(day.atTime(9, 0).atZone(zone).toInstant()))
+        val tasks = listOf(Task(id = "weekly-plan", title = "샘플", dueDate = time,
+            durationMinutes = 90, listId = "dev"))
+        compose.setContent {
+            BetterTickTheme {
+                com.bettertick.ui.screens.calendar.WeeklyPlanSheet(
+                    day, day, tasks, listOf(TaskList("dev", "개발")),
+                    com.bettertick.ui.screens.calendar.WeeklyPlanFilter(), onDismiss = {})
+            }
+        }
+        compose.onNodeWithText("주간 계획 시간").assertIsDisplayed()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("1시간 30분").fetchSemanticsNodes().size == 2
+        }
+        compose.onNodeWithText("개발").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("다음 주").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("이 주에는 집계할 일정이 없어요.").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("이번 주").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("1시간 30분").fetchSemanticsNodes().size == 2
+        }
+    }
+
     @Test fun normalRepeatAndFiltersStayAvailableWithoutWorkOptions() {
         val repeating = mutableStateOf(true)
         compose.setContent {

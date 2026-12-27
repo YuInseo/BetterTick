@@ -46,6 +46,7 @@ import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.MoveToInbox
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material.icons.outlined.Today
@@ -273,6 +274,7 @@ fun CalendarScreen(
     }
 
     var showFilterSheet by remember { mutableStateOf(false) }
+    var planAnchor by remember { mutableStateOf<java.time.LocalDate?>(null) }
     var showArrange by remember { mutableStateOf(false) }
     var arrangeTask by remember { mutableStateOf<Task?>(null) }
     androidx.compose.runtime.DisposableEffect(showArrange) {
@@ -430,6 +432,14 @@ fun CalendarScreen(
                                 text = { Text("전체 사진") },
                                 onClick = { showMoreMenu = false; album.openGallery() },
                                 leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(20.dp)) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("주간 계획 시간") },
+                                onClick = {
+                                    showMoreMenu = false
+                                    planAnchor = selectedDate ?: todayDate
+                                },
+                                leadingIcon = { Icon(Icons.Outlined.Schedule, null, modifier = Modifier.size(20.dp)) }
                             )
                             DropdownMenuItem(
                                 text = { Text("필터 보기 범위") },
@@ -747,6 +757,13 @@ fun CalendarScreen(
     }
     }
 
+    planAnchor?.let { day ->
+        WeeklyPlanSheet(
+            day, todayDate, flatTasks.value, calLists,
+            WeeklyPlanFilter(CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter, CalendarPrefs.showCompleted),
+            onDismiss = { planAnchor = null }
+        )
+    }
     if (showFilterSheet) {
         CalendarFilterSheet(
             lists = calLists,
