@@ -519,7 +519,7 @@ class ReminderWidget : GlanceAppWidget() {
                     .clickable(selectDateAction(prevWeek)),
                 contentAlignment = Alignment.Center
             ) {
-                com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_chevron_left, pal.text2, (16 * fs).dp)
+                com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_chevron_left, pal.text, (16 * fs).dp)
             }
             Text(
                 text = "${selectedDate.monthValue}월",
@@ -535,7 +535,7 @@ class ReminderWidget : GlanceAppWidget() {
                     .clickable(selectDateAction(nextWeek)),
                 contentAlignment = Alignment.Center
             ) {
-                com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_chevron_right, pal.text2, (16 * fs).dp)
+                com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_chevron_right, pal.text, (16 * fs).dp)
             }
 
             // Right flex region — + and ⋮ right-aligned.
@@ -565,7 +565,7 @@ class ReminderWidget : GlanceAppWidget() {
                             .clickable(actionStartActivityWithIntent(menuToggleIntent)),
                         contentAlignment = Alignment.Center
                     ) {
-                        com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_more, pal.text2, (18 * fs).dp)
+                        com.bettertick.widget.theme.WidgetIcon(com.bettertick.R.drawable.ic_widget_more, pal.text, (18 * fs).dp)
                     }
                 }
             }
