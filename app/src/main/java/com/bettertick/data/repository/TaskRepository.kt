@@ -245,14 +245,26 @@ class TaskRepository @Inject constructor(
 
     /** One explicit workplace registration produces a whole cycle or nothing. */
     internal suspend fun addWorkplaceShifts(tasks: List<Task>) {
-        require(tasks.size in 1..31 && tasks.all { it.id.isEmpty() })
-        val collection = firestoreProvider.tasksCollection()
-        val batch = collection.firestore.batch()
-        tasks.forEach { task ->
-            val ref = collection.document()
-            batch.set(ref, task.copy(id = ref.id))
+        firestoreProvider.tasksCollection().putWorkplaceShifts(tasks)
+        refreshWidget()
+    }
+
+    /** Re-plan from the existing synced cache on submit. Never replace an existing shift. */
+    internal suspend fun addDashboardPeriod(plan: (List<Task>) -> List<Task>) {
+        occurrenceWrites.withLock {
+            val collection = firestoreProvider.tasksCollection()
+            val sync = syncSnapshot.value
+            val wait = "일정 동기화가 끝난 뒤 다시 등록해 주세요. 선택한 기간은 유지돼요."
+            check(sync != null && sync.collectionPath == collection.path && !sync.fromCache &&
+                !sync.listenerFailed && !sync.pendingWrites) { wait }
+            val snapshot = collection.get(Source.CACHE).await()
+            check(!snapshot.metadata.hasPendingWrites()) { wait }
+            val tasks = withContext(Dispatchers.Default) {
+                plan(snapshot.documents.map { checkNotNull(it.toTask()) { wait } })
+            }
+            check(syncSnapshot.value === sync && collection.path == firestoreProvider.tasksCollection().path) { wait }
+            collection.putWorkplaceShifts(tasks)
         }
-        batch.commit().await()
         refreshWidget()
     }
 
@@ -790,6 +802,17 @@ class TaskRepository @Inject constructor(
         }
     }
 
+}
+
+/** A registration only adds documents. Never accept a caller-supplied id for a batch. */
+internal suspend fun CollectionReference.putWorkplaceShifts(tasks: List<Task>) {
+    require(tasks.size in 1..31 && tasks.all { it.id.isEmpty() })
+    val batch = firestore.batch()
+    tasks.forEach { task ->
+        val ref = document()
+        batch.set(ref, task.copy(id = ref.id))
+    }
+    batch.commit().await()
 }
 
 private const val DASHBOARD_SHIFT_CHANGED = "근무 일정이 변경됐어요. 다시 열어 확인해 주세요."

@@ -118,6 +118,7 @@ import com.bettertick.data.model.shiftKindName
 import com.bettertick.data.model.shiftKind
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.screens.tasks.HabitTodayItem
+import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.screens.tasks.MoneyPrefs
 import com.bettertick.ui.screens.tasks.SalaryPrefs
 import com.bettertick.ui.screens.tasks.components.shiftColor
@@ -190,6 +191,7 @@ fun CustomTabScreen(
             value = LocalDate.now()
         }
     }
+    var periodStart by rememberSaveable(tabId) { mutableStateOf<LocalDate?>(null) }
     var shiftDay by rememberSaveable(tabId) { mutableStateOf<LocalDate?>(null) }
     val data = DashData(tasks, lists, habits, diary, today, { shiftDay = it }, onBalances)
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -228,23 +230,7 @@ fun CustomTabScreen(
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().background(GroupedBackground).statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(customTabIcon(tab.icon), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(tab.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f))
-            if (editing) {
-                TextButton(onClick = { editing = false }) { Text("완료", fontWeight = FontWeight.SemiBold) }
-            } else {
-                IconButton(onClick = { editing = true }) {
-                    Icon(Icons.Outlined.Edit, "편집", tint = TextSecondary)
-                }
-            }
-        }
+        CustomTabHeader(tab, editing, onEditing = { editing = it }, onPeriod = { periodStart = today })
 
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -399,10 +385,24 @@ fun CustomTabScreen(
             }
         )
     }
+    periodStart?.takeUnless { editing || loadedTasks == null }?.let { start ->
+        DashboardPeriodDialog(
+            initial = start, workplaces = LeavePrefs.workplaces, tasks = tasks,
+            onDismiss = { periodStart = null }, onSave = viewModel::registerPeriod,
+            onComplete = { first, last ->
+                periodStart = null
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar("$first ~ $last 근무를 등록했어요.")
+                }
+            }
+        )
+    }
     shiftDay?.takeUnless { editing || loadedTasks == null }?.let { day ->
         DashboardShiftEditor(
             day = day, tasks = tasks, onDismiss = { shiftDay = null },
             onOpenTask = { task, date -> openTask = task.id to date },
+            onPeriod = { periodStart = day },
             onBalances = onBalances,
             onSave = { original, kind, leave ->
                 viewModel.saveShift(day, original, kind, leave)
@@ -448,6 +448,30 @@ fun CustomTabScreen(
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("취소") } }
         )
+    }
+}
+
+@Composable
+internal fun CustomTabHeader(tab: CustomTab, editing: Boolean, onEditing: (Boolean) -> Unit, onPeriod: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(customTabIcon(tab.icon), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(tab.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f))
+        if (editing) {
+            TextButton(onClick = { onEditing(false) }) { Text("완료", fontWeight = FontWeight.SemiBold) }
+        } else {
+            if (tab.blocks.any { it.type == DashBlockType.WEEK_SHIFTS }) {
+                DashboardPeriodButton(onPeriod)
+            }
+            IconButton(onClick = { onEditing(true) }) {
+                Icon(Icons.Outlined.Edit, "편집", tint = TextSecondary)
+            }
+        }
     }
 }
 

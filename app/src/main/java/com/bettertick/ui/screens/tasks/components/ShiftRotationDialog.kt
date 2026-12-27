@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -62,6 +64,7 @@ import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.readableOn
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 private enum class ShiftRepeatEnd(val label: String, val months: Long? = null) {
@@ -75,6 +78,7 @@ private val shiftPresets = mapOf(
 )
 private const val MAX_SLOTS = 31
 private val shortDay = DateTimeFormatter.ofPattern("M/d (E)", Locale.KOREAN)
+private val rangeDay = DateTimeFormatter.ofPattern("yyyy.MM.dd", Locale.KOREAN)
 private val fullDay = DateTimeFormatter.ofPattern("yyyy년 M월 d일", Locale.KOREAN)
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -84,6 +88,7 @@ fun ShiftRotationDialog(
     onDismiss: () -> Unit,
     workplaceEnd: LocalDate? = null,
     existingDays: Set<LocalDate> = emptySet(),
+    periodError: ((LocalDate, LocalDate) -> String?)? = null,
     onApply: (start: LocalDate, pattern: List<String>, end: LocalDate?) -> Unit
 ) {
     // Use a saved list of strings and replace it on edit so rotation preserves empty slots too.
@@ -94,16 +99,23 @@ fun ShiftRotationDialog(
     var customEndKey by rememberSaveable(detection) { mutableStateOf<String?>(null) }
     var choosingEnd by rememberSaveable(detection) { mutableStateOf(false) }
 
-    val start = detection.start
-    val skip = matchedPrefixLength(detection.run, slots)
+    val explicit = periodError != null
+    var startKey by rememberSaveable(detection) { mutableStateOf(detection.start.toString()) }
+    var choosingStart by rememberSaveable(detection) { mutableStateOf(false) }
+    val start = if (explicit) LocalDate.parse(startKey) else detection.start
+    val skip = if (explicit) 0 else matchedPrefixLength(detection.run, slots)
     val from = start.plusDays(skip.toLong())
     val customEnd = customEndKey?.let { LocalDate.parse(it) }
-    val requestedEnd = if (repeatEnd == ShiftRepeatEnd.Custom) customEnd
+    val requestedEnd = if (explicit || repeatEnd == ShiftRepeatEnd.Custom) customEnd
         else repeatEnd.months?.let { from.plusMonths(it).minusDays(1) }
     val kinds = slots.map(::shiftKind)
-    val preview = remember(from, kinds, requestedEnd, workplaceEnd, existingDays, skip) {
-        previewShiftPattern(from, kinds, requestedEnd, workplaceEnd, existingDays, skip)
+    // The dashboard requires the exact dates picked. Only the workplace flow caps the end.
+    val limit = if (explicit) null else workplaceEnd
+    val preview = remember(from, kinds, requestedEnd, limit, existingDays, skip) {
+        previewShiftPattern(from, kinds, requestedEnd, limit, existingDays, skip)
     }
+    val error = customEnd?.let { periodError?.invoke(start, it) } ?: preview.error
+    val canApply = error == null && (!explicit || customEnd != null)
     val secondary = TextSecondary.readableOn(DarkSurface)
     val accent = MaterialTheme.colorScheme.primary.readableOn(DarkSurface)
 
@@ -116,8 +128,23 @@ fun ShiftRotationDialog(
             Text("근무 패턴 반복", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
             Spacer(Modifier.height(10.dp))
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                Text("${start.format(fullDay)} 시작 · ${slots.size}일 주기",
-                    style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                if (explicit) {
+                    WorkRangeFields(start, customEnd, onStart = { choosingStart = true }, onEnd = { choosingEnd = true })
+                    FlowRow(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (customEnd != null && customEnd >= start) {
+                            val count = ChronoUnit.DAYS.between(start, customEnd) + 1
+                            Text("총 ${count}일", Modifier.testTag("work-range-count"),
+                                style = MaterialTheme.typography.labelLarge, color = accent)
+                        }
+                        Text("종일 근무 등록 · 종료일 포함", style = MaterialTheme.typography.bodySmall, color = secondary)
+                    }
+                    Text("근무 패턴 · ${slots.size}일 주기", style = MaterialTheme.typography.titleSmall,
+                        color = TextPrimary)
+                } else {
+                    Text("${start.format(fullDay)} 시작 · ${slots.size}일 주기",
+                        style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     shiftPresets.forEach { (name, preset) ->
                         FilterChip(selected = kinds == preset, onClick = { slots = ArrayList(preset) },
@@ -125,26 +152,28 @@ fun ShiftRotationDialog(
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
-                Text("반복 종료", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ShiftRepeatEnd.entries.forEach { option ->
-                        val label = if (option == ShiftRepeatEnd.Forever && workplaceEnd != null) "재직 기간" else option.label
-                        FilterChip(
-                            selected = option == repeatEnd,
-                            onClick = {
-                                if (option == ShiftRepeatEnd.Custom) choosingEnd = true
-                                else repeatEnd = option
-                            },
-                            label = { Text(label) }
-                        )
+                if (!explicit) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("반복 종료", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ShiftRepeatEnd.entries.forEach { option ->
+                            val label = if (option == ShiftRepeatEnd.Forever && workplaceEnd != null) "재직 기간" else option.label
+                            FilterChip(
+                                selected = option == repeatEnd,
+                                onClick = {
+                                    if (option == ShiftRepeatEnd.Custom) choosingEnd = true
+                                    else repeatEnd = option
+                                },
+                                label = { Text(label) }
+                            )
+                        }
                     }
-                }
-                if (preview.end != null) {
-                    val limited = workplaceEnd != null && (requestedEnd == null || requestedEnd > workplaceEnd)
-                    Text(if (limited) "재직 기간에 맞춰 ${preview.end.format(fullDay)}까지 등록해요."
-                        else "${preview.end.format(fullDay)}까지 등록해요.",
-                        style = MaterialTheme.typography.bodySmall, color = secondary)
+                    if (preview.end != null) {
+                        val limited = workplaceEnd != null && (requestedEnd == null || requestedEnd > workplaceEnd)
+                        Text(if (limited) "재직 기간에 맞춰 ${preview.end.format(fullDay)}까지 등록해요."
+                            else "${preview.end.format(fullDay)}까지 등록해요.",
+                            style = MaterialTheme.typography.bodySmall, color = secondary)
+                    }
                 }
 
                 if (preview.days.isNotEmpty()) {
@@ -181,22 +210,34 @@ fun ShiftRotationDialog(
                     }
                 }
             }
-            preview.error?.let {
+            error?.let {
                 Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error.readableOn(DarkSurface))
             }
             FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onDismiss) { Text("취소", color = secondary) }
-                Button(enabled = preview.error == null, onClick = { onApply(start, slots, preview.end) }) {
-                    Text("반복 적용")
+                Button(
+                    modifier = if (explicit) Modifier.testTag("work-range-submit") else Modifier,
+                    enabled = canApply,
+                    onClick = { if (canApply) onApply(start, slots, preview.end) }
+                ) {
+                    Text(if (explicit) "근무 등록" else "반복 적용")
                 }
             }
         }
     }
 
+    if (explicit && choosingStart) {
+        WorkStartPickerDialog(
+            initial = start, title = "반복 시작일",
+            onDismiss = { choosingStart = false },
+            onPick = { startKey = it.toString(); choosingStart = false }
+        )
+    }
     if (choosingEnd) {
         WorkStartPickerDialog(
-            initial = (customEnd ?: preview.end ?: from).coerceIn(LocalDate.of(1900, 1, 1), LocalDate.of(2100, 12, 31)),
+            initial = if (explicit) customEnd ?: start
+                else (customEnd ?: preview.end ?: from).coerceIn(LocalDate.of(1900, 1, 1), LocalDate.of(2100, 12, 31)),
             title = "반복 종료일",
             onDismiss = { choosingEnd = false },
             onPick = {
@@ -205,6 +246,42 @@ fun ShiftRotationDialog(
                 choosingEnd = false
             }
         )
+    }
+}
+
+@Composable
+private fun WorkRangeFields(start: LocalDate, end: LocalDate?, onStart: () -> Unit, onEnd: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val scale = LocalDensity.current.fontScale
+        if (scale > 1.2f || maxWidth < 244.dp * scale) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkRangeField("시작일", start, "work-range-start", Modifier.fillMaxWidth(), onStart)
+                WorkRangeField("종료일", end, "work-range-end", Modifier.fillMaxWidth(), onEnd)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WorkRangeField("시작일", start, "work-range-start", Modifier.weight(1f), onStart)
+                WorkRangeField("종료일", end, "work-range-end", Modifier.weight(1f), onEnd)
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkRangeField(label: String, date: LocalDate?, tag: String, modifier: Modifier, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    val fill = accent.copy(alpha = if (date == null) .13f else .07f).compositeOver(DarkSurface)
+    Column(modifier.testTag(tag).clip(RoundedCornerShape(14.dp)).background(fill)
+        .clickable(role = Role.Button, onClickLabel = "$label 선택", onClick = onClick)
+        .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), color = TextSecondary.readableOn(fill),
+                style = MaterialTheme.typography.labelMedium)
+            Icon(Icons.Default.ArrowDropDown, null, tint = accent.readableOn(fill), modifier = Modifier.size(18.dp))
+        }
+        Text(date?.format(rangeDay) ?: "날짜 선택", Modifier.padding(top = 2.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = (if (date == null) accent else TextPrimary).readableOn(fill))
     }
 }
 
