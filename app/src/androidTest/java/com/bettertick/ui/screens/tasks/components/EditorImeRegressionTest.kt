@@ -4180,6 +4180,52 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun photoCaptureFollowsTheVisibleImageAndStaysOutOfCaptionEdits() {
+        val day = LocalDate.of(2032, 5, 6)
+        val captureInfo = com.bettertick.ui.screens.calendar.photos.PhotoCapture(
+            java.time.LocalDateTime.of(2032, 5, 6, 14, 30), "서울 부근"
+        )
+        val first = CalendarPhoto("garden", day, "1", "정원 산책", capture = captureInfo)
+        val second = CalendarPhoto("plain", day, "1")
+        var savedCaption: String? = null
+        val edits = PhotoEdits(emptyList(), null, null, { photo, text, _, done ->
+            assertEquals(first, photo)
+            savedCaption = text
+            done()
+        }, { _, _, _ -> }, { _, _ -> }, { _, _, _ -> })
+        // A bright local fixture behind the labels also exercises contrast on pale photos.
+        val fixture = Bitmap.createBitmap(360, 840, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(0xfffff9ed.toInt())
+            val bear = requireNotNull(compose.activity.getDrawable(com.bettertick.R.drawable.skin_garden_bear))
+            bear.setBounds(30, 270, 330, 570)
+            bear.draw(android.graphics.Canvas(this))
+        }
+        compose.setContent {
+            BetterTickTheme {
+                PhotoViewer(listOf(first, second), 0, { fixture }, {}, { fail("unexpected delete") }, { edits })
+            }
+        }
+        val details = compose.onNodeWithText(captureInfo.label)
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithContentDescription("사진 확대").fetchSemanticsNodes().isNotEmpty()
+        }
+        details.assertIsDisplayed()
+        capture("photo_metadata")
+        compose.onNodeWithContentDescription(first.caption).performTouchInput { swipeLeft() }
+        compose.onNodeWithText("2 / 2").assertIsDisplayed()
+        details.assertDoesNotExist()
+        compose.onNodeWithContentDescription("사진 2").performTouchInput { swipeRight() }
+        details.assertIsDisplayed()
+        compose.onNodeWithContentDescription("사진 정보 편집").performClick()
+        val field = compose.onNode(hasSetTextAction())
+        assertEquals(first.caption, field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        compose.onNode(hasText(captureInfo.label) and hasAnyAncestor(hasScrollAction())).assertIsDisplayed()
+        capture("photo_metadata_edit")
+        field.performTextReplacement("봄 산책")
+        compose.onNodeWithText("저장").performClick()
+        compose.runOnIdle { assertEquals("봄 산책", savedCaption) }
+    }
+
     @Test fun galleryUsesCompactDateSectionsAndLargerSinglePhotos() {
         val day = LocalDate.of(2026, 12, 27)
         val photos = listOf(CalendarPhoto("a", day, "1"), CalendarPhoto("b", day, "1"))
@@ -4534,6 +4580,50 @@ class EditorImeRegressionTest {
         compose.onNodeWithContentDescription("사진 2").performClick()
         compose.onNodeWithText("저장").performClick()
         compose.runOnIdle { assertEquals(setOf("first", "next"), moved) }
+    }
+
+    @Test fun calendarPhotoCaptureStaysLocalAndLeavesSourceUnchanged() {
+        val context = instrumentation.targetContext
+        val resolver = context.contentResolver
+        val root = File(context.cacheDir, "exports").apply { mkdirs() }
+        val file = File.createTempFile("capture-", ".jpg", root)
+        try {
+            val bitmap = Bitmap.createBitmap(96, 72, Bitmap.Config.ARGB_8888)
+            try {
+                bitmap.eraseColor(android.graphics.Color.BLUE)
+                file.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
+            } finally {
+                bitmap.recycle()
+            }
+            val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file)
+            // FileProvider exposes no DATE_TAKEN. The new file's modification time must be ignored.
+            assertNull(com.bettertick.ui.screens.calendar.photos.readPhotoCapture(resolver, uri))
+            android.media.ExifInterface(file.path).apply {
+                setAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL, "2025:03:08 14:27:00")
+                // Synthetic Seoul city centre, 37.5665 N, 126.9780 E, as EXIF degree/minute/second rationals.
+                setAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE_REF, "N")
+                setAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE, "37/1,33/1,594/10")
+                setAttribute(android.media.ExifInterface.TAG_GPS_LONGITUDE_REF, "E")
+                setAttribute(android.media.ExifInterface.TAG_GPS_LONGITUDE, "126/1,58/1,408/10")
+                saveAttributes()
+            }
+            val source = file.readBytes()
+            assertNull(com.bettertick.ui.screens.calendar.photos.readPhotoCapture(resolver, android.net.Uri.fromFile(file)))
+            val capture = com.bettertick.ui.screens.calendar.photos.readPhotoCapture(resolver, uri)
+            assertEquals(java.time.LocalDateTime.of(2025, 3, 8, 14, 27), capture?.takenAt)
+            assertTrue(capture?.area.orEmpty().contains("서울"))
+
+            val jpeg = calendarJpeg(resolver, uri)
+            assertArrayEquals(source, file.readBytes())
+            val upload = jpeg.inputStream().use { android.media.ExifInterface(it) }
+            assertNull(upload.getAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL))
+            assertNull(upload.getAttribute(android.media.ExifInterface.TAG_DATETIME))
+            assertNull(upload.getAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE))
+            assertNull(upload.getAttribute(android.media.ExifInterface.TAG_GPS_LONGITUDE))
+            assertFalse(upload.getLatLong(FloatArray(2)))
+        } finally {
+            file.delete()
+        }
     }
 
     @Test fun calendarPhotoImportKeepsTheSourceAndBoundsTheJpeg() {

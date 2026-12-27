@@ -481,28 +481,48 @@ private fun PhotoPages(
                 PhotoIcon(Icons.Outlined.Delete, "사진 삭제")
             }
         }
-        if (edits != null) {
+        val capture = photo.capture?.label
+        if (edits != null || capture != null) {
             val accent = lerp(ThemeState.accentColor, Color.White, 0.7f)
-            Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            // Keep the extra line outside the edit target: swipes and pinch gestures
+            // over read-only metadata still go to the full-window photo.
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .then(if (capture == null) Modifier else Modifier.background(Brush.verticalGradient(
+                    0f to Color.Transparent, .14f to Color.Black.copy(alpha = .66f),
+                    1f to Color.Black.copy(alpha = .76f)
+                )))
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .clickable(enabled = edits.progress == null,
-                    onClickLabel = "사진 설명과 그룹 편집") { edit(photo) }
-                .padding(horizontal = 20.dp, vertical = 12.dp).heightIn(min = 48.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (group != null) {
-                            PhotoIcon(group.details.symbol(), null, Modifier.size(17.dp), tint = accent)
-                            Spacer(Modifier.width(6.dp))
+            ) {
+                if (edits != null) {
+                    Row(Modifier.fillMaxWidth()
+                        .clickable(enabled = edits.progress == null,
+                            onClickLabel = "사진 설명과 그룹 편집") { edit(photo) }
+                        .padding(horizontal = 20.dp).padding(top = if (capture == null) 12.dp else 20.dp,
+                            bottom = if (capture == null) 12.dp else 5.dp).heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (group != null) {
+                                    PhotoIcon(group.details.symbol(), null, Modifier.size(17.dp), tint = accent)
+                                    Spacer(Modifier.width(6.dp))
+                                }
+                                Text(group?.details?.name ?: "그룹 선택", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = label, color = accent)
+                            }
+                            Text(photo.caption.ifBlank { "사진 설명 추가" }, color = Color.White,
+                                style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow),
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
-                        Text(group?.details?.name ?: "그룹 선택", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = label, color = accent)
+                        PhotoIcon(Icons.Outlined.Edit, "사진 정보 편집", tint = accent)
                     }
-                    Text(photo.caption.ifBlank { "사진 설명 추가" }, color = Color.White,
-                        style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow),
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                } else if (photo.caption.isNotBlank()) {
+                    Text(photo.caption, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 5.dp),
+                        color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                PhotoIcon(Icons.Outlined.Edit, "사진 정보 편집", tint = accent)
+                if (capture != null) PhotoCaptureLabel(capture, Color.White, Modifier.padding(
+                    start = 20.dp, end = 20.dp, bottom = 12.dp,
+                    top = if (edits == null && photo.caption.isBlank()) 16.dp else 0.dp
+                ), maxLines = 2)
             }
         }
     }
