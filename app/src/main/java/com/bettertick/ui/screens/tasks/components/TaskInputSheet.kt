@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -344,7 +345,8 @@ fun TaskInputSheet(
         if (!editing.visible) Spacer(modifier = Modifier.height(8.dp))
 
         // ── Toolbar ─────────────────────────────────────────────────────
-        QuickAddToolbar(effDate, effTime, effRepeat != null, editing.visible, { showDatePicker = true }) {
+        QuickAddToolbar(effDate, effTime, effRepeat != null, editing.visible, { showDatePicker = true },
+            onOpenDrafts) { inlineDrafts ->
             Box {
                 ToolbarIcon(
                     icon = if (effPriority > 0) Icons.Filled.Flag else Icons.Outlined.Flag,
@@ -394,12 +396,7 @@ fun TaskInputSheet(
                 tint = if (listName == null) TextSecondary else MaterialTheme.colorScheme.primary.readableOn(DarkSurface),
                 onClick = { showListPicker = true }
             )
-            if (onOpenDrafts != null) {
-                IconButton(onClick = onOpenDrafts, modifier = Modifier.size(48.dp).testTag("quick-drafts")) {
-                    Icon(Icons.Outlined.Drafts, "임시 저장 목록",
-                        tint = MaterialTheme.colorScheme.primary.readableOn(DarkSurface), modifier = Modifier.size(22.dp))
-                }
-            }
+            if (inlineDrafts != null) DraftsButton(inlineDrafts)
             Box {
                 ToolbarIcon(
                     icon = Icons.Outlined.MoreHoriz,
@@ -539,21 +536,33 @@ private fun sheetFieldColors() = TextFieldDefaults.colors(
 @Composable
 private fun QuickAddToolbar(
     date: LocalDate?, time: LocalTime?, repeating: Boolean, editingNote: Boolean, onDate: () -> Unit,
-    actions: @Composable RowScope.() -> Unit
+    onOpenDrafts: (() -> Unit)?, actions: @Composable RowScope.((() -> Unit)?) -> Unit
 ) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(bottom = if (editingNote) 0.dp else 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Box(Modifier.align(Alignment.CenterVertically)) {
-            DateChip(date, time, repeating, onDate)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = if (editingNote) 0.dp else 16.dp)) {
+        // When 4 tools, the draft picker and Send don't fit, let the picker wrap with the date.
+        val compact = maxWidth < 44.dp * 4 + 48.dp * 2
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Box(Modifier.align(Alignment.CenterVertically)) {
+                DateChip(date, time, repeating, onDate)
+            }
+            if (compact && onOpenDrafts != null) DraftsButton(onOpenDrafts)
+            Row(
+                modifier = Modifier.weight(1f).align(Alignment.CenterVertically),
+                verticalAlignment = Alignment.CenterVertically
+            ) { actions(if (compact) null else onOpenDrafts) }
         }
-        Row(
-            modifier = Modifier.weight(1f).align(Alignment.CenterVertically),
-            verticalAlignment = Alignment.CenterVertically,
-            content = actions
-        )
+    }
+}
+
+@Composable
+private fun DraftsButton(onOpen: () -> Unit) {
+    IconButton(onClick = onOpen, modifier = Modifier.size(48.dp).testTag("quick-drafts")) {
+        Icon(Icons.Outlined.Drafts, "임시 저장 목록",
+            tint = MaterialTheme.colorScheme.primary.readableOn(DarkSurface), modifier = Modifier.size(22.dp))
     }
 }
 

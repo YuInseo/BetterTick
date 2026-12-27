@@ -26,6 +26,10 @@ internal class HeaderAction(
 
 internal data class HeaderLayout(val visible: List<HeaderTool>, val overflow: List<HeaderTool>)
 
+// The photo layout button already opens a menu. Moving only that button behind another
+// overflow button would take just as much space and require two taps.
+internal fun compactHeader(key: String, width: Int) = key != "photos" && width < 360
+
 /** Native operations always stay reachable. Unpinned shortcuts don't clutter the menu. */
 internal fun headerLayout(selected: List<HeaderTool>, native: List<HeaderTool>, compact: Boolean): HeaderLayout {
     val pinned = selected.distinct()
@@ -50,7 +54,7 @@ internal fun HeaderActions(page: String, actions: List<HeaderAction>, tint: Colo
         }
     }
     val layout = headerLayout(pinned.filter { it in available }, native.keys.toList(),
-        LocalConfiguration.current.screenWidthDp < 360)
+        compactHeader(page, LocalConfiguration.current.screenWidthDp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         for (tool in layout.visible) key(tool) {
             val action = available.getValue(tool)
