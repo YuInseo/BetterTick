@@ -79,7 +79,8 @@ fun DrawerContent(
     onAddTagClick: () -> Unit,
     onEditTagsClick: () -> Unit,
     modifier: Modifier = Modifier,
-    today: LocalDate = LocalDate.now()
+    today: LocalDate = LocalDate.now(),
+    onPagesClick: (() -> Unit)? = null
 ) {
     var listsOpen by rememberSaveable { mutableStateOf(true) }
     var tagsOpen by rememberSaveable { mutableStateOf(true) }
@@ -111,6 +112,9 @@ fun DrawerContent(
                     onClick = { onSmartListClick(smart) },
                     dayNumber = if (smart == SmartList.TODAY) today.dayOfMonth else null
                 )
+            }
+            if (onPagesClick != null) item("memo-pages") {
+                DrawerRow("메모 페이지", Icons.Outlined.Description, 0, false, onPagesClick)
             }
             item("lists-title") {
                 SectionBreak()

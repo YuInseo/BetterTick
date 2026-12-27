@@ -48,6 +48,7 @@ import com.bettertick.ui.navigation.openMainTab
 import com.bettertick.ui.navigation.quickAddContext
 import com.bettertick.ui.screens.tasks.TaskFilter
 import com.bettertick.ui.theme.DefaultDueDate
+import com.bettertick.data.repository.memoPageFields
 import com.bettertick.update.UpdateStatus
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.semantics.SemanticsActions
@@ -153,14 +154,17 @@ class EditorImeRegressionTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private var saved: Task? = null
 
-    @org.junit.Before fun clearEmulatorLauncherDialog() {
-        // A stalled Pixel Launcher can cover the CI emulator even after the activity starts.
-        // Only handle that specific system dialog. Never dismiss a Daydrift failure.
+    @org.junit.Before fun clearEmulatorSystemDialog() {
+        // The stock launcher or Messages can stall during a CI cold boot. Never acknowledge
+        // Daydrift crashes, permission prompts, or dialogs on real devices.
         if (!android.os.Build.HARDWARE.startsWith("ranchu")) return
         val root = instrumentation.uiAutomation.rootInActiveWindow ?: return
-        if (root.packageName?.toString() != "android" ||
-            root.findAccessibilityNodeInfosByText("Pixel Launcher isn't responding").isEmpty()) return
-        root.findAccessibilityNodeInfosByText("Close app").firstOrNull()?.performAction(
+        if (root.packageName?.toString() != "android") return
+        val titles = setOf("Pixel Launcher isn't responding", "Messages isn't responding")
+        if (root.findAccessibilityNodeInfosByText("responding").none {
+                it.text?.toString()?.replace('’', '\'') in titles
+            }) return
+        root.findAccessibilityNodeInfosByText("Close app").firstOrNull { it.isClickable }?.performAction(
             android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
         )
         instrumentation.waitForIdleSync()
@@ -201,6 +205,67 @@ class EditorImeRegressionTest {
             compose.waitUntil(5_000) { surfaceHeight() >= drawerHeight / 0.78f - 4f }
         }
         compose.waitForIdle()
+    }
+
+    @Test fun calendarPhotosSwitchInlineAndPreserveTheAgenda() {
+        val day = LocalDate.of(2037, 5, 4)
+        val images = listOf(com.bettertick.R.drawable.skin_peach_kitten, com.bettertick.R.drawable.skin_moon_bunny,
+            com.bettertick.R.drawable.skin_garden_bear, com.bettertick.R.drawable.skin_letter)
+        val fixtures = (0..28).map { i -> CalendarPhoto("inline-$i", day.minusDays(i / 4L), "1") }
+        var added: LocalDate? = null
+        val album = CalendarAlbum(fixtures.groupBy { it.date }, { image ->
+            images[image.id.substringAfter('-').toInt() % images.size]
+        }) { date, _ -> added = date }
+        val showing = mutableStateOf(false)
+        var hideCalendarButtons = false
+        compose.setContent {
+            BetterTickTheme {
+                Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    com.bettertick.ui.screens.calendar.photos.CalendarPhotoHost(
+                        showing.value, { showing.value = it }, { hideCalendarButtons = it },
+                        photos = {
+                            CalendarGallery(album, true, null, null, { fail("unexpected refresh") },
+                                { showing.value = false }, editsFor = {
+                                    PhotoEdits(emptyList(), null, null, { _, _, _, _ -> }, { _, _, _ -> },
+                                        { _, _ -> }, { _, _, _ -> })
+                                }, onRemove = { fail("unexpected delete") }, addDate = day)
+                        }
+                    ) {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            repeat(40) { androidx.compose.material3.Text("일정 $it", Modifier.padding(16.dp)) }
+                        }
+                    }
+                }
+            }
+        }
+        val agenda = compose.onNodeWithTag("calendar-agenda")
+        val photos = compose.onNodeWithTag("calendar-photos")
+        val item = compose.onNodeWithText("일정 35").performScrollTo().assertIsDisplayed()
+        val before = item.fetchSemanticsNode().boundsInRoot.top
+        agenda.assertIsSelected()
+        photos.performClick().assertIsSelected()
+        compose.onAllNodes(isDialog()).assertCountEquals(0)
+        compose.onNodeWithText("월별").assertIsSelected()
+        compose.onNodeWithContentDescription("5월 4일 사진 추가 및 관리").performClick()
+        compose.runOnIdle { assertTrue(hideCalendarButtons); assertEquals(day, added) }
+        compose.waitForIdle()
+        capture("photo_inline")
+        compose.onNodeWithTag("gallery-pages").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("날짜별").assertIsSelected()
+        compose.onNodeWithContentDescription("5월 4일 사진 1 크게 보기").assertIsDisplayed()
+        compose.waitForIdle()
+        capture("photo_inline_dates")
+        compose.onNodeWithText("앨범").performClick()
+        compose.onNodeWithText("월별 앨범").assertIsDisplayed()
+        compose.onNodeWithText("월별").performClick()
+        agenda.performClick()
+        assertEquals(before, item.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top, 1f)
+        compose.runOnIdle { assertFalse(hideCalendarButtons) }
+        agenda.performTouchInput { swipeLeft() }
+        photos.assertIsSelected()
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        compose.waitUntil(5_000) { !showing.value }
+        agenda.assertIsSelected()
     }
 
     @Test fun updateManifestChecksAssetSizeOnlyForNewerValidatedReleases() = kotlinx.coroutines.runBlocking {
@@ -268,11 +333,13 @@ class EditorImeRegressionTest {
         }
         compose.onNodeWithText("다운로드 중 · 60%").assertIsDisplayed().assertIsNotEnabled()
         compose.onNodeWithText("v1.2.3 · 48.0 / 80.0 MB").assertIsDisplayed()
+        compose.onRoot().captureToImage()
         capture("update_progress")
         compose.runOnIdle { state.value = UpdateStatus.Verifying("1.2.3") }
         compose.onNodeWithText("파일 확인 중").assertIsNotEnabled()
         compose.runOnIdle { state.value = UpdateStatus.Ready(java.io.File("test.apk"), release, false) }
         compose.onNodeWithText("v1.2.3 · 다운로드 완료").assertIsDisplayed()
+        compose.onRoot().captureToImage()
         capture("update_ready")
         compose.onNodeWithText("지금 설치").assertIsEnabled().performClick()
         compose.runOnIdle { state.value = UpdateStatus.Preparing("1.2.3", sessionId = 5) }
@@ -280,6 +347,91 @@ class EditorImeRegressionTest {
         compose.runOnIdle { state.value = UpdateStatus.Failed("네트워크를 확인해 주세요.") }
         compose.onNodeWithText("업데이트 다시 시도").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(2, taps) }
+    }
+
+    @Test fun memoPagesStayOutsideOrdinaryTaskQueriesInTheDisposableCache() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("undoFirestore") == "true")
+        val options = FirebaseOptions.Builder().setProjectId("demo-daydrift-undo")
+            .setApplicationId("1:123456789:android:1234567890abcdef").setApiKey("demo-only").build()
+        val app = FirebaseApp.initializeApp(compose.activity.applicationContext, options, "memo-page-cache")
+        val db = FirebaseFirestore.getInstance(app)
+        try {
+            db.useEmulator("10.0.2.2", 8181)
+            runBlocking {
+                withTimeout(30_000) {
+                    val collection = db.collection("undoCases").document().collection("tasks")
+                    val page = com.bettertick.data.repository.newMemoPage(false).copy(title = "도서 목록")
+                    collection.document("ordinary").set(Task(id = "ordinary", title = "Read")).await()
+                    val ref = collection.document(page.id)
+                    ref.set(page.memoPageFields()).await()
+                    db.disableNetwork().await()
+                    val cache = com.google.firebase.firestore.Source.CACHE
+                    val pending = ref.update("title", "읽을 책")
+                    val notes = collection.whereEqualTo("listId", page.listId).get(cache).await()
+                    assertEquals("읽을 책", notes.documents.single().toObject(Task::class.java)?.title)
+                    assertEquals(listOf("ordinary"), collection.orderBy("sortOrder").get(cache).await().documents.map { it.id })
+                    db.enableNetwork().await()
+                    pending.await()
+                    assertEquals("읽을 책", ref.get(com.google.firebase.firestore.Source.SERVER).await().getString("title"))
+                }
+            }
+        } finally {
+            runBlocking { db.terminate().await(); db.clearPersistence().await() }
+            app.delete()
+        }
+    }
+
+    @Test fun memoPagesSaveBeforeFollowingLinksAndRestoreArchivedNotes() {
+        val data = androidx.compose.runtime.mutableStateListOf<Task>()
+        fun put(page: Task) {
+            val index = data.indexOfFirst { it.id == page.id }
+            if (index == -1) data.add(page) else data[index] = page
+        }
+        compose.setContent {
+            BetterTickTheme {
+                Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    com.bettertick.ui.screens.pages.MemoPages(
+                        pages = data.toList(), pending = emptyMap(), saveError = null,
+                        onChange = { _, next -> put(next) }, flush = { true },
+                        create = { database -> com.bettertick.data.repository.newMemoPage(database).also(::put) },
+                        pin = { put(it.copy(isPinned = !it.isPinned)) },
+                        archive = { put(it.copy(isAbandoned = !it.isAbandoned)) }, onBack = {}
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("첫 페이지 만들기").performClick()
+        val title = compose.onNodeWithTag("memo-page-title")
+        title.performTextReplacement("여행 노트")
+        compose.onNodeWithText("내용을 적거나 블록을 추가하세요").performClick()
+        val field = compose.onNode(hasSetTextAction() and !hasTestTag("memo-page-title"))
+        field.performTextReplacement("토요일에 도서관 들르기")
+        compose.onNodeWithContentDescription("하위 페이지 추가").performClick()
+        compose.onNodeWithContentDescription("이전 페이지로").assertIsDisplayed()
+        title.performTextReplacement("준비물")
+        compose.onNodeWithContentDescription("이전 페이지로").performClick()
+        compose.onNodeWithText("준비물").assertIsDisplayed()
+        compose.onNodeWithText("토요일에 도서관 들르기").assertIsDisplayed()
+        capture("memo_editor")
+        compose.onNodeWithText("준비물").performClick()
+        title.assertTextContains("준비물")
+        compose.onNodeWithContentDescription("이전 페이지로").performClick()
+        compose.onNodeWithContentDescription("페이지 목록으로").performClick()
+        compose.onNodeWithContentDescription("여행 노트 옵션").performClick()
+        compose.onNodeWithText("상단 고정").performClick()
+        compose.onNodeWithText("고정한 페이지").assertIsDisplayed()
+        capture("memo_pages")
+        compose.onNodeWithTag("memo-search").performTextReplacement("도서관")
+        compose.onNodeWithText("준비물").assertDoesNotExist()
+        compose.onNodeWithContentDescription("여행 노트 옵션").performClick()
+        compose.onNodeWithText("보관함으로 이동").performClick()
+        compose.onNodeWithContentDescription("메모 보관함").performClick()
+        compose.onNodeWithText("복원").performClick()
+        compose.runOnIdle {
+            assertEquals(2, data.size)
+            assertTrue(data.none { it.isAbandoned || it.dueDate != null || it.parentId.isNotEmpty() })
+            assertTrue(data.first().memos.any { it.pageId == data.last().id })
+        }
     }
 
     @Test fun automaticUpdateOptionsRememberWifiChoiceWhenDisabled() {
@@ -2971,7 +3123,7 @@ class EditorImeRegressionTest {
                     abs(((actual shr shift) and 255) - ((expected shr shift) and 255)) <= 3
                 }
                 // A cold CI launcher may time out after @Before, dimming the first frame.
-                if (!ready) clearEmulatorLauncherDialog()
+                if (!ready) clearEmulatorSystemDialog()
                 ready
             } finally {
                 screen.recycle()

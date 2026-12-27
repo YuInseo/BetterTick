@@ -103,6 +103,10 @@ import com.bettertick.ui.screens.calendar.components.ActiveDrag
 import com.bettertick.ui.screens.calendar.components.ListCalendarView
 import com.bettertick.ui.screens.calendar.components.SelectedDatePanel
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
+import com.bettertick.ui.screens.calendar.photos.CalendarGallery
+import com.bettertick.ui.screens.calendar.photos.CalendarPhotoHost
+import com.bettertick.ui.screens.calendar.photos.CalendarPhotoViewModel
+import com.bettertick.ui.screens.calendar.photos.editsFor
 import com.bettertick.ui.screens.calendar.photos.rememberCalendarAlbum
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
 import com.bettertick.ui.screens.calendar.components.WeekRow
@@ -197,7 +201,8 @@ fun CalendarScreen(
     viewModel: CalendarViewModel = hiltViewModel(),
     onSelectedDateChanged: (java.time.LocalDate?) -> Unit = {},
     photoRequests: kotlinx.coroutines.flow.Flow<java.time.LocalDate> = kotlinx.coroutines.flow.emptyFlow(),
-    onOpenViewOptions: () -> Unit = {}
+    onOpenViewOptions: () -> Unit = {},
+    onGalleryVisible: (Boolean) -> Unit = {}
 ) {
     // Only the app-bar title observes scroll-driven month changes.
     val visibleMonth = viewModel.selectedMonth.collectAsState()
@@ -324,7 +329,9 @@ fun CalendarScreen(
             else viewModel.allTasks.value.firstOrNull { it.id == parentId } ?: t
     }
 
-    val album = rememberCalendarAlbum()
+    var showingPhotos by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val photoModel: CalendarPhotoViewModel = hiltViewModel()
+    val album = rememberCalendarAlbum(photoModel) { showingPhotos = true }
     LaunchedEffect(photoRequests, album) {
         photoRequests.collect { day -> album.open(day, null) }
     }
@@ -332,6 +339,13 @@ fun CalendarScreen(
         LocalTaskColor provides taskColor,
         LocalCalendarAlbum provides album
     ) {
+    CalendarPhotoHost(showingPhotos, { showingPhotos = it }, onGalleryVisible, photos = {
+        CalendarGallery(
+            album, photoModel.connected, photoModel.progress, photoModel.message,
+            onRefresh = { photoModel.refresh(interactive = true) }, onClose = { showingPhotos = false },
+            editsFor = photoModel::editsFor, onRemove = photoModel::remove, addDate = selectedDate ?: todayDate
+        )
+    }) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -766,6 +780,7 @@ fun CalendarScreen(
                 onClose = { showArrange = false; arrangeTask = null }
             )
         }
+    }
     }
     }
 
