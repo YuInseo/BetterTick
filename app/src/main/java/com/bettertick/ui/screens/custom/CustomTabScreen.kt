@@ -191,14 +191,7 @@ fun CustomTabScreen(
     val habits by viewModel.habits.collectAsState()
     val diary by viewModel.diary.collectAsState()
     // "오늘" follows the clock: a tab left open past midnight moves on to the new day.
-    val today by androidx.compose.runtime.produceState(LocalDate.now()) {
-        while (true) {
-            val now = java.time.LocalDateTime.now()
-            val next = now.toLocalDate().plusDays(1).atStartOfDay()
-            kotlinx.coroutines.delay(java.time.Duration.between(now, next).toMillis() + 1_000)
-            value = LocalDate.now()
-        }
-    }
+    val today = com.bettertick.ui.components.rememberToday()
     var periodStart by rememberSaveable(tabId) { mutableStateOf<LocalDate?>(null) }
     var shiftRequest by rememberSaveable(tabId) { mutableStateOf<Pair<LocalDate, String?>?>(null) }
     // Only the first stock calendar follows the header and today's shortcuts. Extra

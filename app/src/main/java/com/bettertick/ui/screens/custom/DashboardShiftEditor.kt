@@ -77,6 +77,7 @@ internal fun DashboardShiftEditor(
     onPeriod: (() -> Unit)? = null,
     initialShiftId: String? = null
 ) {
+    com.bettertick.update.ProtectEditFromUpdate()
     // Freeze the selection until dismissal. A sync must not silently replace the task
     // being edited with a different shift (or turn an edit into a new registration).
     val shifts = remember(day) { dashboardShifts(tasks, day) }

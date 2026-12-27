@@ -23,6 +23,7 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import com.google.firebase.auth.FirebaseAuth
+import com.bettertick.update.InstallWindow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -125,11 +126,15 @@ internal class CalendarPhotoViewModel @Inject constructor(
     val connected get() = token != null
     private fun sameUser() = uid != null && auth.currentUser?.uid == uid
 
-    private fun runAction(label: String, storageAccount: String? = null, action: suspend () -> Unit) {
+    private fun runAction(
+        label: String, storageAccount: String? = null, writing: Boolean = true, action: suspend () -> Unit
+    ) {
         if (progress != null || !sameUser()) return
         progress = label
         message = null
         viewModelScope.launch {
+            // The upload can outlive the picker or the sheet that started it.
+            if (writing) InstallWindow.enterEditor()
             try {
                 action()
             } catch (cancel: CancellationException) {
@@ -152,6 +157,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
                     else -> "처리하지 못했어요. 네트워크와 사진을 확인한 뒤 새로고침해 주세요."
                 }
             } finally {
+                if (writing) InstallWindow.leaveEditor()
                 progress = null
             }
         }
@@ -169,7 +175,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
             }
         } else if (!interactive && (account == null || saved.contains("pickDay") ||
             connected && SystemClock.elapsedRealtime() - lastSync < 30_000)) return
-        runAction("Drive 확인 중", storageAccount) {
+        runAction("Drive 확인 중", storageAccount, writing = false) {
             val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(PHOTO_SCOPE)))
             account?.let { request.setAccount(Account(it, "com.google")) }
             val result = identity.authorize(request.build()).await()
@@ -196,7 +202,7 @@ internal class CalendarPhotoViewModel @Inject constructor(
             return
         }
         storageAccount?.let { storageFor(it)?.beginRefresh(force = true) }
-        runAction(if (storageAccount == null) "사진 목록을 불러오는 중" else "저장용량 확인 중", storageAccount) {
+        runAction(if (storageAccount == null) "사진 목록을 불러오는 중" else "저장용량 확인 중", storageAccount, writing = false) {
             attach(identity.getAuthorizationResultFromIntent(intent), storageAccount)
         }
     }

@@ -31,12 +31,13 @@ tasks.named("preBuild").configure { dependsOn(prepareEquationAssets) }
 android {
     sourceSets.getByName("main").assets.srcDir(equationAssets)
     namespace = "com.bettertick"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.bettertick"
         minSdk = 28
-        targetSdk = 34
+        // Android 17 requires an update targeting API 35+ for unattended self-installs.
+        targetSdk = 35
         // CI는 CI_VERSION_CODE/CI_VERSION_NAME을 주입해 commit count 기반으로
         // versionCode를 단조 증가시킴 → AppUpdater가 새 버전을 정확히 감지.
         // 로컬 빌드는 fallback 값 사용.

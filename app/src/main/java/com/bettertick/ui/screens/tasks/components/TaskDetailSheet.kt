@@ -173,6 +173,7 @@ fun TaskDetailSheet(
     onSkipOccurrence: ((Task, java.time.LocalDate) -> Unit)? = null,
     onUnnest: (() -> Unit)? = null
 ) {
+    com.bettertick.update.ProtectEditFromUpdate()
     // Local edit state — keyed by task.id so re-opening a different task
     // pulls in fresh values instead of leaking from the previous one.
     val context = LocalContext.current

@@ -13,7 +13,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -32,10 +31,7 @@ import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.TextSecondary
-import java.time.Duration
 import java.time.LocalDate
-import java.time.ZonedDateTime
-import kotlinx.coroutines.delay
 
 internal val LeaveKinds = listOf("지휴", "특휴", "연차", "병가")
 private val DangerRed = Color(0xFFE5483F)
@@ -54,14 +50,7 @@ fun WorkplacesScreen(
 
     val screens = rememberSaveableStateHolder()
     val workplaces = LeavePrefs.workplaces
-    val today by produceState(LocalDate.now()) {
-        while (true) {
-            val now = ZonedDateTime.now()
-            value = now.toLocalDate()
-            val tomorrow = value.plusDays(1).atStartOfDay(now.zone)
-            delay(Duration.between(now, tomorrow).toMillis().coerceAtLeast(1L))
-        }
-    }
+    val today = com.bettertick.ui.components.rememberToday()
     leaveId?.let { id ->
         val company = workplaces.firstOrNull { it.id == id }
         if (company == null) {
@@ -248,6 +237,7 @@ private fun WorkplaceDetailScreen(
 
 @Composable
 private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    com.bettertick.update.ProtectEditFromUpdate()
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,

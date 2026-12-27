@@ -531,8 +531,11 @@ private fun MainContent(
             bottomBar = {
                 if (isTabRoute && !(currentRoute == BottomNavItem.Pages.route && editingPage)) {
                     val catalog = remember(com.bettertick.ui.screens.custom.CustomTabsPrefs.tabs) { tabCatalog() }
-                    MainTabBar(tabBarConfig, catalog, { navBackStackEntry.shows(it) }) {
-                        navController.openMainTab(it)
+                    Column {
+                        if (currentRoute != BottomNavItem.More.route) ReadyUpdateBar()
+                        MainTabBar(tabBarConfig, catalog, { navBackStackEntry.shows(it) }) {
+                            navController.openMainTab(it)
+                        }
                     }
                 }
             }
@@ -991,6 +994,7 @@ private fun MainContent(
 
 @Composable
 internal fun QuickAddDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    com.bettertick.update.ProtectEditFromUpdate()
     val dismiss by rememberUpdatedState(onDismiss)
     val threshold = with(LocalDensity.current) { 44.dp.toPx() }
     var distance by remember { mutableFloatStateOf(0f) }

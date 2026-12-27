@@ -190,6 +190,7 @@ class QuickAddActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             BetterTickTheme {
+                com.bettertick.update.ProtectEditFromUpdate()
                 val taskVm: QuickAddViewModel = hiltViewModel()
                 val diaryVm: QuickAddDiaryViewModel = hiltViewModel()
                 var selectedTab by remember { mutableStateOf(0) }
