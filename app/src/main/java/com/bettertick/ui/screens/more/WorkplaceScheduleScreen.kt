@@ -35,9 +35,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -68,6 +70,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** A new lookup must never leave the previous employer's shortcut tappable. */
+@Composable
+internal fun rememberUpcomingRoster(
+    workplace: Workplace, workplaces: List<Workplace>, today: LocalDate, tasks: List<Task>
+): UpcomingRoster {
+    val lookupKey = remember(workplace, workplaces, today, tasks) { Any() }
+    val upcoming by key(lookupKey) {
+        produceState(UpcomingRoster()) {
+            value = withContext(Dispatchers.Default) { upcomingRoster(workplace, workplaces, today, tasks) }
+        }
+    }
+    return upcoming
+}
+
 @Composable
 internal fun WorkplaceScheduleScreen(
     workplace: Workplace,
@@ -85,13 +101,7 @@ internal fun WorkplaceScheduleScreen(
     val rows = remember(workplace, workplaces, month, tasks) {
         workplaceScheduleDays(workplace, workplaces, month, tasks).map { it.toRosterDay() }
     }
-    // A new lookup owns a fresh state, so a previous employer's shortcut is never tappable during refresh.
-    val lookupKey = remember(workplace, workplaces, today, tasks) { Any() }
-    val upcoming by key(lookupKey) {
-        produceState(UpcomingRoster()) {
-            value = withContext(Dispatchers.Default) { upcomingRoster(workplace, workplaces, today, tasks) }
-        }
-    }
+    val upcoming = rememberUpcomingRoster(workplace, workplaces, today, tasks)
     var selectedKind by rememberSaveable(workplace.id, workplace.start, workplace.end) { mutableStateOf<String?>(null) }
     var dateKey by rememberSaveable(workplace.id, workplace.start, workplace.end) { mutableStateOf<String?>(null) }
     fun showMonth(target: YearMonth, selected: LocalDate? = null) {
@@ -132,7 +142,7 @@ internal fun WorkplaceScheduleScreen(
                 }
             }
         }
-        UpcomingRosterCards(upcoming) { target -> showMonth(YearMonth.from(target), target) }
+        UpcomingRosterCards(upcoming) { target -> showMonth(YearMonth.from(target.date), target.date) }
         OptionCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
@@ -253,25 +263,34 @@ internal fun WorkplaceScheduleScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UpcomingRosterCards(upcoming: UpcomingRoster, onDay: (LocalDate) -> Unit) {
+internal fun UpcomingRosterCards(
+    upcoming: UpcomingRoster, embeddedOn: Color? = null, onDay: (RosterDay) -> Unit
+) {
     val cards = listOfNotNull(
         upcoming.work?.let { "다음 근무" to it },
         upcoming.rest?.let { "다음 비번·휴무" to it }
     )
     if (cards.isEmpty()) return
-    val primary = ThemeState.palette.textPrimary.readableOn(GroupedCard)
-    val secondary = ThemeState.palette.textSecondary.readableOn(GroupedCard)
+    val surface = embeddedOn ?: GroupedCard
+    val primary = ThemeState.palette.textPrimary.readableOn(surface)
+    val secondary = ThemeState.palette.textSecondary.readableOn(surface)
+    if (embeddedOn != null) {
+        androidx.compose.material3.HorizontalDivider(
+            Modifier.padding(horizontal = 16.dp), color = secondary.copy(alpha = .16f)
+        )
+    }
     FlowRow(
         Modifier.fillMaxWidth(),
         maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.25f) 1 else 2,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (embeddedOn == null) 10.dp else 0.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         cards.forEach { (title, day) ->
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(GroupedCard)
-                    .clickable(role = Role.Button, onClickLabel = "해당 날짜 보기") { onDay(day.date) }
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(surface)
+                    .testTag(if (day == upcoming.work) "work-next-duty" else "work-next-rest")
+                    .clickable(role = Role.Button, onClickLabel = if (embeddedOn != null) "근무와 휴가 편집" else "해당 날짜 보기") { onDay(day) }
+                    .padding(horizontal = if (embeddedOn == null) 12.dp else 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -283,7 +302,7 @@ private fun UpcomingRosterCards(upcoming: UpcomingRoster, onDay: (LocalDate) -> 
                         append(day.date.format(upcomingDateFormat))
                         day.kinds.forEachIndexed { index, kind ->
                             append(if (index == 0) " · " else "·")
-                            val ink = (shiftColor(kind) ?: primary).readableOn(GroupedCard)
+                            val ink = (shiftColor(kind) ?: primary).readableOn(surface)
                             withStyle(SpanStyle(color = ink)) { append(shiftKindName(kind)) }
                         }
                     },

@@ -733,11 +733,18 @@ object LeavePrefs {
         return (java.time.temporal.ChronoUnit.DAYS.between(day, to.toLocalDate()) + 1).toInt().coerceIn(1, 7)
     }
 
+    /** Cost of one choice before same-day deduplication. New dashboard shifts are all-day. */
+    internal fun leaveEntryDays(task: Task?, day: LocalDate, type: String): Double = when {
+        type in HALF_DAY_LEAVE_TYPES -> 0.5
+        task == null -> 1.0
+        else -> leaveDays(task, day).toDouble()
+    }
+
     /** Deduplicate each leave choice by day, then combine portions into their shared allowance. */
     private fun weightedLeaves(tasks: List<Task>): List<LeaveHistoryEntry> =
         tasks.flatMap { t ->
             t.leaveEntries().map { (day, type) ->
-                LeaveHistoryEntry(day, type, if (type in HALF_DAY_LEAVE_TYPES) 0.5 else leaveDays(t, day).toDouble())
+                LeaveHistoryEntry(day, type, leaveEntryDays(t, day, type))
             }
         }
             .groupBy { it.day to it.type }

@@ -219,6 +219,10 @@ fun Task.leaveOn(date: LocalDate?): String? {
     return legacyLeave()
 }
 
+/** Match leaveEntries for one occurrence. A suffix on a recurring title isn't a dated record. */
+internal fun Task.recordedLeaveOn(day: LocalDate): String? =
+    if (repeatRule.isNullOrBlank()) leaveOn(day) else leaves[day.toString()]?.takeIf { it.isNotBlank() }
+
 /**
  * Turns [type] on or off for [date]. A leave still written in the title
  * moves into [Task.leaves] first, and the title loses its "(병가)" suffix.
