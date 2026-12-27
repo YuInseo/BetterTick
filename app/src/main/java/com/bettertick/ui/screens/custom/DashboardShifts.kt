@@ -68,3 +68,15 @@ internal fun dashboardShiftDraft(original: Task?, day: LocalDate, kind: String, 
     }
     return original.copy(title = title, dayShifts = overrides, leaves = leaves)
 }
+
+/** Only pair adjacent, default full-width blocks. Both keep their own id and edit menu.
+ * A custom layout, including a folded block or an explicit colour, stays independent. */
+internal fun List<DashBlock>.isRosterPair(block: DashBlock): Boolean {
+    val index = indexOfFirst { it.id == block.id }
+    if (index < 0) return false
+    val start = if (block.type == DashBlockType.MINI_CALENDAR) index - 1 else index
+    fun standard(at: Int, type: String) = getOrNull(at)?.let {
+        it.type == type && !it.half && !it.collapsed && it.title.isBlank() && it.color.isBlank()
+    } == true
+    return standard(start, DashBlockType.WEEK_SHIFTS) && standard(start + 1, DashBlockType.MINI_CALENDAR)
+}

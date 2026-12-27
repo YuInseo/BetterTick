@@ -1,6 +1,5 @@
 package com.bettertick.ui.screens.custom
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +12,8 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -30,7 +31,6 @@ import com.bettertick.ui.screens.more.remainingText
 import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.screens.tasks.components.leaveColor
 import com.bettertick.ui.theme.ThemeState
-import com.bettertick.ui.theme.labelFill
 import com.bettertick.ui.theme.readableOn
 import java.time.LocalDate
 import java.time.YearMonth
@@ -54,29 +54,30 @@ internal fun DashboardBalances(
     Column(
         Modifier.fillMaxWidth().testTag("work-summary").clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClickLabel = if (workplace == null) "근무지 설정 열기" else "휴가 잔여·사용 내역 열기") { onBalances(date) },
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("남은 휴가", Modifier.weight(1f), color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text("남은 휴가", Modifier.weight(1f), color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             if (!compact && workplace != null) Text(if (date == today) "사용 내역" else "${date.monthValue}월 ${date.dayOfMonth}일 기준",
-                color = caption, fontSize = 12.sp)
+                color = caption, fontSize = 13.sp)
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = caption)
         }
         when {
             workplace == null -> Text("이 날짜에 등록된 근무지가 없어요. 근무지 설정 열기", color = caption, fontSize = 12.sp)
             report == null -> Text("휴가 기록을 불러오고 있어요.", color = caption, fontSize = 12.sp)
             else -> report.balances.chunked(columns).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { balance ->
-                        val tint = leaveColor(balance.type)
-                        val fill = ThemeState.palette.labelFill(tint)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    row.forEachIndexed { i, balance ->
+                        if (i > 0) VerticalDivider(Modifier.height(30.dp), color = caption.copy(alpha = .17f))
+                        val tint = leaveColor(balance.type).readableOn(surface)
                         val left = balance.remaining
-                        Column(Modifier.weight(1f).background(fill, RoundedCornerShape(10.dp))
-                            .padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(leaveName(balance.type), color = tint.readableOn(fill), fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium)
-                            Text(if (left != null && left >= 0) "${formatLeaveDays(left)}일" else balance.remainingText(),
-                                color = ink.readableOn(fill), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        val amount = if (left != null && left >= 0) "${formatLeaveDays(left)}일" else balance.remainingText()
+                        Column(Modifier.weight(1f).padding(horizontal = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(leaveName(balance.type), color = caption, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text(amount, color = tint, fontWeight = FontWeight.Bold, fontSize = 17.sp,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
                 }

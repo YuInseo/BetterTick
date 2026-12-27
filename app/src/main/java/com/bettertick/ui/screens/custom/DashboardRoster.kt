@@ -3,6 +3,12 @@ package com.bettertick.ui.screens.custom
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -69,6 +76,93 @@ import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 
+/** The stock template shows one calendar. Switching scale keeps the date in view. */
+@Composable
+internal fun DashboardCalendar(
+    today: LocalDate, tasks: List<Task>, onDay: (LocalDate) -> Unit, onOpenCalendar: () -> Unit
+) {
+    var week by rememberSaveable { mutableStateOf(false) }
+    var anchor by rememberSaveable(today) { mutableStateOf(today) }
+    val month = YearMonth.from(anchor)
+    val first = if (week) anchor.minusDays(AppPrefs.dayIndexInWeek(anchor.dayOfWeek).toLong()) else month.atDay(1)
+    val count = if (week) 7 else month.lengthOfMonth()
+    val last = first.plusDays(count.toLong() - 1)
+    val title = if (week) "${first.monthValue}.${first.dayOfMonth} – ${last.monthValue}.${last.dayOfMonth}"
+        else "${month.year}년 ${month.monthValue}월"
+    val unit = if (week) "주" else "달"
+    val surface = blockBackground()
+    val palette = ThemeState.palette
+    val ink = palette.textPrimary.readableOn(surface)
+    val secondary = palette.textSecondary.readableOn(surface)
+    val accent = ThemeState.accentColor.readableOn(surface)
+    val arrows: @Composable (Modifier) -> Unit = { modifier ->
+        Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                anchor = if (week) anchor.minusWeeks(1) else anchor.minusMonths(1)
+            }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.ChevronLeft, "이전 $unit", tint = ink)
+            }
+            Text(title, Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite },
+                color = ink, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                anchor = if (week) anchor.plusWeeks(1) else anchor.plusMonths(1)
+            }, contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.ChevronRight, "다음 $unit", tint = ink)
+            }
+        }
+    }
+    val modes: @Composable (Modifier) -> Unit = { modifier ->
+        Row(modifier.selectableGroup().clip(RoundedCornerShape(14.dp))
+            .background(ink.copy(alpha = .065f)), verticalAlignment = Alignment.CenterVertically) {
+            listOf(true, false).forEach { showWeek ->
+                val selected = week == showWeek
+                val active = ThemeState.accentColor
+                val tag = if (showWeek) "work-mode-week" else "work-mode-month"
+                Box(Modifier.weight(1f).testTag(tag)
+                    .selectable(selected, role = Role.Tab) { week = showWeek }
+                    .heightIn(min = 48.dp).padding(4.dp)
+                    .background(if (selected) active else Color.Transparent, RoundedCornerShape(11.dp))
+                    .padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(if (showWeek) "주간" else "월간", color = if (selected) ThemeState.onAccentColor.readableOn(active) else secondary,
+                        fontSize = 13.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)
+                }
+            }
+        }
+    }
+    // Only full-width pairs reach this layout. Half blocks have an intrinsic height parent.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 308.dp || LocalDensity.current.fontScale > 1.1f) {
+            Column {
+                arrows(Modifier.fillMaxWidth())
+                modes(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                arrows(Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                modes(Modifier.width(104.dp))
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    RosterGrid(first, count, today, tasks, onDay)
+    HorizontalDivider(color = secondary.copy(alpha = .13f), modifier = Modifier.padding(top = 8.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (today !in first..last) {
+            Text("오늘", color = accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                    .clickable(role = Role.Button) { anchor = today }.padding(horizontal = 12.dp, vertical = 14.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = onOpenCalendar)
+            .heightIn(min = 48.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text("달력 열기", fontWeight = FontWeight.Medium, color = accent, fontSize = 14.sp)
+            Icon(Icons.Outlined.OpenInNew, null, tint = accent, modifier = Modifier.size(16.dp))
+        }
+    }
+}
+
 @Composable
 internal fun DashboardWeek(
     today: LocalDate, tasks: List<Task>, onDay: (LocalDate) -> Unit,
@@ -79,7 +173,11 @@ internal fun DashboardWeek(
     val first = anchor.minusDays(AppPrefs.dayIndexInWeek(anchor.dayOfWeek).toLong())
     val last = first.plusDays(6)
     val range = "${first.monthValue}.${first.dayOfMonth} – ${last.monthValue}.${last.dayOfMonth}"
-    val title = if (first.year == today.year) range else "${first.year}년 $range"
+    val title = when {
+        offset == 0 && !compact -> "이번 주  $range"
+        first.year == today.year -> range
+        else -> "${first.year}년 $range"
+    }
     RosterHeader(title, "주", compact, offset) { offset = it }
     RosterGrid(first, 7, today, tasks, onDay)
     Spacer(Modifier.height(10.dp))
@@ -269,7 +367,11 @@ private fun RosterCell(
         }
         item.duties.forEach { duty ->
             RosterBadge(duty.kind, workShiftColor(duty.kind, palette.isDark) ?: accent)
-            duty.leave?.let { RosterBadge(leaveName(it), leaveColor(it)) }
+            duty.leave?.let {
+                Text(leaveName(it), fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center, letterSpacing = 0.sp, color = leaveColor(it).readableOn(surface),
+                    modifier = Modifier.padding(top = 2.dp))
+            }
         }
         if (dots) {
             Row(Modifier.height(7.dp), verticalAlignment = Alignment.CenterVertically,
@@ -286,8 +388,8 @@ private fun RosterCell(
 private fun RosterBadge(label: String, tint: Color) {
     val fill = ThemeState.palette.labelFill(tint)
     Spacer(Modifier.height(2.dp))
-    Text(label, color = tint.readableOn(fill), fontSize = 11.sp, lineHeight = 15.sp,
+    Text(label, color = tint.readableOn(fill), fontSize = 12.sp, lineHeight = 16.sp,
         fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, letterSpacing = 0.sp,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(fill)
-            .padding(vertical = 2.dp))
+        modifier = Modifier.widthIn(min = with(LocalDensity.current) { 12.sp.toDp() * 2 + 8.dp })
+            .background(fill, RoundedCornerShape(7.dp)).padding(vertical = 2.dp))
 }
