@@ -12,6 +12,7 @@ import com.bettertick.data.repository.TagRepository
 import com.bettertick.data.repository.TaskRepository
 import com.bettertick.widget.calendar.ReminderWidget
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -77,6 +78,7 @@ fun QuickAddDraft.toTask(tagIds: List<String>, contextListId: String = "", kanba
 @HiltViewModel
 class QuickAddViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val auth: FirebaseAuth,
     private val taskRepository: TaskRepository,
     private val listRepository: ListRepository,
     private val tagRepository: TagRepository
@@ -162,6 +164,17 @@ class QuickAddViewModel @Inject constructor(
                 _overlaySave.value = OverlaySave.FAILED
             }
         }
+    }
+
+    /** Reuse the local-cache acknowledgement before the editor can retire its saved draft.
+     * The id is generated per open editor, independent of both the draft id and the widget. */
+    internal suspend fun submitQuickAdd(
+        ownerId: String, draft: QuickAddDraft, contextListId: String, kanbanColumn: String, submissionId: String
+    ) {
+        check(auth.currentUser?.uid == ownerId)
+        val task = prepareTask(draft, contextListId, kanbanColumn)
+        check(auth.currentUser?.uid == ownerId)
+        taskRepository.saveOverlayTask(task, submissionId)
     }
 
     fun addDraft(

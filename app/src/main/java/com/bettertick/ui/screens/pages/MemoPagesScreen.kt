@@ -1,5 +1,8 @@
 package com.bettertick.ui.screens.pages
 
+import com.bettertick.ui.header.HeaderAction
+import com.bettertick.ui.header.HeaderActions
+import com.bettertick.ui.header.HeaderTool
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -179,14 +182,10 @@ internal fun MemoPages(
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, "뒤로 가기", tint = SkinHeaderInk)
                 }
                 PlannerTitle(if (archived) "보관함" else "메모", Modifier.weight(1f))
-                if (!archived) {
-                    IconButton(onClick = { archived = true; query = "" }) {
-                        Icon(Icons.Outlined.Inventory2, "메모 보관함", tint = SkinHeaderInk)
-                    }
-                    IconButton(onClick = { add(false) }, enabled = !busy) {
-                        Icon(Icons.AutoMirrored.Outlined.NoteAdd, "새 페이지", tint = SkinHeaderInk)
-                    }
-                }
+                HeaderActions("pages", if (archived) emptyList() else listOf(
+                    HeaderAction(HeaderTool.ARCHIVE) { archived = true; query = "" },
+                    HeaderAction(HeaderTool.NEW_PAGE, enabled = !busy) { add(false) }
+                ))
             }
             OutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,

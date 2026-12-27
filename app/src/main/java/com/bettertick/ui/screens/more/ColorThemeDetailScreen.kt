@@ -101,6 +101,7 @@ fun ColorThemeDetailScreen(
 
     Column(Modifier.fillMaxSize().background(DarkBackground)) {
         TopAppBar(
+            actions = { com.bettertick.ui.header.HeaderActions("options", emptyList()) },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(

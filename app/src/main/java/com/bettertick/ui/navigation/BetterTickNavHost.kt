@@ -36,6 +36,22 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import com.bettertick.ui.header.HeaderTool
+import com.bettertick.ui.header.LocalHeaderShortcuts
+import com.bettertick.ui.header.HeaderSettingsScreen
+import kotlin.math.roundToInt
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
@@ -114,7 +130,8 @@ import com.bettertick.ui.screens.tasks.TaskFilter
 import com.bettertick.ui.screens.tasks.showInTaskList
 import com.bettertick.ui.screens.tasks.TasksScreen
 import com.bettertick.ui.screens.tasks.TasksViewModel
-import com.bettertick.ui.screens.tasks.components.TaskInputSheet
+import com.bettertick.ui.screens.tasks.components.DraftQuickAddDialog
+import com.bettertick.ui.screens.tasks.components.QuickDraftsScreen
 import com.bettertick.ui.theme.DarkBackground
 import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.DefaultDueDate
@@ -367,6 +384,8 @@ private fun MainContent(
     val tabBarViewModel: TabBarViewModel = hiltViewModel()
     val tabBarConfig by tabBarViewModel.config.collectAsState()
     var showTaskInput by remember { mutableStateOf(false) }
+    var requestedDraftId by remember { mutableStateOf<String?>(null) }
+    var fromHeader by remember { mutableStateOf(false) }
     var showOverflowSheet by remember { mutableStateOf(false) }
     var calendarSelectedDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
     var galleryVisible by remember { mutableStateOf(false) }
@@ -595,6 +614,19 @@ private fun MainContent(
             }
         ) { paddingValues ->
             Box(Modifier.fillMaxSize()) {
+            val shortcuts = remember(navController) {
+                fun open(route: String) = navController.navigate(route) { launchSingleTop = true }
+                mapOf<HeaderTool, () -> Unit>(
+                    HeaderTool.QUICK_TASK to { fromHeader = true; showTaskInput = true },
+                    HeaderTool.SEARCH to { open("search") },
+                    HeaderTool.DRAFTS to { open("quick_drafts") },
+                    HeaderTool.MEMOS to { open(BottomNavItem.Pages.route) },
+                    HeaderTool.CALENDAR to { open(BottomNavItem.Calendar.route) },
+                    HeaderTool.SETTINGS to { open(BottomNavItem.More.route) },
+                    HeaderTool.HEADER_SETTINGS to { open("header_settings") }
+                )
+            }
+            CompositionLocalProvider(LocalHeaderShortcuts provides shortcuts) {
             NavHost(
                 navController = navController,
                 startDestination = BottomNavItem.Tasks.route,
@@ -788,6 +820,8 @@ private fun MainContent(
                         onSignOut = { authViewModel.signOut() },
                         onNavigateToAppearance = { navController.navigate("appearance") },
                         onNavigateToTabBar = { navController.navigate("tabbar") },
+                        onNavigateToHeader = { navController.navigate("header_settings") },
+                        onNavigateToDrafts = { navController.navigate("quick_drafts") },
                         onNavigateToWidgets = { navController.navigate("widgets") },
                         onNavigateToAccount = { navController.navigate("account") },
                         onNavigateToSmartLists = { navController.navigate("smartlists") },
@@ -796,6 +830,17 @@ private fun MainContent(
                         onNavigateToGeneral = { navController.navigate("settings_general") },
                         onOpenCategory = { navController.navigate(it.route) }
                     )
+                }
+                composable("header_settings") {
+                    HeaderSettingsScreen(onBack = { navController.popBackStack() })
+                }
+                composable("quick_drafts") {
+                    authViewModel.userId?.let { owner ->
+                        QuickDraftsScreen(owner, onPick = {
+                            requestedDraftId = it
+                            showTaskInput = true
+                        }, onBack = { navController.popBackStack() })
+                    }
                 }
                 composable("appearance") {
                     AppearanceScreen(
@@ -897,6 +942,7 @@ private fun MainContent(
                 }
             }
 
+            }
             // 설정(more) 화면에선 할일 추가 + 버튼을 띄우지 않는다.
             // 습관 탭은 자체 '습관 추가' 플로팅 버튼이 같은 자리에 있어 제외.
             // 오른쪽 아래, 하단 네비게이션 바 바로 위에 떠 있는 플로팅 버튼.
@@ -911,7 +957,8 @@ private fun MainContent(
             ) {
                 // Soft fade from the page color behind the floating buttons,
                 // so busy content (the month grid) doesn't read through them.
-                Box(
+                // The calendar owns the bottom strip between its two buttons.
+                if (currentRoute != BottomNavItem.Calendar.route) Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(paddingValues),
@@ -1057,32 +1104,26 @@ private fun MainContent(
     }
 
     if (showTaskInput) {
-        QuickAddDialog(onDismiss = { showTaskInput = false }) {
-            if (currentRoute == BottomNavItem.Matrix.route) {
-                MatrixQuickAddSheet(
-                    onDismiss = { showTaskInput = false }
-                )
-            } else {
+        fun closeInput() {
+            requestedDraftId = null
+            fromHeader = false
+            showTaskInput = false
+        }
+        if (currentRoute == BottomNavItem.Matrix.route && !fromHeader) {
+            QuickAddDialog(onDismiss = ::closeInput) {
+                MatrixQuickAddSheet(onDismiss = ::closeInput)
+            }
+        } else authViewModel.userId?.let { owner ->
+            androidx.compose.runtime.key(owner) {
                 val selectedKanbanColumn by tasksViewModel.selectedKanbanColumn.collectAsState()
                 val target = quickAddContext(currentRoute, currentFilter, lists, selectedKanbanColumn,
                     calendarSelectedDate, com.bettertick.ui.theme.AppPrefs.defaultDueDate)
                 val qaLists by quickAddViewModel.lists.collectAsState()
                 val qaTags by quickAddViewModel.tags.collectAsState()
-                TaskInputSheet(
-                    onAddTask = { draft ->
-                        quickAddViewModel.addDraft(
-                            draft,
-                            contextListId = target.listId,
-                            kanbanColumn = target.column
-                        )
-                        showTaskInput = false
-                    },
-                    onDismiss = { showTaskInput = false },
-                    initialDate = target.date,
-                    lists = qaLists,
-                    tags = qaTags,
-                    contextListId = target.listId,
-                    onCreateTag = { quickAddViewModel.createTag(it) }
+                DraftQuickAddDialog(
+                    ownerId = owner, initialDate = target.date, contextListId = target.listId,
+                    kanbanColumn = target.column, lists = qaLists, tags = qaTags,
+                    viewModel = quickAddViewModel, draftId = requestedDraftId, onClose = ::closeInput
                 )
             }
         }
@@ -1091,6 +1132,10 @@ private fun MainContent(
 
 @Composable
 internal fun QuickAddDialog(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val dismiss by rememberUpdatedState(onDismiss)
+    val threshold = with(LocalDensity.current) { 44.dp.toPx() }
+    var distance by remember { mutableFloatStateOf(0f) }
+    val drag = rememberDraggableState { delta -> distance = (distance + delta).coerceAtLeast(0f) }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -1104,17 +1149,29 @@ internal fun QuickAddDialog(onDismiss: () -> Unit, content: @Composable () -> Un
                 .windowInsetsPadding(WindowInsets.safeDrawing),
             contentAlignment = Alignment.BottomCenter
         ) {
+            Box(Modifier.matchParentSize().clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null, onClickLabel = "입력창 닫기", onClick = onDismiss
+            ))
             Surface(
                 shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
                 color = DarkSurface,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().offset { IntOffset(0, distance.roundToInt()) }
             ) {
                 Column {
-                    // Drag handle
+                    // Only the handle owns vertical drags. Long notes scroll inside the editor.
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp, bottom = 2.dp),
+                            .height(32.dp)
+                            .testTag("quick-add-handle")
+                            .semantics { contentDescription = "입력창 닫기" }
+                            .draggable(drag, Orientation.Vertical, onDragStopped = {
+                                val close = distance >= threshold
+                                distance = 0f
+                                if (close) dismiss()
+                            })
+                            .clickable(role = Role.Button, onClick = onDismiss),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(

@@ -217,22 +217,32 @@ class EditorImeRegressionTest {
             images[image.id.substringAfter('-').toInt() % images.size]
         }) { date, _ -> added = date }
         val showing = mutableStateOf(false)
+        val compact = mutableStateOf(false)
         var hideCalendarButtons = false
         compose.setContent {
             BetterTickTheme {
                 Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-                    com.bettertick.ui.screens.calendar.photos.CalendarPhotoHost(
-                        showing.value, { showing.value = it }, { hideCalendarButtons = it },
-                        photos = {
-                            CalendarGallery(album, true, null, null, { fail("unexpected refresh") },
-                                { showing.value = false }, editsFor = {
-                                    PhotoEdits(emptyList(), null, null, { _, _, _, _ -> }, { _, _, _ -> },
-                                        { _, _ -> }, { _, _, _ -> })
-                                }, onRemove = { fail("unexpected delete") }, addDate = day)
+                    val width = if (compact.value) 264.dp else androidx.compose.ui.unit.Dp.Infinity
+                    Box(Modifier.widthIn(max = width).fillMaxSize().testTag("inline-calendar")) {
+                        com.bettertick.ui.screens.calendar.photos.CalendarPhotoHost(
+                            showing.value, { showing.value = it }, { hideCalendarButtons = it },
+                            photos = {
+                                CalendarGallery(album, true, null, null, { fail("unexpected refresh") },
+                                    { showing.value = false }, editsFor = {
+                                        PhotoEdits(emptyList(), null, null, { _, _, _, _ -> }, { _, _, _ -> },
+                                            { _, _ -> }, { _, _, _ -> })
+                                    }, onRemove = { fail("unexpected delete") }, addDate = day)
+                            }
+                        ) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                repeat(40) { androidx.compose.material3.Text("일정 $it", Modifier.padding(16.dp)) }
+                            }
                         }
-                    ) {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            repeat(40) { androidx.compose.material3.Text("일정 $it", Modifier.padding(16.dp)) }
+                        if (!showing.value) Box(Modifier.fillMaxSize().padding(16.dp)) {
+                            com.bettertick.ui.navigation.CalendarLeaveButton(
+                                Modifier.align(androidx.compose.ui.Alignment.BottomStart)) {}
+                            com.bettertick.ui.navigation.CalendarAddButtons(day, {}, {},
+                                Modifier.align(androidx.compose.ui.Alignment.BottomEnd).testTag("inline-fabs"))
                         }
                     }
                 }
@@ -240,12 +250,31 @@ class EditorImeRegressionTest {
         }
         val agenda = compose.onNodeWithTag("calendar-agenda")
         val photos = compose.onNodeWithTag("calendar-photos")
+        fun checkSwitchBounds() {
+            val parent = compose.onNodeWithTag("inline-calendar").getUnclippedBoundsInRoot()
+            val left = agenda.assertIsDisplayed().assertWidthIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+            val right = photos.assertIsDisplayed().assertWidthIsAtLeast(48.dp).getUnclippedBoundsInRoot()
+            val buttons = compose.onNodeWithTag("inline-fabs").getUnclippedBoundsInRoot()
+            assertEquals(48f, (left.bottom - left.top).value, 1f)
+            assertEquals(left.top.value, right.top.value, 1f)
+            assertEquals(left.bottom.value, right.bottom.value, 1f)
+            assertEquals((parent.bottom - 16.dp).value, right.bottom.value, 1f)
+            assertEquals(buttons.bottom.value, right.bottom.value, 1f)
+            assertTrue(left.left >= parent.left + 71.dp && right.right <= parent.right - 71.dp)
+            assertTrue(right.right < buttons.left && right.right - left.left <= 189.dp)
+            assertEquals((parent.left + parent.right).value / 2f, left.right.value, 1f)
+            assertEquals(left.right.value, right.left.value, 1f)
+        }
         val item = compose.onNodeWithText("일정 35").performScrollTo().assertIsDisplayed()
         val before = item.fetchSemanticsNode().boundsInRoot.top
         agenda.assertIsSelected()
+        checkSwitchBounds()
+        compose.waitForIdle()
+        capture("photo_inline_agenda")
         photos.performClick().assertIsSelected()
         compose.onAllNodes(isDialog()).assertCountEquals(0)
-        compose.onNodeWithText("월별").assertIsSelected()
+        val galleryTab = compose.onNodeWithText("월별").assertIsSelected().getUnclippedBoundsInRoot()
+        assertTrue(galleryTab.bottom <= photos.getUnclippedBoundsInRoot().top)
         compose.onNodeWithContentDescription("5월 4일 사진 추가 및 관리").performClick()
         compose.runOnIdle { assertTrue(hideCalendarButtons); assertEquals(day, added) }
         compose.waitForIdle()
@@ -266,6 +295,111 @@ class EditorImeRegressionTest {
         instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         compose.waitUntil(5_000) { !showing.value }
         agenda.assertIsSelected()
+        compose.runOnIdle { compact.value = true }
+        checkSwitchBounds()
+        agenda.assertContentDescriptionEquals("일정").performTouchInput { swipeLeft() }
+        photos.assertIsSelected().assertContentDescriptionEquals("사진").performTouchInput { swipeRight() }
+        agenda.assertIsSelected()
+    }
+
+    @Test fun quickAddDismissSavesSeparateDraftsAndRestoresFromSettings() {
+        val owner = "quick-test-${java.util.UUID.randomUUID()}"
+        val files = compose.activity.noBackupFilesDir
+        val store = com.bettertick.data.repository.QuickDraftStore(files, owner)
+        val visible = mutableStateOf(true)
+        val requested = mutableStateOf<String?>(null)
+        val day = LocalDate.now().plusYears(2).withMonth(3).withDayOfMonth(15)
+        val sent = mutableListOf<com.bettertick.ui.screens.tasks.QuickAddDraft>()
+        val attempts = mutableListOf<String>()
+        fun waitFor(matcher: SemanticsMatcher) = compose.waitUntil(8_000) {
+            compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+        }
+        val input = hasImeAction(androidx.compose.ui.text.input.ImeAction.Done)
+        val distance = 92f * compose.activity.resources.displayMetrics.density
+        fun dismiss() {
+            compose.onNodeWithTag("quick-add-handle").performTouchInput {
+                swipe(center, center + Offset(0f, distance), durationMillis = 280)
+            }
+            compose.waitUntil(8_000) { !visible.value }
+        }
+        try {
+            compose.setContent {
+                BetterTickTheme {
+                    if (visible.value) {
+                        QuickDraftEditor(store, day, "plants", "준비", emptyList(), emptyList(), requested.value,
+                            onClose = { visible.value = false }) { task, base, submissionId ->
+                            assertEquals("준비", base.kanbanColumn)
+                            attempts.add(submissionId)
+                            if (attempts.size == 1) throw java.io.IOException("offline fixture")
+                            sent.add(task)
+                        }
+                    } else {
+                        QuickDraftsScreen(owner, onPick = { requested.value = it; visible.value = true }, onBack = {})
+                    }
+                }
+            }
+            waitFor(input)
+            compose.onNodeWithTag("quick-drafts").assertDoesNotExist()
+            dismiss()
+            assertTrue(store.list().isEmpty())
+            compose.runOnIdle { visible.value = true }
+            waitFor(input)
+            compose.onNode(input).performTextInput("화분 고르기")
+            dismiss()
+            val first = store.list().single()
+            val revised = store.save(first.copy(manualDate = day.toString(), manualTime = "14:20",
+                dateTouched = true, duration = 85, priority = 2, reminders = emptyList(),
+                blocks = listOf(TaskMemo(text = "높이 재기", kind = "todo", checked = true))))
+            assertFalse(store.remove(first))
+            assertTrue(com.bettertick.data.repository.QuickDraftStore(files, "another-$owner").list().isEmpty())
+            compose.runOnIdle { visible.value = true }
+            waitFor(hasTestTag("quick-drafts"))
+            compose.onNodeWithText("화분 고르기").assertDoesNotExist()
+            compose.onNode(input).performTextInput("씨앗 나누기")
+            compose.onNodeWithTag("quick-drafts").performClick()
+            waitFor(hasText("화분 고르기"))
+            compose.onNodeWithText("화분 고르기").performClick()
+            waitFor(input)
+            compose.onNode(input).assertTextContains("화분 고르기")
+            assertEquals(2, store.list().size)
+            dismiss()
+            waitFor(hasText("씨앗 나누기"))
+            compose.onNodeWithText("화분 고르기").assertIsDisplayed()
+            capture("draft_picker")
+            compose.onNodeWithText("화분 고르기").performClick()
+            waitFor(input)
+            compose.onNode(input).assertTextContains("화분 고르기")
+            compose.onNodeWithText("${day.year}/3/15 14:20").assertIsDisplayed()
+            compose.onNodeWithContentDescription("추가").assertIsDisplayed().assertWidthIsAtLeast(48.dp)
+            capture("draft_restored")
+            compose.onNodeWithContentDescription("추가").performClick()
+            waitFor(input)
+            compose.onNode(input).assertTextContains("화분 고르기")
+            assertTrue(revised in store.list())
+            compose.onNodeWithContentDescription("추가").performClick()
+            compose.waitUntil(8_000) { !visible.value }
+            assertEquals(2, attempts.size)
+            assertEquals(1, attempts.distinct().size)
+            assertEquals("씨앗 나누기", store.list().single().text)
+            val task = sent.single()
+            assertEquals(day, task.date)
+            assertEquals(java.time.LocalTime.of(14, 20), task.time)
+            assertEquals(85, task.durationMinutes)
+            assertEquals(2, task.priority)
+            assertTrue(task.reminders.isEmpty())
+            assertEquals(revised.blocks, task.memos)
+            assertEquals("plants", task.listId)
+            val remove = hasContentDescription("씨앗 나누기 임시 저장 삭제")
+            waitFor(remove)
+            compose.onNode(remove).performClick()
+            compose.onNodeWithText("취소").performClick()
+            compose.onNode(remove).performClick()
+            compose.onNodeWithText("삭제").performClick()
+            waitFor(hasText("임시 저장한 할 일이 없어요."))
+            assertTrue(store.list().isEmpty())
+        } finally {
+            store.directory.deleteRecursively()
+        }
     }
 
     @Test fun updateManifestChecksAssetSizeOnlyForNewerValidatedReleases() = kotlinx.coroutines.runBlocking {
@@ -405,13 +539,18 @@ class EditorImeRegressionTest {
         title.performTextReplacement("여행 노트")
         compose.onNodeWithText("내용을 적거나 블록을 추가하세요").performClick()
         val field = compose.onNode(hasSetTextAction() and !hasTestTag("memo-page-title"))
+        field.performTextReplacement("초안")
+        field.assertTextContains("초안", substring = true)
         field.performTextReplacement("토요일에 도서관 들르기")
         compose.onNodeWithContentDescription("하위 페이지 추가").performClick()
         compose.onNodeWithContentDescription("이전 페이지로").assertIsDisplayed()
         title.performTextReplacement("준비물")
         compose.onNodeWithContentDescription("이전 페이지로").performClick()
         compose.onNodeWithText("준비물").assertIsDisplayed()
-        compose.onNodeWithText("토요일에 도서관 들르기").assertIsDisplayed()
+        field.assertIsDisplayed().assertTextContains("토요일에 도서관 들르기", substring = true)
+        compose.runOnIdle {
+            assertEquals("토요일에 도서관 들르기", data.first().memos.first().text)
+        }
         capture("memo_editor")
         compose.onNodeWithText("준비물").performClick()
         title.assertTextContains("준비물")
@@ -431,6 +570,61 @@ class EditorImeRegressionTest {
             assertEquals(2, data.size)
             assertTrue(data.none { it.isAbandoned || it.dueDate != null || it.parentId.isNotEmpty() })
             assertTrue(data.first().memos.any { it.pageId == data.last().id })
+        }
+    }
+
+    @Test fun headerSettingsKeepPageOrderAndNativeActionsWhenShortcutsAreHidden() {
+        val calendar = requireNotNull(com.bettertick.ui.header.headerPage("calendar"))
+        val custom = com.bettertick.ui.header.customHeaderPage(
+            com.bettertick.ui.screens.custom.CustomTab("custom-test", "내 근무표", blocks = listOf(
+                com.bettertick.ui.screens.custom.DashBlock(type = com.bettertick.ui.screens.custom.DashBlockType.WEEK_SHIFTS)
+            ))
+        )
+        val saved = androidx.compose.runtime.mutableStateMapOf<String, List<com.bettertick.ui.header.HeaderTool>>()
+        compose.setContent {
+            BetterTickTheme {
+                Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                    com.bettertick.ui.header.HeaderSettingsContent(
+                        pages = listOf(calendar, custom), onBack = {},
+                        selected = { saved[it.key] ?: it.defaults },
+                        save = { page, tools -> saved[page.key] = tools },
+                        reset = { saved.remove(it.key) }, customized = { saved.containsKey(it) }
+                    )
+                }
+            }
+        }
+        val today = com.bettertick.ui.header.HeaderTool.TODAY
+        val views = com.bettertick.ui.header.HeaderTool.VIEWS
+        val photos = com.bettertick.ui.header.HeaderTool.PHOTOS
+        val search = com.bettertick.ui.header.HeaderTool.SEARCH
+        fun change(tool: com.bettertick.ui.header.HeaderTool, action: String) {
+            compose.onNodeWithContentDescription("${tool.label} $action").performScrollTo().performClick()
+        }
+        compose.onNodeWithText("기본값으로").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("${today.label} 위로").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("${views.label} 아래로").assertIsNotEnabled()
+        change(photos, "추가")
+        change(photos, "위로")
+        change(today, "아래로")
+        change(views, "숨기기")
+        compose.onNodeWithContentDescription("달력 상단 미리보기. ${photos.label}, ${today.label}")
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("더보기 · ${views.label}", substring = true).assertExists()
+        capture("header_settings")
+        change(search, "추가")
+        compose.onNodeWithText("더보기 · ${search.label}", substring = true).assertExists()
+        change(search, "숨기기")
+        compose.onNodeWithText("더보기 · ${search.label}", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("편집할 화면").performScrollTo().performClick()
+        compose.onNodeWithText(custom.label).performClick()
+        custom.defaults.forEach { change(it, "숨기기") }
+        compose.onNodeWithContentDescription("${custom.label} 상단 미리보기. 없음").assertExists()
+        compose.runOnIdle { assertTrue(saved.getValue(custom.key).isEmpty()) }
+        compose.onNodeWithText("기본값으로").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("${custom.defaults.first().label} 위로").assertIsNotEnabled()
+        compose.runOnIdle {
+            assertFalse(saved.containsKey(custom.key))
+            assertEquals(listOf(photos, today), saved.getValue(calendar.key))
         }
     }
 
@@ -483,6 +677,8 @@ class EditorImeRegressionTest {
                         onOpenCategory = { opened = it.title },
                         onNavigateToAppearance = { opened = "외관" },
                         onNavigateToTabBar = { opened = "탭 바" },
+                        onNavigateToHeader = { opened = "상단 바" },
+                        onNavigateToDrafts = { opened = "임시 저장한 할 일" },
                         onNavigateToWidgets = { opened = "위젯" },
                         onNavigateToSmartLists = { opened = "스마트 목록" },
                         onNavigateToDateTime = { opened = "날짜 & 시간" },
@@ -519,7 +715,8 @@ class EditorImeRegressionTest {
                 compose.onNodeWithText(removed).assertDoesNotExist()
             }
             for (label in listOf("월급 · 가계부", "근무지", "내 색상",
-                "일반", "외관", "탭 바", "스마트 목록", "날짜 & 시간", "사운드 & 알림", "위젯")) {
+                "일반", "외관", "탭 바", "상단 바", "스마트 목록", "날짜 & 시간", "사운드 & 알림", "위젯",
+                "임시 저장한 할 일")) {
                 compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
                 compose.runOnIdle { assertEquals(label, opened) }
             }
@@ -4776,10 +4973,20 @@ class EditorImeRegressionTest {
                             }
                         )
                         com.bettertick.ui.screens.calendar.components.CalendarWeekdays()
-                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                            weeks.forEachIndexed { index, week ->
-                                WeekRow(week, index, weeks, today, selected.value, lookup, { selected.value = it },
-                                    height = 96.dp)
+                        Box(Modifier.fillMaxWidth().weight(1f)) {
+                            com.bettertick.ui.screens.calendar.photos.CalendarPhotoHost(false, {}, {}, photos = {}) {
+                                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                    weeks.forEachIndexed { index, week ->
+                                        WeekRow(week, index, weeks, today, selected.value, lookup, { selected.value = it },
+                                            height = 96.dp)
+                                    }
+                                }
+                            }
+                            Box(Modifier.fillMaxSize().padding(16.dp)) {
+                                com.bettertick.ui.navigation.CalendarLeaveButton(
+                                    Modifier.align(androidx.compose.ui.Alignment.BottomStart)) {}
+                                com.bettertick.ui.navigation.CalendarAddButtons(selected.value, {}, {},
+                                    Modifier.align(androidx.compose.ui.Alignment.BottomEnd))
                             }
                         }
                         PlannerTabs("달력") { tabTapped = it }

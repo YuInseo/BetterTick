@@ -381,8 +381,7 @@ private fun NoteBlockRow(
                     value = fieldValue,
                     onTextLayout = { if (hasVariables) variableLayout = it },
                     onValueChange = { raw ->
-                        if (!raw.text.startsWith(NOTE_SENTINEL)) {
-                            // Sentinel gone = Backspace at the very start of the block.
+                        if (isNoteBoundaryBackspace(fieldValue, raw)) {
                             fieldValue = withSentinel(withoutSentinel(fieldValue).copy(selection = TextRange(0)))
                             onBackspaceAtStart()
                             return@BasicTextField
@@ -634,6 +633,13 @@ private fun dateLabel(day: String): String = runCatching {
 
 /** Invisible first character of every block field — see [NoteBlockRow]. */
 private const val NOTE_SENTINEL = '\u200B'
+
+/** Accessibility SetText, select-all paste and some IMEs replace the *entire* field.
+ * Only deleting the prefix alone at the first caret position is a block action. */
+internal fun isNoteBoundaryBackspace(before: TextFieldValue, after: TextFieldValue): Boolean =
+    before.selection == TextRange(1) && after.selection == TextRange.Zero &&
+        before.text.startsWith(NOTE_SENTINEL) && after.text.length + 1 == before.text.length &&
+        before.text.regionMatches(1, after.text, 0, after.text.length)
 
 private fun TextRange.shift(by: Int, max: Int) =
     TextRange((start + by).coerceIn(0, max), (end + by).coerceIn(0, max))
