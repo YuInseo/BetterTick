@@ -8,6 +8,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Date
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,6 +58,73 @@ class WorkplaceRosterTest {
         assertEquals("오늘 주간·야간  /  내일 휴무·야간",
             currentRosterSummary(workplace, listOf(workplace), day, tasks))
         assertEquals(listOf("주", "야"), roster(*tasks.toTypedArray()).last().kinds)
+    }
+
+    @Test fun upcomingCrossesNewYearAndStopsAtTheNextEmployer() {
+        val tasks = listOf(
+            shift("당직", day).copy(repeatRule = "DAILY", repeatEnd = "COUNT:3",
+                exceptions = listOf(day.plusDays(1).toString())),
+            shift("휴무", day.plusDays(3))
+        )
+        val result = upcomingRoster(workplace, listOf(workplace), day, tasks)
+        assertEquals(LocalDate.of(2027, 1, 2), result.work?.date)
+        assertEquals(listOf("당직"), result.work?.kinds)
+        assertEquals(LocalDate.of(2027, 1, 3), result.rest?.date)
+        val next = Workplace("next", "다음 회사", day.plusDays(3))
+        assertEquals(result.copy(rest = null), upcomingRoster(workplace, listOf(workplace, next), day, tasks))
+        assertEquals(result.copy(work = null), upcomingRoster(next, listOf(workplace, next), day, tasks))
+    }
+
+    @Test fun upcomingWorkWinsAMixedDayAndUsesTheEffectiveKindsAndHours() {
+        val tomorrow = day.plusDays(1)
+        val result = upcomingRoster(workplace, listOf(workplace), day, listOf(
+            shift("휴무", tomorrow),
+            shift("비", tomorrow, 18).copy(dayShifts = mapOf(tomorrow.toString() to "야간"), durationMinutes = 900),
+            shift("일근", tomorrow, 9),
+            shift("주간", day.plusDays(3)).copy(dayShifts = mapOf(day.plusDays(3).toString() to "비번"))
+        ))
+        assertEquals(tomorrow, result.work?.date)
+        assertEquals(listOf("일근", "야"), result.work?.kinds)
+        assertEquals("18:00–09:00 (다음 날)", result.work?.shifts?.last()?.hours)
+        assertEquals(day.plusDays(3), result.rest?.date)
+        assertEquals(listOf("비"), result.rest?.kinds)
+    }
+
+    @Test fun fullLeaveIsNeitherAWorkReminderNorAnImplicitRestButHalfDaysStillNeedWork() {
+        val halfDay = day.plusDays(3)
+        val result = upcomingRoster(workplace, listOf(workplace), day, listOf(
+            shift("야간 (병가)", day.plusDays(1)),
+            shift("당직", day.plusDays(2)).copy(leaves = mapOf(day.plusDays(2).toString() to "연차")),
+            shift("주간 (전병가)", halfDay, 9),
+            shift("야간", halfDay, 18).copy(leaves = mapOf(halfDay.toString() to "후반차"))
+        ))
+        assertEquals(halfDay, result.work?.date)
+        assertEquals(listOf("주", "야"), result.work?.kinds)
+        assertNull(result.rest)
+    }
+
+    @Test fun upcomingSkipsChildrenCancellationsExpiredSeriesAndUnscheduledDates() {
+        val tomorrow = day.plusDays(1)
+        val tasks = listOf(
+            shift("야간", tomorrow).copy(parentId = "parent"),
+            shift("주간", tomorrow).copy(isAbandoned = true),
+            shift("휴무", tomorrow).copy(repeatRule = "DAILY", repeatEnd = "DATE:$tomorrow",
+                completedDates = listOf("x:$tomorrow")),
+            shift("당직", day.minusYears(1)).copy(repeatRule = "DAILY", repeatEnd = "DATE:$day"),
+            shift("비번", day.minusYears(1)).copy(repeatRule = "CUSTOM|ByDueDate|4|Day||", repeatEnd = "COUNT:2"),
+            shift("운동", day.plusDays(2))
+        )
+        assertEquals(UpcomingRoster(), upcomingRoster(workplace, listOf(workplace), day, tasks))
+    }
+
+    @Test fun upcomingIncludesDayNinetyAndExcludesTodayAndDayNinetyOne() {
+        val tasks = listOf(shift("주", day), shift("휴", day), shift("일근", day.plusDays(90)),
+            shift("비번", day.plusDays(91)))
+        val result = upcomingRoster(workplace, listOf(workplace), day, tasks)
+        assertEquals(day.plusDays(90), result.work?.date)
+        assertNull(result.rest)
+        val ended = workplace.copy(end = day.plusDays(89))
+        assertEquals(UpcomingRoster(), upcomingRoster(ended, listOf(ended), day, tasks))
     }
 
     @Test fun clipboardContainsOnlyVisibleDatesKindsAndTimes() {

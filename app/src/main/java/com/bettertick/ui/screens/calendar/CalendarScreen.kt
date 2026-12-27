@@ -807,7 +807,7 @@ fun CalendarScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 12.dp)
+                    .padding(top = 12.dp)
                     .imePadding()
             ) {
                 com.bettertick.ui.screens.tasks.components.TaskInputSheet(

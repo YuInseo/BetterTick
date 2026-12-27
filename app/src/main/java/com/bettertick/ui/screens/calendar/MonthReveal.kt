@@ -169,7 +169,7 @@ internal fun MonthWithAgenda(
             }
             if (date != null) {
                 SideEffect { lastDate = date }
-                AgendaPages(date, grid.weeks, day, onDaySwiped) { pageDate ->
+                AgendaPages(date, grid.weeks, reveal, onDaySwiped) { pageDate ->
                     dayContent(pageDate, reveal, with(reveal) { Modifier.weekLayer(weekTop).then(hidden) })
                 }
             }
@@ -178,12 +178,12 @@ internal fun MonthWithAgenda(
 }
 
 
-/** Keep the current list mounted when folding the week; prepare adjacent agendas only in full-day view. */
+/** Page the agenda in both views. The week strip and task rows handle their own swipes first. */
 @Composable
 private fun AgendaPages(
     date: LocalDate,
     weeks: List<List<LocalDate>>,
-    day: DayExpansion,
+    reveal: MonthReveal,
     onDaySwiped: (LocalDate) -> Unit,
     content: @Composable (LocalDate) -> Unit
 ) {
@@ -194,8 +194,9 @@ private fun AgendaPages(
         previous = if (date > start) date.minusDays(1) else null,
         next = if (date < end) date.plusDays(1) else null,
         page = date,
-        enabled = day.full,
-        preloadDelayMillis = if (day.folded) 0L else null,
+        enabled = !reveal.visible,
+        // While the week is visible, prepare adjacent days only when a drag actually starts.
+        preloadDelayMillis = if (reveal.day.folded) 0L else null,
         createPage = { it },
         onLanding = { target, _ -> onDaySwiped(target) },
         modifier = Modifier.fillMaxSize()

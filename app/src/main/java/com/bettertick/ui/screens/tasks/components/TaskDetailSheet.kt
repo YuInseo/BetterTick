@@ -32,16 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.outlined.Description
@@ -91,8 +83,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,7 +94,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -205,62 +194,7 @@ fun TaskDetailSheet(
     var focusBlockId by remember(task.id) { mutableStateOf<String?>(null) }
     var requestAttachment by remember { mutableStateOf(false) }
     var attachmentDay by remember(task.id, dayKey) { mutableStateOf(dayKey.orEmpty()) }
-    // 키보드 위 블록 바 (노션처럼): 편집 중인 블록과 블록 고르기 패널.
-    var activeBlockId by remember(task.id) { mutableStateOf<String?>(null) }
-    var notePanel by remember(task.id) { mutableStateOf(NotePanel.NONE) }
-    val blockPanel = notePanel != NotePanel.NONE
-    var formatRequest by remember { mutableStateOf<Pair<String, InlineMark>?>(null) }
-    var formatTick by remember { mutableIntStateOf(0) }
-    // 실행 취소 / 다시 실행: snapshots of the document, taken after typing pauses.
-    val undoStack = remember(task.id) { androidx.compose.runtime.mutableStateListOf<List<TaskMemo>>() }
-    val redoStack = remember(task.id) { androidx.compose.runtime.mutableStateListOf<List<TaskMemo>>() }
-    var lastSnapshot by remember(task.id) { mutableStateOf<List<TaskMemo>>(emptyList()) }
-    LaunchedEffect(task.id) {
-        lastSnapshot = blocks.toList()
-        snapshotFlow { blocks.toList() }.collectLatest { now ->
-            kotlinx.coroutines.delay(500)
-            if (now != lastSnapshot) {
-                undoStack.add(lastSnapshot)
-                if (undoStack.size > 100) undoStack.removeAt(0)
-                redoStack.clear()
-                lastSnapshot = now
-            }
-        }
-    }
-    fun restoreDocument(from: MutableList<List<TaskMemo>>, to: MutableList<List<TaskMemo>>) {
-        val now = blocks.toList()
-        if (now != lastSnapshot) { undoStack.add(lastSnapshot); redoStack.clear(); lastSnapshot = now }
-        val target = from.removeLastOrNull() ?: return
-        to.add(blocks.toList())
-        lastSnapshot = target
-        blocks.clear(); blocks.addAll(target)
-    }
-    /** Notion-style: an empty block becomes [kind]; otherwise [kind] goes right below it. */
-    fun applyBlockKind(kind: String) {
-        val at = blocks.indexOfFirst { it.id == activeBlockId }
-        val current = blocks.getOrNull(at)
-        val day = current?.day ?: dayKey.orEmpty()
-        val static = NoteBlockKind.isStatic(kind)
-        if (current != null && current.text.isEmpty() && current.attachment.isBlank() &&
-            !NoteBlockKind.isStatic(current.kind) && !static) {
-            blocks[at] = current.copy(kind = kind, checked = NoteBlockKind.isToggle(kind))
-            return
-        }
-        if (blocks.size >= 999) {
-            android.widget.Toast.makeText(context, "블록은 최대 1,000개까지 추가할 수 있어요", android.widget.Toast.LENGTH_SHORT).show()
-            return
-        }
-        val indent = current?.indent ?: 0
-        val block = TaskMemo(kind = kind, day = day, indent = indent, checked = NoteBlockKind.isToggle(kind))
-        var insertAt = if (at >= 0) at + 1 else blocks.size
-        if (at >= 0) while (insertAt < blocks.size && blocks[insertAt].indent > indent) insertAt++
-        blocks.add(insertAt, block)
-        if (static) {
-            val after = TaskMemo(kind = NoteBlockKind.TEXT, day = day, indent = indent)
-            blocks.add(insertAt + 1, after)
-            focusBlockId = after.id
-        } else focusBlockId = block.id
-    }
+    val editing = remember(task.id) { NoteEditingState() }
     fun addBlock(kind: String, day: String) {
         if (blocks.size >= 1000) {
             android.widget.Toast.makeText(context, "블록은 최대 1,000개까지 추가할 수 있어요", android.widget.Toast.LENGTH_SHORT).show()
@@ -310,15 +244,6 @@ fun TaskDetailSheet(
             if (page == null) android.widget.Toast.makeText(context, "삭제된 페이지예요", android.widget.Toast.LENGTH_SHORT).show()
             else openPage = page
         }
-    }
-    /** Aa: the edited block becomes [kind], text kept. */
-    fun turnActiveInto(kind: String) {
-        val at = blocks.indexOfFirst { it.id == activeBlockId }
-        val current = blocks.getOrNull(at) ?: return
-        if (current.attachment.isNotBlank() || NoteBlockKind.isStatic(current.kind)) return
-        blocks[at] = current.copy(kind = kind, checked = if (NoteBlockKind.isToggle(kind)) true else
-            current.checked && kind == NoteBlockKind.TODO)
-        focusBlockId = current.id
     }
     // 근무 할일: leave and per-day shift edits remain task properties.
     var leaves by remember(task.id) { mutableStateOf(task.leaves) }
@@ -777,140 +702,17 @@ fun TaskDetailSheet(
                 onAdd = ::addBlock,
                 onFocusBlock = { focusBlockId = it },
                 onAttach = { day -> attachmentDay = day; requestAttachment = true },
-                onActiveBlock = { id, focused ->
-                    if (focused) activeBlockId = id
-                    else if (activeBlockId == id && !blockPanel) activeBlockId = null
-                },
-                formatRequest = formatRequest, formatTick = formatTick,
+                onActiveBlock = editing::onFocus,
+                formatRequest = editing.formatRequest, formatTick = editing.formatTick,
                 onCreatePage = ::createPage,
                 onOpenPage = ::navigateToPage)
         }
-            // ── 키보드 위 블록 바 + 블록 고르기 패널 (편집 중일 때만) ─────────
-            // Like Notion, the panel takes exactly the keyboard's place: while the
-            // keyboard slides away the panel grows by the same amount (and the
-            // other way round), so the bar never jumps.
-            val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            val imeInsets = WindowInsets.ime
-            val navInsets = WindowInsets.navigationBars
-            val targetInsets = WindowInsets.imeAnimationTarget
-            fun heightAboveNavigation(insets: WindowInsets): Int =
-                (insets.getBottom(density) - navInsets.getBottom(density)).coerceAtLeast(0)
-
-            val configuration = LocalConfiguration.current
-            var panelPx by remember(task.id, configuration.screenWidthDp, configuration.screenHeightDp, density) {
-                mutableIntStateOf(with(density) { 280.dp.roundToPx() })
-            }
-            var returningToIme by remember(task.id) { mutableStateOf(false) }
-
-            // Keep the picker mounted until the IME actually occupies its space.
-            // A field tap can also reopen the IME without a toolbar action.
-            LaunchedEffect(blockPanel, returningToIme, imeInsets, targetInsets) {
-                if (!blockPanel) return@LaunchedEffect
-                if (!returningToIme) {
-                    snapshotFlow { heightAboveNavigation(imeInsets) }.first { it == 0 }
-                    snapshotFlow { heightAboveNavigation(imeInsets) }.first { it > 0 }
-                    returningToIme = true
-                } else {
-                    // An attached hardware keyboard or floating IME may never claim a bottom inset.
-                    kotlinx.coroutines.withTimeoutOrNull(2_000) {
-                        snapshotFlow {
-                            heightAboveNavigation(targetInsets) > 0 && heightAboveNavigation(imeInsets) > 0
-                        }.first { it }
-                    }?.let {
-                        snapshotFlow {
-                            val target = heightAboveNavigation(targetInsets)
-                            val current = heightAboveNavigation(imeInsets)
-                            current == 0 || (target > 0 && current >= target)
-                        }.first { it }
-                    }
-                    notePanel = NotePanel.NONE
-                    returningToIme = false
-                }
-            }
-            if (activeBlockId != null || blockPanel) {
-                fun closePanel() {
-                    returningToIme = blockPanel
-                    keyboard?.show()
-                }
-                fun pickAttachment() {
-                    attachmentDay = blocks.firstOrNull { it.id == activeBlockId }?.day ?: dayKey.orEmpty()
-                    requestAttachment = true; notePanel = NotePanel.NONE; returningToIme = false
-                }
-                // Full-bleed (past the sheet's side padding) and flush with the keyboard.
-                Column(Modifier.layout { measurable, constraints ->
-                    val extra = 40.dp.roundToPx()
-                    val width = constraints.maxWidth + extra
-                    val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
-                    layout(constraints.maxWidth, placeable.height) { placeable.place(-extra / 2, 0) }
-                }.background(DarkSurfaceVariant.copy(alpha = 0.35f))) {
-                BlockKeyboardBar(
-                    panel = notePanel,
-                    canUndo = undoStack.isNotEmpty() || blocks.toList() != lastSnapshot,
-                    canRedo = redoStack.isNotEmpty(),
-                    onPanel = { p ->
-                        if (notePanel == p) closePanel()
-                        else {
-                            if (!blockPanel) {
-                                val measured = heightAboveNavigation(imeInsets)
-                                panelPx = measured.takeIf { it > 0 } ?: with(density) { 280.dp.roundToPx() }
-                            }
-                            returningToIme = false
-                            notePanel = p
-                            keyboard?.hide()
-                        }
-                    },
-                    onFormat = { mark ->
-                        activeBlockId?.let { formatRequest = it to mark; formatTick++ }
-                    },
-                    onIndent = { delta ->
-                        activeBlockId?.let { id ->
-                            shiftNoteIndent(blocks.toList(), id, delta)?.let { blocks.clear(); blocks.addAll(it) }
-                        }
-                    },
-                    onUndo = { restoreDocument(undoStack, redoStack) },
-                    onRedo = { restoreDocument(redoStack, undoStack) },
-                    onQuick = { kind -> applyBlockKind(kind); closePanel() },
-                    onImage = ::pickAttachment,
-                    onDone = { notePanel = NotePanel.NONE; returningToIme = false; keyboard?.hide(); activeBlockId = null }
-                )
-                if (blockPanel) {
-                    // The parent applies imePadding during measurement. Read the same frame's
-                    // insets here so the toolbar never counts a keyboard frame twice.
-                    Box(Modifier.fillMaxWidth().clipToBounds().layout { measurable, constraints ->
-                        val ime = heightAboveNavigation(imeInsets)
-                        val target = if (returningToIme) heightAboveNavigation(targetInsets) else 0
-                        val visible = remainingPanelHeight(panelPx, ime, target).coerceIn(0, constraints.maxHeight)
-                        val picker = measurable.measure(constraints.copy(minHeight = visible, maxHeight = visible))
-                        layout(picker.width, visible) { picker.place(0, 0) }
-                    }) {
-                        Box(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
-                            .height(with(density) { panelPx.toDp() }).padding(horizontal = 12.dp)) {
-                            when (notePanel) {
-                                NotePanel.ADD -> BlockPickerPanel(turnInto = false,
-                                    onPick = { kind ->
-                                        if (kind == NoteBlockKind.PAGE || kind == NoteBlockKind.DATABASE_PAGE) {
-                                            returningToIme = false
-                                            notePanel = NotePanel.NONE
-                                            createPage(activeBlockId, kind == NoteBlockKind.DATABASE_PAGE)
-                                        }
-                                        else { applyBlockKind(kind); closePanel() }
-                                    }, onAttach = ::pickAttachment)
-                                NotePanel.TURN -> BlockPickerPanel(turnInto = true,
-                                    onPick = { kind -> turnActiveInto(kind); closePanel() }, onAttach = ::pickAttachment)
-                                NotePanel.COLOR -> BlockColorPanel(
-                                    current = blocks.firstOrNull { it.id == activeBlockId }?.color.orEmpty(),
-                                    onPick = { color ->
-                                        val at = blocks.indexOfFirst { it.id == activeBlockId }
-                                        if (at >= 0) blocks[at] = blocks[at].copy(color = color)
-                                    })
-                                NotePanel.NONE -> Unit
-                            }
-                        }
-                    }
-                }
-                }
-            }
+            NoteEditingToolbar(
+                state = editing, blocks = blocks, dayKey = dayKey, sidePadding = 20.dp,
+                onFocusBlock = { focusBlockId = it },
+                onAttach = { day -> attachmentDay = day; requestAttachment = true },
+                onCreatePage = ::createPage
+            )
             // ── No visible bottom toolbar: closing the sheet saves, 태그 sits by
             // the list, check/attach live in 블록 추가. This keeps only the
             // attachment pickers (opened from 블록 추가 › 이미지·파일).

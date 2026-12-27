@@ -339,7 +339,7 @@ fun SelectedDatePanel(
                 ) {
                     if (album != null && photos.isNotEmpty()) {
                         item(key = "photos-$selectedDate") {
-                            Box(headingModifier) { PhotoStrip(photos, album) }
+                            Box(headingModifier) { PhotoStrip(photos, album, allowDaySwipe = true) }
                         }
                     }
                     itemsIndexed(shown, key = { _, task -> task.id }, contentType = { _, _ -> "active-task" }) { activeIdx, task ->

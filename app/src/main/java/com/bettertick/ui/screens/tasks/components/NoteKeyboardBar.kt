@@ -62,7 +62,7 @@ internal fun BlockKeyboardBar(
     onUndo: () -> Unit,
     onRedo: () -> Unit,
     onQuick: (kind: String) -> Unit,
-    onImage: () -> Unit,
+    onImage: (() -> Unit)?,
     onDone: () -> Unit
 ) {
     Column(Modifier.fillMaxWidth().testTag("block-keyboard-bar")) {
@@ -112,7 +112,7 @@ internal fun BlockKeyboardBar(
                 BarButton("내어쓰기", onClick = { onIndent(-1) }) {
                     Icon(Icons.AutoMirrored.Outlined.FormatIndentDecrease, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
                 }
-                BarButton("이미지 · 파일", onClick = onImage) {
+                if (onImage != null) BarButton("이미지 · 파일", onClick = onImage) {
                     Icon(Icons.Outlined.Image, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
                 }
                 BarButton("실행 취소", enabled = canUndo, onClick = onUndo) {
@@ -193,20 +193,26 @@ private val EmbedItems = listOf(
  * become; otherwise every block is offered, grouped like Notion's + menu.
  */
 @Composable
-internal fun BlockPickerPanel(turnInto: Boolean, onPick: (kind: String) -> Unit, onAttach: () -> Unit) {
+internal fun BlockPickerPanel(
+    turnInto: Boolean, onPick: (kind: String) -> Unit, onAttach: () -> Unit,
+    allowPages: Boolean = true, allowAttachments: Boolean = true
+) {
+    val richItems = if (allowPages) RichNoteItems else RichNoteItems.filterNot {
+        it.kind == NoteBlockKind.DATABASE_PAGE || it.kind == NoteBlockKind.PAGE_LINK
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(vertical = 8.dp).testTag("block-picker-panel")) {
         if (turnInto) {
             PanelSection("블록 종류 바꾸기", BasicItems.filter { it.kind != NoteBlockKind.PAGE }, onPick, onAttach)
         } else {
-            PanelSection("기본 블록", BasicItems, onPick, onAttach)
-            PanelSection("표와 데이터베이스", RichNoteItems.filter { NoteBlockKind.isGrid(it.kind) || it.kind == NoteBlockKind.DATABASE_PAGE }.map {
+            PanelSection("기본 블록", BasicItems.filter { allowPages || it.kind != NoteBlockKind.PAGE }, onPick, onAttach)
+            PanelSection("표와 데이터베이스", richItems.filter { NoteBlockKind.isGrid(it.kind) || it.kind == NoteBlockKind.DATABASE_PAGE }.map {
                 PanelItem(it.label, it.kind, Icons.Outlined.TableChart)
             }, onPick, onAttach)
-            PanelSection("문서 블록", RichNoteItems.filterNot { NoteBlockKind.isGrid(it.kind) || it.kind in setOf(NoteBlockKind.DATABASE_PAGE, NoteBlockKind.BOOKMARK, NoteBlockKind.AUDIO, NoteBlockKind.PDF, NoteBlockKind.VIDEO) }.map {
+            PanelSection("문서 블록", richItems.filterNot { NoteBlockKind.isGrid(it.kind) || it.kind in setOf(NoteBlockKind.DATABASE_PAGE, NoteBlockKind.BOOKMARK, NoteBlockKind.AUDIO, NoteBlockKind.PDF, NoteBlockKind.VIDEO) }.map {
                 PanelItem(it.label, it.kind, Icons.Outlined.Widgets)
             }, onPick, onAttach)
-            PanelSection("미디어", MediaItems, onPick, onAttach)
+            PanelSection("미디어", MediaItems.filter { allowAttachments || it.kind != ATTACH }, onPick, onAttach)
             PanelSection("고급 블록", AdvancedItems, onPick, onAttach)
             PanelSection("임베드", EmbedItems, onPick, onAttach)
         }
