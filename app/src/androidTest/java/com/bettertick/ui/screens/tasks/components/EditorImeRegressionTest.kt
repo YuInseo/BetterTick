@@ -3588,6 +3588,40 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("드라이브 영역").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun quickAddKeepsTaskDraftWhenSwitchingToDiaryAndBack() {
+        val date = LocalDate.of(2026, 12, 28)
+        val submissions = mutableListOf<com.bettertick.ui.screens.tasks.QuickAddDraft>()
+        val tab = mutableStateOf(0)
+        compose.setContent {
+            BetterTickTheme {
+                val draft = rememberQuickAddEditorState(initialTime = java.time.LocalTime.of(14, 0))
+                androidx.compose.foundation.layout.Column {
+                    com.bettertick.QuickAddTabRow(selectedTab = tab.value, onTabSelected = { tab.value = it })
+                    if (tab.value == 0) {
+                        TaskInputSheet(initialDate = date, editorState = draft,
+                            onAddTask = { submissions += it }, onDismiss = {})
+                    }
+                }
+            }
+        }
+        val title = compose.onNode(hasImeAction(androidx.compose.ui.text.input.ImeAction.Done))
+        title.performTextInput("도서관 가기")
+        compose.onNodeWithContentDescription("우선순위").performClick()
+        compose.onNodeWithText("높은 우선순위").performClick()
+        compose.onNodeWithText("일기").performClick()
+        title.assertDoesNotExist()
+        compose.onNodeWithText("할일").performClick()
+        title.assertTextContains("도서관 가기")
+        compose.onNodeWithContentDescription("추가").performClick()
+        compose.runOnIdle {
+            assertEquals(1, submissions.size)
+            assertEquals("도서관 가기", submissions.single().title)
+            assertEquals(3, submissions.single().priority)
+            assertEquals(date, submissions.single().date)
+            assertEquals(java.time.LocalTime.of(14, 0), submissions.single().time)
+        }
+    }
+
     @Test fun weeklyPlanSheetChangesWeekAndKeepsPlannedTimeSeparate() {
         val day = LocalDate.of(2026, 12, 28)
         val zone = ZoneId.systemDefault()

@@ -86,6 +86,27 @@ import java.time.LocalTime
 
 private const val QUICK_ADD_PREFS = "quick_add_prefs"
 
+/** Draft data for one quick-add session, retained only in memory. */
+class QuickAddEditorState internal constructor(initialTime: LocalTime?, initialDuration: Int) {
+    internal val text = mutableStateOf("")
+    internal val noteBlocks = androidx.compose.runtime.mutableStateListOf<com.bettertick.data.model.TaskMemo>()
+    internal val dateTouched = mutableStateOf(false)
+    internal val manualDate = mutableStateOf<LocalDate?>(null)
+    internal val manualTime = mutableStateOf(initialTime)
+    internal val duration = mutableStateOf(initialDuration)
+    internal val manualRepeat = mutableStateOf<String?>(null)
+    internal val repeatEnd = mutableStateOf<String?>(null)
+    internal val reminders = mutableStateOf<List<Int>?>(null)
+    internal val manualPriority = mutableStateOf<Int?>(null)
+    internal val tagIds = mutableStateOf<List<String>>(emptyList())
+    internal val manualListId = mutableStateOf<String?>(null)
+}
+
+@Composable
+internal fun rememberQuickAddEditorState(
+    initialTime: LocalTime? = null, initialDuration: Int = 60
+): QuickAddEditorState = remember { QuickAddEditorState(initialTime, initialDuration) }
+
 /**
  * TickTick quick-add sheet.
  *
@@ -105,29 +126,30 @@ fun TaskInputSheet(
     lists: List<TaskList> = emptyList(),
     tags: List<Tag> = emptyList(),
     contextListId: String = "",
+    editorState: QuickAddEditorState = rememberQuickAddEditorState(initialTime, initialDuration),
     onCreateTag: suspend (String) -> String = { "" }
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(QUICK_ADD_PREFS, Context.MODE_PRIVATE) }
     var smartRecognition by remember { mutableStateOf(prefs.getBoolean("smart_recognition", true)) }
 
-    var text by remember { mutableStateOf("") }
+    var text by editorState.text
     // 설명 = 노트 블록 (same editor as the task page: /, - , [] , # …).
-    val noteBlocks = remember { androidx.compose.runtime.mutableStateListOf<com.bettertick.data.model.TaskMemo>() }
+    val noteBlocks = editorState.noteBlocks
     var showBlockActions by remember { mutableStateOf(false) }
     var noteFocus by remember { mutableStateOf<String?>(null) }
 
     // Manual picks; a manual pick always wins over smart recognition.
-    var dateTouched by remember(initialDate) { mutableStateOf(false) }
-    var manualDate by remember(initialDate) { mutableStateOf(initialDate) }
-    var manualTime by remember { mutableStateOf(initialTime) }
-    var duration by remember { mutableStateOf(initialDuration) }
-    var manualRepeat by remember { mutableStateOf<String?>(null) }
-    var repeatEnd by remember { mutableStateOf<String?>(null) }
-    var reminders by remember { mutableStateOf<List<Int>?>(null) }
-    var manualPriority by remember { mutableStateOf<Int?>(null) }
-    var tagIds by remember { mutableStateOf<List<String>>(emptyList()) }
-    var manualListId by remember { mutableStateOf<String?>(null) }
+    var dateTouched by editorState.dateTouched
+    var manualDate by editorState.manualDate
+    var manualTime by editorState.manualTime
+    var duration by editorState.duration
+    var manualRepeat by editorState.manualRepeat
+    var repeatEnd by editorState.repeatEnd
+    var reminders by editorState.reminders
+    var manualPriority by editorState.manualPriority
+    var tagIds by editorState.tagIds
+    var manualListId by editorState.manualListId
 
     var showDatePicker by remember { mutableStateOf(false) }
     var priorityMenu by remember { mutableStateOf(false) }
@@ -146,7 +168,7 @@ fun TaskInputSheet(
     }
 
     // Effective values (manual > recognized > defaults).
-    val effDate: LocalDate? = if (dateTouched) manualDate else parsed?.date ?: manualDate
+    val effDate: LocalDate? = if (dateTouched) manualDate else parsed?.date ?: initialDate
     val effTime: LocalTime? = if (dateTouched) manualTime else parsed?.time ?: manualTime
     val effRepeat: String? = if (dateTouched) manualRepeat else parsed?.repeatRule ?: manualRepeat
     val effPriority: Int = manualPriority ?: parsed?.priority ?: 0
