@@ -5727,6 +5727,37 @@ class EditorImeRegressionTest {
         }.onFailure { println("UI_CAPTURE_ERROR: $it") }
     }
 
+    @Test fun searchOpensDatedMemoWithoutCompletingAnotherOccurrence() {
+        val day = LocalDate.of(2026, 12, 20)
+        val task = Task(id = "dated-search", title = "주말 운동", repeatRule = "WEEKLY:SUNDAY",
+            dayNotes = mapOf("2026-12-13" to "유리병 챙기기와 고무장갑"),
+            memos = listOf(com.bettertick.data.model.TaskMemo(
+                id = "dated-search-note", kind = "text", day = day.toString(), text = "유리병 가져오기")))
+        var opened: Pair<String, LocalDate>? = null
+        var regular: String? = null
+        compose.setContent {
+            BetterTickTheme {
+                com.bettertick.ui.screens.tasks.TaskSearchContent(
+                    listOf(task), emptyList(), emptyList(), emptyList(),
+                    saveRecent = {}, clearRecent = {},
+                    toggleComplete = { fail("A memo search must not complete any occurrence") },
+                    openTask = { regular = it.id }, openFilter = {},
+                    openDatedTask = { t, date -> opened = t.id to date }, onBack = {}
+                )
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextReplacement("유리병")
+        compose.onNodeWithText("날짜별 메모 · 2026년 12월 20일").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(task.id to day, opened); assertNull(regular) }
+        field.performTextReplacement("고무장갑")
+        compose.onNodeWithText("날짜별 메모 · 2026년 12월 13일").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(task.id to day.minusWeeks(1), opened) }
+        field.performTextReplacement("주말")
+        compose.onNodeWithText("주말 운동").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(task.id, regular) }
+    }
+
     @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
     @Test fun tasksTabReturnsFromSettingsWithoutReopeningThePreviousTab() {
         val tasks = BottomNavItem.Tasks

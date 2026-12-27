@@ -85,8 +85,28 @@ import com.bettertick.ui.theme.controlOn
 import com.bettertick.ui.theme.labelFill
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.skinHeader
+import java.time.LocalDate
 
 private const val SEARCH_PREFS = "search_prefs"
+
+internal data class TaskSearchMatch(val task: Task, val memoDate: LocalDate? = null)
+
+/** A match found only in an occurrence memo should open that date, not the shared note. */
+internal fun Task.searchMatch(term: String, tagIdsForTerm: Set<String>): TaskSearchMatch? {
+    if (term.isBlank()) return null
+    fun String.matches() = contains(term, ignoreCase = true)
+    if (title.matches() || notes.matches() || tagIds.any { it in tagIdsForTerm }) return TaskSearchMatch(this)
+    if (repeatRule.isNullOrBlank()) return null
+
+    val migratedLegacyMemos = memos.asSequence().map { it.id }.filter { it.startsWith("legacy-day-") }.toSet()
+    val matchingDays = dayNotes.asSequence()
+        .filter { (day, text) -> "legacy-day-$day" !in migratedLegacyMemos && text.matches() }
+        .map { it.key } + memos.asSequence()
+        .filter { it.day.isNotBlank() && it.text.matches() }
+        .map { it.day }
+    val date = matchingDays.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.maxOrNull()
+    return date?.let { TaskSearchMatch(this, it) }
+}
 
 /** Drawer 🔍 — opens lists or tags directly, and finds tasks by title, note or tag. */
 @Composable
@@ -109,7 +129,7 @@ fun SearchScreen(
     val allTasks by viewModel.allTasks.collectAsState()
     val lists by viewModel.lists.collectAsState()
     val tags by viewModel.tags.collectAsState()
-    var detailFor by remember { mutableStateOf<Task?>(null) }
+    var detailFor by remember { mutableStateOf<TaskSearchMatch?>(null) }
     TaskSearchContent(
         allTasks = allTasks, lists = lists, tags = tags, recent = recent,
         saveRecent = ::saveRecent,
@@ -118,7 +138,8 @@ fun SearchScreen(
             prefs.edit().remove("recent").apply()
         },
         toggleComplete = { viewModel.toggleComplete(it.id, !it.isCompleted) },
-        openTask = { detailFor = it },
+        openTask = { detailFor = TaskSearchMatch(it) },
+        openDatedTask = { task, day -> detailFor = TaskSearchMatch(task, day) },
         openFilter = { filter ->
             viewModel.setFilter(filter)
             onBack()
@@ -127,7 +148,8 @@ fun SearchScreen(
         onBack = onBack
     )
 
-    detailFor?.let { task ->
+    detailFor?.let { match ->
+        val task = match.task
         TaskDetailSheet(
             task = task,
             listName = lists.firstOrNull { it.id == task.listId }?.name ?: "기본함",
@@ -138,6 +160,7 @@ fun SearchScreen(
             onCreateTag = { viewModel.createTag(it) },
             lists = lists,
             onDuplicate = { viewModel.duplicateTask(it) },
+            occurrenceDate = match.memoDate,
             onSkipOccurrence = viewModel::skipOccurrence,
             onDelete = { viewModel.deleteTask(it.id) }
         )
@@ -156,6 +179,7 @@ internal fun TaskSearchContent(
     openTask: (Task) -> Unit,
     openFilter: (TaskFilter) -> Unit,
     onVariableUpdate: ((Task) -> Unit)? = null,
+    openDatedTask: (Task, LocalDate) -> Unit = { task, _ -> openTask(task) },
     onBack: () -> Unit
 ) {
     var input by remember { mutableStateOf(TextFieldValue()) }
@@ -177,11 +201,9 @@ internal fun TaskSearchContent(
     val results = remember(term, allTasks, labels) {
         val tagIds = labels.mapTo(hashSetOf()) { it.id }
         if (term.isBlank()) emptyList()
-        else allTasks.filter { t ->
-            t.title.contains(term, ignoreCase = true) ||
-                t.notes.contains(term, ignoreCase = true) ||
-                t.tagIds.any { it in tagIds }
-        }.sortedWith(compareBy<Task> { it.isCompleted || it.isAbandoned }.thenByDescending { it.updatedAt.seconds })
+        else allTasks.mapNotNull { it.searchMatch(term, tagIds) }
+            .sortedWith(compareBy<TaskSearchMatch> { it.task.isCompleted || it.task.isAbandoned }
+                .thenByDescending { it.task.updatedAt.seconds })
     }
 
     val palette = ThemeState.palette
@@ -241,8 +263,29 @@ internal fun TaskSearchContent(
                         )
                     }
                 }
-                items(results, key = { it.id }) { task ->
-                    TaskItem(
+                items(results, key = { it.task.id }) { result ->
+                    val task = result.task
+                    val memoDate = result.memoDate
+                    if (memoDate != null) {
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.card)
+                                .clickable(role = Role.Button, onClickLabel = "해당 날짜 메모 열기") {
+                                    saveRecent(query)
+                                    openDatedTask(task, memoDate)
+                                }
+                                .heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(task.title, style = MaterialTheme.typography.bodyLarge,
+                                    color = palette.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text("날짜별 메모 · ${memoDate.year}년 ${memoDate.monthValue}월 ${memoDate.dayOfMonth}일",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary.readableOn(palette.card))
+                            }
+                            Icon(Icons.Outlined.ChevronRight, null, tint = palette.textSecondary.controlOn(palette.card))
+                        }
+                    } else TaskItem(
                         task = task,
                         modifier = Modifier.clip(RoundedCornerShape(18.dp)).background(palette.card),
                         onToggleComplete = { toggleComplete(task) },
