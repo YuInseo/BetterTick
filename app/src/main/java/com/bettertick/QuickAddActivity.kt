@@ -67,6 +67,7 @@ import com.bettertick.data.repository.DiaryDraftRepository
 import com.bettertick.data.repository.DiaryRepository
 import kotlinx.coroutines.delay
 import com.bettertick.ui.screens.tasks.QuickAddViewModel
+import com.bettertick.ui.screens.tasks.components.rememberQuickAddEditorState
 import com.bettertick.ui.screens.tasks.components.TaskInputSheet
 import com.bettertick.ui.theme.BetterTickTheme
 import com.bettertick.ui.theme.ThemeState
@@ -192,6 +193,7 @@ class QuickAddActivity : ComponentActivity() {
                 val taskVm: QuickAddViewModel = hiltViewModel()
                 val diaryVm: QuickAddDiaryViewModel = hiltViewModel()
                 var selectedTab by remember { mutableStateOf(0) }
+                val taskDraft = rememberQuickAddEditorState()
                 val saveState by taskVm.overlaySave.collectAsState()
                 val saving = saveState == QuickAddViewModel.OverlaySave.SAVING
                 BackHandler(enabled = saving) { }
@@ -244,6 +246,7 @@ class QuickAddActivity : ComponentActivity() {
                                         if (saving) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                                         TaskInputSheet(
                                             initialDate = initialDay,
+                                            editorState = taskDraft,
                                             onAddTask = taskVm::saveFromOverlay,
                                             onDismiss = { if (!saving) finish() },
                                             lists = qaLists,
@@ -270,7 +273,7 @@ class QuickAddActivity : ComponentActivity() {
 }
 
 @Composable
-private fun QuickAddTabRow(
+internal fun QuickAddTabRow(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit
 ) {
