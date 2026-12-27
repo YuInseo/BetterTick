@@ -46,7 +46,7 @@ internal fun Modifier.stitchedEdge(p: TickPalette) = drawWithCache {
 internal fun TickPalette.tabFill(accent: Color) =
     accent.copy(alpha = if (isDark) .16f else .12f).compositeOver(surface)
 
-/** Two ears echo the active skin's mascot. Decoration has no separate hit area or spoken label. */
+/** Echo the mascot's ears or water spout without adding a hit area or spoken label. */
 internal fun Modifier.mascotTab(skin: StyleSkin, fill: Color, ink: Color) = drawWithCache {
     val w = size.width
     val h = size.height
@@ -63,6 +63,15 @@ internal fun Modifier.mascotTab(skin: StyleSkin, fill: Color, ink: Color) = draw
                 }
                 StyleSkin.SAGE -> {
                     cubicTo(x(.25f), -h * .22f, x(.54f), h * .12f, x(.36f), h * .42f)
+                }
+                StyleSkin.OCEAN -> {
+                    moveTo(x(0f), h * .23f)
+                    cubicTo(x(.035f), -h * .09f, x(.24f), -h * .04f, x(.18f), h * .12f)
+                    quadraticBezierTo(x(.09f), h * .07f, x(.06f), h * .26f)
+                }
+                StyleSkin.MAPLE -> {
+                    lineTo(x(.37f), h * .015f)
+                    quadraticBezierTo(x(.44f), -h * .025f, x(.41f), h * .39f)
                 }
                 StyleSkin.CLASSIC -> Unit
             }

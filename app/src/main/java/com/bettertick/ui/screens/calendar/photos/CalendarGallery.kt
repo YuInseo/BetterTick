@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.components.DropdownMenu
 import com.bettertick.ui.theme.readableOn
 import kotlinx.coroutines.launch
@@ -69,10 +70,14 @@ private val galleryMonth = DateTimeFormatter.ofPattern("yyyy년 M월", Locale.KO
 private val galleryDate = DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
 private val galleryWeekday = DateTimeFormatter.ofPattern("EEEE", Locale.KOREAN)
 
-private enum class GalleryLayout(val label: String, val icon: ImageVector) {
-    MONTH("월별", Icons.Outlined.Photo),
-    DATE("날짜별", Icons.Outlined.CalendarMonth),
-    ALBUM("앨범", Icons.Outlined.PhotoLibrary)
+internal enum class GalleryLayout(val key: String, val label: String, val icon: ImageVector) {
+    MONTH("month", "월별", Icons.Outlined.Photo),
+    DATE("date", "날짜별", Icons.Outlined.CalendarMonth),
+    ALBUM("album", "앨범", Icons.Outlined.PhotoLibrary);
+
+    companion object {
+        fun fromKey(key: String?) = entries.firstOrNull { it.key == key }
+    }
 }
 
 /** Both layouts use the same descending photo list, with month and optional day headers. */
@@ -102,11 +107,12 @@ internal fun CalendarGallery(
         buildMap { album.byDay.values.forEach { images -> images.forEachIndexed { i, p -> put(p.id, i) } } }
     }
     val collections = remember(photos, album.groups) { galleryCollections(photos, album.groups) }
-    var albumTab by rememberSaveable { mutableStateOf(false) }
+    val initial = CalendarPrefs.defaultPhotoLayout ?: GalleryLayout.MONTH
+    var albumTab by rememberSaveable { mutableStateOf(initial == GalleryLayout.ALBUM) }
     var selectedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var search by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
-    var details by rememberSaveable { mutableStateOf(false) }
+    var details by rememberSaveable { mutableStateOf(initial == GalleryLayout.DATE) }
     var menu by remember(photos.isNotEmpty()) { mutableStateOf(false) }
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = collections.firstOrNull { it.key == selectedKey }
@@ -116,11 +122,12 @@ internal fun CalendarGallery(
     LaunchedEffect(visible, preview) {
         if (preview != null && visible.none { it.id == preview }) preview = null
     }
+    val nestedAlbum = albumTab && initial != GalleryLayout.ALBUM
     val back = {
         when {
             search -> { search = false; query = "" }
             selectedKey != null -> { selectedKey = null; albumTab = true }
-            albumTab -> albumTab = false
+            nestedAlbum -> albumTab = false
             else -> onClose()
         }
     }
@@ -161,14 +168,14 @@ internal fun CalendarGallery(
     Column(Modifier.fillMaxSize().background(palette.background).safeDrawingPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (addDate != null && !search && selectedKey == null && !albumTab) {
+            if (addDate != null && !search && selectedKey == null && !nestedAlbum) {
                 IconButton(onClick = { album.open(addDate, null) }) {
                     Icon(Icons.Outlined.AddPhotoAlternate, "${addDate.format(galleryDate)} 사진 추가 및 관리", tint = accent)
                 }
             } else {
                 IconButton(onClick = back) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack,
-                        if (search || selectedKey != null || albumTab) "뒤로 가기" else "전체 사진 닫기", tint = palette.textPrimary)
+                        if (search || selectedKey != null || nestedAlbum) "뒤로 가기" else "전체 사진 닫기", tint = palette.textPrimary)
                 }
             }
             if (search) {
@@ -396,7 +403,7 @@ private fun GalleryAlbumGrid(
 }
 
 @Composable
-private fun GalleryLayoutMenu(
+internal fun GalleryLayoutMenu(
     expanded: Boolean, current: GalleryLayout, onDismiss: () -> Unit, onSelect: (GalleryLayout) -> Unit
 ) {
     val surface = ThemeState.palette.surface

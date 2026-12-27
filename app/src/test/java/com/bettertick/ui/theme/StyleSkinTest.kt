@@ -17,6 +17,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun eachCharacterHasItsOwnArtworkAndReadableMenuSelection() {
+        val skins = StyleSkin.entries.filter { it.isCozy }
+        assertEquals(skins.size, skins.mapNotNull { it.stickerRes }.distinct().size)
+        assertEquals(StyleSkin.OCEAN, StyleSkin.fromKey("ocean"))
+        assertEquals(StyleSkin.MAPLE, StyleSkin.fromKey("maple"))
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val palette = skin.palette(dark)
+            val accent = skin.accent(dark) ?: TickBlue
+            val active = palette.tabFill(accent)
+            assertTrue(contrast(accent.readableOn(active), active) >= 4.5)
+            assertTrue(contrast(palette.textPrimary.readableOn(palette.card), palette.card) >= 4.5)
+        }
+    }
+
     @Test fun characterColorsHaveIndependentKeysAndSafeFallbacks() {
         val skins = StyleSkin.entries.filter { it.isCozy }
         assertEquals(skins.size, skins.map { it.paletteLabel }.distinct().size)
