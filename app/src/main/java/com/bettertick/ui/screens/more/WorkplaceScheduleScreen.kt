@@ -1,5 +1,7 @@
 package com.bettertick.ui.screens.more
 
+import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,25 +25,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.bettertick.data.model.ShiftDetection
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.shiftKindName
-import com.bettertick.data.model.shiftKindOn
 import com.bettertick.ui.screens.calendar.OptionCard
 import com.bettertick.ui.screens.calendar.OptionNavRow
 import com.bettertick.ui.screens.calendar.OptionPage
 import com.bettertick.ui.screens.tasks.Workplace
 import com.bettertick.ui.screens.tasks.components.ShiftRotationDialog
 import com.bettertick.ui.screens.tasks.components.shiftColor
+import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.GroupedCard
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.readableOn
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.YearMonth
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -56,10 +60,22 @@ internal fun WorkplaceScheduleScreen(
     onRegister: (suspend (List<Task>) -> Unit)?,
     today: LocalDate = LocalDate.now()
 ) {
-    val reference = today.coerceAtLeast(workplace.start ?: LocalDate.MIN).coerceAtMost(workplace.end ?: LocalDate.MAX)
-    var monthKey by rememberSaveable(workplace.id) { mutableStateOf(YearMonth.from(reference).toString()) }
+    val reference = remember(workplace, workplaces, today) { rosterReferenceDay(workplace, workplaces, today) }
+    var monthKey by rememberSaveable(workplace.id, workplace.start, workplace.end) {
+        mutableStateOf(YearMonth.from(reference).toString())
+    }
     val month = YearMonth.parse(monthKey)
-    val rows = remember(workplace, workplaces, month, tasks) { workplaceScheduleDays(workplace, workplaces, month, tasks) }
+    val rows = remember(workplace, workplaces, month, tasks) {
+        workplaceScheduleDays(workplace, workplaces, month, tasks).map { it.toRosterDay() }
+    }
+    var selectedKind by rememberSaveable(workplace.id, monthKey) { mutableStateOf<String?>(null) }
+    var dateKey by rememberSaveable(workplace.id, monthKey) { mutableStateOf<String?>(null) }
+    // Never widen a filtered copy if sync removes the selected shift while this screen is open.
+    val kind = selectedKind
+    val date = dateKey?.let { LocalDate.parse(it) }
+    val visible = remember(rows, kind, date) { filterRoster(rows, kind, date) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     var choosingStart by rememberSaveable { mutableStateOf(false) }
     var startKey by rememberSaveable { mutableStateOf<String?>(null) }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
@@ -67,54 +83,90 @@ internal fun WorkplaceScheduleScreen(
     val scope = rememberCoroutineScope()
 
     OptionPage("근무 스케줄", onBack) {
-        Text(workplace.name, style = MaterialTheme.typography.titleMedium)
-        Text("재직 기간에 해당하는 달력의 근무 일정이에요.", style = MaterialTheme.typography.bodySmall,
-            color = ThemeState.palette.textSecondary.readableOn(ThemeState.palette.background))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(workplace.name, style = MaterialTheme.typography.titleMedium)
+                Text(workplace.rangeLabel, style = MaterialTheme.typography.bodySmall,
+                    color = ThemeState.palette.textSecondary.readableOn(GroupedBackground))
+            }
+            if (month != YearMonth.from(reference)) {
+                TextButton(onClick = { monthKey = YearMonth.from(reference).toString() }) {
+                    Text(if (reference == today) "이번 달" else "재직 기간으로")
+                }
+            }
+        }
         OptionCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { monthKey = month.minusMonths(1).toString() }) {
+                IconButton(
+                    enabled = month > (workplace.start?.let { YearMonth.from(it) } ?: YearMonth.of(1900, 1)),
+                    onClick = { monthKey = month.minusMonths(1).toString() }
+                ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "이전 달")
                 }
                 Text("${month.year}년 ${month.monthValue}월", Modifier.weight(1f), textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.titleSmall)
-                IconButton(onClick = { monthKey = month.plusMonths(1).toString() }) {
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                IconButton(
+                    enabled = month < (workplace.end?.let { YearMonth.from(it) } ?: YearMonth.of(2100, 12)),
+                    onClick = { monthKey = month.plusMonths(1).toString() }
+                ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "다음 달")
                 }
+            }
+            if (rows.isNotEmpty()) {
+                WorkplaceRosterCalendar(
+                    month, rows, today, kind, date,
+                    onKind = { selectedKind = it; dateKey = null },
+                    onDate = { dateKey = it?.toString() }
+                )
             }
         }
         if (onRegister != null) OptionCard {
             if (pending) {
                 Text("근무 일정을 저장하고 있어요", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
             } else {
-                OptionNavRow("주·야·비·휴 반복 등록", subtitle = "시작일과 순서를 정해 시간 없는 일정으로 추가") { choosingStart = true }
+                OptionNavRow("주·야·비·휴 반복 등록", subtitle = "근무 패턴과 종료일을 정해 종일 일정으로 추가") { choosingStart = true }
             }
         }
-        if (rows.isEmpty()) OptionCard {
-            Text("이 달에 표시할 근무가 없어요", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+        if (visible.isEmpty()) OptionCard {
+            if (kind != null || date != null) {
+                Text("선택한 조건에 맞는 근무가 없어요.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                TextButton(onClick = { dateKey = null; selectedKind = null }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Text("선택 해제")
+                }
+            } else {
+                Text("이 달에 표시할 근무가 없어요", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        } else {
+            val title = when {
+                date != null -> "${date.monthValue}월 ${date.dayOfMonth}일 근무"
+                kind != null -> "${shiftKindName(kind)} 일정 · ${visible.size}일"
+                else -> "전체 일정 · ${visible.size}일"
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(rosterText(month, visible)))
+                    if (Build.VERSION.SDK_INT < 33) {
+                        Toast.makeText(context, "근무표를 복사했어요.", Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text(if (kind == null && date == null) "근무표 복사" else "선택 일정 복사") }
+            }
         }
-        rows.forEach { row ->
+        visible.forEach { row ->
             OptionCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(row.date.format(scheduleDateFormat), style = MaterialTheme.typography.labelLarge)
-                    row.shifts.forEach { task ->
-                        val kind = task.shiftKindOn(row.date)
-                        val time = task.dueDate?.toDate()?.toInstant()?.atZone(ZoneId.systemDefault())?.toLocalTime()
-                        val hours = time?.takeUnless { it == LocalTime.MIDNIGHT }?.let {
-                            val end = it.plusMinutes(task.durationMinutes.toLong())
-                            "${it.format(scheduleTimeFormat)}–${end.format(scheduleTimeFormat)}" +
-                                if (task.durationMinutes >= 1440 || end.isBefore(it)) " (다음 날)" else ""
-                        }
-                        Text(listOfNotNull(shiftKindName(kind), hours).joinToString(" · "),
-                            color = (shiftColor(kind) ?: ThemeState.palette.textPrimary).readableOn(GroupedCard),
-                            style = MaterialTheme.typography.bodyMedium)
+                    row.shifts.forEach { shift ->
+                        Text(shift.label, color = (shiftColor(shift.kind) ?: ThemeState.palette.textPrimary)
+                            .readableOn(GroupedCard), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
         }
     }
     if (choosingStart && onRegister != null) {
-        val selectedMonthDate = month.atDay(today.dayOfMonth.coerceAtMost(month.lengthOfMonth()))
+        val selectedMonthDate = date ?: if (YearMonth.from(reference) == month) reference else month.atDay(1)
         WorkStartPickerDialog(initial = selectedMonthDate.coerceAtLeast(workplace.start ?: LocalDate.MIN).coerceAtMost(workplace.end ?: LocalDate.MAX),
             title = "반복 시작일", onDismiss = { choosingStart = false }, onPick = { date ->
                 choosingStart = false
@@ -123,19 +175,24 @@ internal fun WorkplaceScheduleScreen(
             })
     }
     if (onRegister != null) startKey?.let { key ->
+        val startDate = LocalDate.parse(key)
         ShiftRotationDialog(
-            detection = ShiftDetection(LocalDate.parse(key), emptyList(), emptyList()),
+            detection = ShiftDetection(startDate, emptyList(), emptyList()),
+            workplaceEnd = workplaceScheduleEnd(workplace, workplaces, startDate),
+            existingDays = remember(tasks) { manualShiftDays(tasks) },
             onDismiss = { startKey = null },
             onApply = { start, pattern, end ->
-                startKey = null
                 when (val plan = planWorkplaceRotation(workplace.id, workplaces, tasks, start, pattern, end)) {
                     is WorkplaceRotationPlan.Blocked -> notice = plan.message
                     is WorkplaceRotationPlan.Ready -> {
+                        startKey = null
                         pending = true
                         scope.launch {
                             try {
                                 onRegister(plan.tasks)
                                 monthKey = YearMonth.from(start).toString()
+                                selectedKind = null
+                                dateKey = null
                                 notice = "근무 스케줄을 달력에 등록했어요."
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -157,4 +214,3 @@ internal fun WorkplaceScheduleScreen(
 }
 
 private val scheduleDateFormat = DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)
-private val scheduleTimeFormat = DateTimeFormatter.ofPattern("HH:mm")

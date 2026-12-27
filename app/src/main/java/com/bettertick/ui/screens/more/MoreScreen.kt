@@ -158,7 +158,7 @@ fun MoreScreen(
                 SettingsItem(Icons.Outlined.AccountBalanceWallet, SettingsCategory.PAY.title,
                     { onOpenCategory(SettingsCategory.PAY) }, showDivider = false)
                 SettingsItem(Icons.Outlined.Apartment, SettingsCategory.WORKPLACES.title,
-                    { onOpenCategory(SettingsCategory.WORKPLACES) }, subtitle = "회사 · 재직 기간")
+                    { onOpenCategory(SettingsCategory.WORKPLACES) }, subtitle = "회사 · 재직 기간 · 근무표")
             }
 
             SettingsSectionLabel("화면과 목록")

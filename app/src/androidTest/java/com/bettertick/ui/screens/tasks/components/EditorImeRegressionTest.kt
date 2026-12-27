@@ -294,6 +294,58 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun workplaceRosterFiltersDaysAndCopiesOnlyVisibleShifts() {
+        val start = LocalDate.of(2026, 12, 1)
+        val company = com.bettertick.ui.screens.tasks.Workplace("roster", "달빛 출판사", start)
+        val tasks = com.bettertick.data.model.buildShiftTasks(
+            start, listOf("주간", "야간", "비번", "휴무"), start, null, emptyMap(), emptyMap()
+        )
+        val savedTasks = mutableStateOf(tasks)
+        var copied = ""
+        compose.setContent {
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            val fake = androidx.compose.runtime.remember(clipboard) {
+                object : androidx.compose.ui.platform.ClipboardManager by clipboard {
+                    override fun setText(annotatedString: androidx.compose.ui.text.AnnotatedString) {
+                        copied = annotatedString.text
+                    }
+                }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalClipboardManager provides fake) {
+                BetterTickTheme {
+                    com.bettertick.ui.screens.more.WorkplaceScheduleScreen(
+                        company, listOf(company), savedTasks.value, onBack = {}, onRegister = null, today = start
+                    )
+                }
+            }
+        }
+        fun row(text: String) = compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+        row("전체 31일").assertIsSelected()
+        capture("workplace_month")
+        row("야간 8일").performClick().assertIsSelected()
+        compose.onNodeWithText("12월 1일 화요일").assertDoesNotExist()
+        row("선택 일정 복사").performClick()
+        compose.runOnIdle {
+            assertEquals(9, copied.lines().size)
+            assertTrue(copied.lines().drop(1).all { it.endsWith("야간") })
+        }
+        compose.onNodeWithContentDescription("12월 2일 야간").performScrollTo().performClick()
+        row("12월 2일 근무")
+        row("선택 일정 복사").performClick()
+        compose.runOnIdle { assertEquals("2026년 12월 근무표\n12/2(수)  야간", copied) }
+        compose.runOnIdle {
+            savedTasks.value = tasks.map { if (it.title == "야간") it.copy(title = "일근") else it }
+        }
+        compose.onNodeWithText("선택 일정 복사").assertDoesNotExist()
+        row("선택 해제").performClick()
+        row("12월 1일 화요일")
+        compose.onNodeWithContentDescription("다음 달").performScrollTo().performClick()
+        row("2027년 1월")
+        row("이번 달").performClick()
+        row("2026년 12월")
+        row("전체 31일").assertIsSelected()
+    }
+
     @Test fun settingsCategoriesKeepWorkAndGeneralControlsReachable() {
         val prefs = com.bettertick.ui.screens.tasks.LeavePrefs
         prefs.init(compose.activity.applicationContext)
@@ -349,6 +401,9 @@ class EditorImeRegressionTest {
             compose.runOnIdle { page.value = SettingsCategory.WORKPLACES }
             row("현재 근무지")
             snap("employers")
+            row("근무표 바로 보기").performClick()
+            row("야간 1일")
+            back()
             row(company.name).performClick()
             row("근무 시작일")
             row("퇴사일")
@@ -368,6 +423,15 @@ class EditorImeRegressionTest {
             compose.onNodeWithText("반복 시작일").assertIsDisplayed()
             compose.onNodeWithText("설정").assertIsDisplayed().performClick()
             compose.onNodeWithText("근무 패턴 반복").assertIsDisplayed()
+            row("당비휴").performClick().assertIsSelected()
+            row("날짜 선택").performClick()
+            compose.onNodeWithText("반복 종료일").assertIsDisplayed()
+            compose.onNodeWithText("설정").performClick()
+            // The only day in the custom interval already has a manually entered night shift.
+            compose.onNodeWithText("반복 적용").assertIsNotEnabled()
+            row("끝없이").performClick()
+            row("주야비휴").performClick()
+            capture("workplace_pattern")
             compose.onNodeWithText("반복 적용").assertIsDisplayed().performClick()
             compose.onNodeWithText("근무 스케줄을 달력에 등록했어요.").assertIsDisplayed()
             compose.runOnIdle {
@@ -375,7 +439,7 @@ class EditorImeRegressionTest {
                 assertTrue(registered.none { it.occursOn(now) })
             }
             compose.onNodeWithText("확인").performClick()
-            compose.onNodeWithContentDescription("다음 달").performClick()
+            compose.onNodeWithContentDescription("다음 달").performScrollTo().performClick()
             row("이 달에 표시할 근무가 없어요")
             back()
             row("이름").performClick()
