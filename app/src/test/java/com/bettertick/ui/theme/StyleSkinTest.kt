@@ -17,6 +17,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun characterColorsHaveIndependentKeysAndSafeFallbacks() {
+        val skins = StyleSkin.entries.filter { it.isCozy }
+        assertEquals(skins.size, skins.map { it.paletteLabel }.distinct().size)
+        for (skin in skins) {
+            assertEquals(skin, skin.resolveColors(null))
+            assertEquals(skin, skin.resolveColors("unknown"))
+            assertEquals(skin, skin.resolveColors("classic"))
+            assertEquals(StyleSkin.CLASSIC, StyleSkin.CLASSIC.resolveColors(skin.key))
+            for (choice in skins) {
+                val picked = skin.resolveColors(choice.key)
+                assertEquals(choice, picked)
+                for (night in listOf(false, true)) {
+                    val p = picked.palette(night)
+                    val accent = requireNotNull(picked.accent(night))
+                    assertTrue(contrast(accent, p.surfaceVariant) >= 4.5)
+                    assertTrue(contrast(accent, p.card) >= 4.5)
+                    assertTrue(contrast(accent, p.tabFill(accent)) >= 4.5)
+                    if (choice != skin) {
+                        assertNotEquals(skin.palette(night).background, p.background)
+                        assertNotEquals(skin.palette(night).surfaceVariant, p.surfaceVariant)
+                        assertNotEquals(skin.accent(night), accent)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun shiftSwitchesAndWorkerHeaderReadOnTheirActualSurfaces() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)

@@ -14,11 +14,16 @@ import androidx.compose.material.icons.outlined.LocalCafe
 import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Star
-import androidx.compose.material.icons.outlined.Work
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.dp
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -151,13 +156,27 @@ val ShortcutTargets = listOf(
     "eisenhower" to "매트릭스"
 )
 
+/** One tintable outline shared by the saved work tab, its picker and the shift block. */
+internal val WorkBagIcon = ImageVector.Builder("WorkBag", 24.dp, 24.dp, 24f, 24f).apply {
+    addPath(
+        pathData = PathParser().parsePathString(
+            "M8.5 6.5V5.25Q8.5 3.25 10.5 3.25H13.5Q15.5 3.25 15.5 5.25V6.5 " +
+                "M5.5 6.5H18.5Q21.5 6.5 21.5 9.5V17.5Q21.5 20.5 18.5 20.5H5.5" +
+                "Q2.5 20.5 2.5 17.5V9.5Q2.5 6.5 5.5 6.5Z " +
+                "M2.5 11Q12 15 21.5 11 M12 12V14.25"
+        ).toNodes(),
+        stroke = SolidColor(Color.Black), strokeLineWidth = 1.65f,
+        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round
+    )
+}.build()
+
 /** Icons a user tab can wear. */
 val CustomTabIcons: List<Pair<String, ImageVector>> = listOf(
     "dashboard" to Icons.Outlined.Dashboard,
     "star" to Icons.Outlined.Star,
     "heart" to Icons.Outlined.Favorite,
     "home" to Icons.Outlined.Home,
-    "work" to Icons.Outlined.Work,
+    "work" to WorkBagIcon,
     "book" to Icons.Outlined.Book,
     "fitness" to Icons.Outlined.FitnessCenter,
     "sleep" to Icons.Outlined.Bedtime,
