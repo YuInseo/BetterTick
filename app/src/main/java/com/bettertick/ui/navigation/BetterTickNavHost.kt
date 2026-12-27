@@ -1,6 +1,5 @@
 package com.bettertick.ui.navigation
 
-import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.plannerSecondary
 import com.bettertick.ui.theme.mascotTab
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -57,18 +55,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
-import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -135,7 +130,6 @@ import com.bettertick.ui.screens.tasks.components.QuickDraftsScreen
 import com.bettertick.ui.theme.DarkBackground
 import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.DefaultDueDate
-import com.bettertick.ui.theme.TextTertiary
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -386,15 +380,12 @@ private fun MainContent(
     var showTaskInput by remember { mutableStateOf(false) }
     var requestedDraftId by remember { mutableStateOf<String?>(null) }
     var fromHeader by remember { mutableStateOf(false) }
-    var showOverflowSheet by remember { mutableStateOf(false) }
     var calendarSelectedDate by remember { mutableStateOf<java.time.LocalDate?>(null) }
     var galleryVisible by remember { mutableStateOf(false) }
     var editingPage by remember { mutableStateOf(false) }
     val calendarPhotoRequests = remember {
         kotlinx.coroutines.flow.MutableSharedFlow<java.time.LocalDate>(extraBufferCapacity = 1)
     }
-    val accent = MaterialTheme.colorScheme.primary
-
     LaunchedEffect(openQuickAdd.value) {
         if (openQuickAdd.value) {
             showTaskInput = true
@@ -539,76 +530,9 @@ private fun MainContent(
             containerColor = DarkBackground,
             bottomBar = {
                 if (isTabRoute && !(currentRoute == BottomNavItem.Pages.route && editingPage)) {
-                    val accent = MaterialTheme.colorScheme.primary
                     val catalog = remember(com.bettertick.ui.screens.custom.CustomTabsPrefs.tabs) { tabCatalog() }
-                    val allUserItems = remember(tabBarConfig, catalog) {
-                        tabBarConfig.enabledIds
-                            .filter { it != "more" }
-                            .mapNotNull { id ->
-                                val routed = tabRouteFor(id) ?: return@mapNotNull null
-                                val tab = catalog.firstOrNull { it.id == id }
-                                    ?: return@mapNotNull null
-                                Triple(id, tab, routed)
-                            }
-                    }
-                    val userCap = (tabBarConfig.maxTabs - 1).coerceAtLeast(0)
-                    val visibleUserItems = allUserItems.take(userCap)
-                    val overflowItems = allUserItems.drop(userCap)
-                    val hasOverflow = overflowItems.isNotEmpty()
-                    val moreTab = catalog.firstOrNull { it.id == "more" }
-                    val moreRoute = BottomNavItem.More.route
-
-                    val allNavItems = buildList {
-                        addAll(visibleUserItems)
-                        if (hasOverflow) {
-                            moreTab?.let { add(Triple("__overflow__", it, moreRoute)) }
-                        } else {
-                            moreTab?.let { add(Triple("more", it, moreRoute)) }
-                        }
-                    }
-                    val currentDestination = navBackStackEntry?.destination
-
-                    Surface(
-                        color = if (com.bettertick.ui.theme.ThemeState.styleSkin.isCozy) DarkSurface else DarkBackground,
-                        shape = if (com.bettertick.ui.theme.ThemeState.styleSkin.isCozy)
-                            RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp) else androidx.compose.ui.graphics.RectangleShape,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .windowInsetsPadding(WindowInsets.navigationBars)
-                                .padding(horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            allNavItems.forEach { (id, tab, route) ->
-                                if (id == "__overflow__") {
-                                    val overflowSelected = overflowItems.any { (_, _, r) ->
-                                        navBackStackEntry.shows(r)
-                                    } || currentDestination?.hierarchy?.any { it.route == moreRoute } == true
-                                    BottomNavTab(
-                                        modifier = Modifier.weight(1f),
-                                        icon = Icons.Outlined.MoreHoriz,
-                                        label = "더보기",
-                                        selected = overflowSelected,
-                                        accent = accent,
-                                        onClick = { showOverflowSheet = true }
-                                    )
-                                } else {
-                                    val selected = navBackStackEntry.shows(route)
-                                    BottomNavTab(
-                                        modifier = Modifier.weight(1f),
-                                        icon = tab.icon,
-                                        label = tab.name,
-                                        selected = selected,
-                                        accent = accent,
-                                        onClick = {
-                                            navController.openMainTab(route)
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                    MainTabBar(tabBarConfig, catalog, { navBackStackEntry.shows(it) }) {
+                        navController.openMainTab(it)
                     }
                 }
             }
@@ -1036,71 +960,6 @@ private fun MainContent(
 
     androidx.activity.compose.BackHandler(enabled = drawerState.isOpen) {
         scope.launch { drawerState.close() }
-    }
-
-    if (showOverflowSheet) {
-        val catalog = remember(com.bettertick.ui.screens.custom.CustomTabsPrefs.tabs) { tabCatalog() }
-        val allUserItems = remember(tabBarConfig, catalog) {
-            tabBarConfig.enabledIds
-                .filter { it != "more" }
-                .mapNotNull { id ->
-                    val routed = tabRouteFor(id) ?: return@mapNotNull null
-                    val tab = catalog.firstOrNull { it.id == id } ?: return@mapNotNull null
-                    Triple(id, tab, routed)
-                }
-        }
-        val userCap = (tabBarConfig.maxTabs - 1).coerceAtLeast(0)
-        val overflowItems = allUserItems.drop(userCap)
-        val moreTab = catalog.firstOrNull { it.id == "more" }
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showOverflowSheet = false },
-            sheetState = sheetState,
-            containerColor = DarkSurface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = "더보기",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-                val entries = overflowItems + listOfNotNull(
-                    moreTab?.let { Triple("more", it, BottomNavItem.More.route) }
-                )
-                entries.forEach { (_, tab, route) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                showOverflowSheet = false
-                                navController.openMainTab(route)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Start
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.name,
-                            tint = TextTertiary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Text(
-                            text = tab.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.padding(start = 16.dp)
-                        )
-                    }
-                }
-            }
-        }
     }
 
     if (showTaskInput) {

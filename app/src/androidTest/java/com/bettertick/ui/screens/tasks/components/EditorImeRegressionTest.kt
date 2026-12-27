@@ -44,6 +44,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
+import com.bettertick.ui.navigation.MainTabBar
 import com.bettertick.ui.navigation.openMainTab
 import com.bettertick.ui.navigation.quickAddContext
 import com.bettertick.ui.screens.tasks.TaskFilter
@@ -64,6 +65,7 @@ import com.bettertick.ui.screens.more.DriveStorageContent
 import com.bettertick.ui.screens.calendar.photos.CalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoUploadGuide
 import com.bettertick.ui.screens.calendar.photos.CalendarGallery
+import com.bettertick.ui.screens.calendar.photos.GalleryLayout
 import com.bettertick.ui.screens.calendar.photos.CalendarPhoto
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
 import com.bettertick.ui.screens.calendar.photos.PhotoViewer
@@ -101,7 +103,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.TabBarConfig
 import com.bettertick.ui.screens.more.SettingsCategory
+import com.bettertick.ui.screens.more.tabCatalog
 import com.bettertick.ui.screens.tasks.SmartList
 import com.bettertick.ui.screens.tasks.SmartListPrefs
 import com.bettertick.ui.screens.tasks.SmartVisibility
@@ -205,6 +209,70 @@ class EditorImeRegressionTest {
             compose.waitUntil(5_000) { surfaceHeight() >= drawerHeight / 0.78f - 4f }
         }
         compose.waitForIdle()
+    }
+
+    @Test fun photoStartViewSurvivesRestartAndTemporaryMenuChanges() {
+        val context = compose.activity.applicationContext
+        val original = CalendarPrefs.defaultPhotoLayout
+        val day = LocalDate.of(2035, 4, 10)
+        val album = CalendarAlbum(mapOf(day to listOf(CalendarPhoto("ocean", day, "1"))),
+            { com.bettertick.R.drawable.skin_ocean_whale }) { _, _ -> }
+        val showing = mutableStateOf(false)
+        try {
+            compose.runOnUiThread { CalendarPrefs.updateDefaultPhotoLayout(null) }
+            compose.setContent {
+                BetterTickTheme {
+                    com.bettertick.ui.screens.calendar.photos.CalendarPhotoHost(
+                        showing.value, { showing.value = it }, {}, photos = {
+                            CalendarGallery(album, true, null, null, {}, { showing.value = false }, editsFor = {
+                                PhotoEdits(emptyList(), null, null, { _, _, _, _ -> }, { _, _, _ -> },
+                                    { _, _ -> }, { _, _, _ -> })
+                            }, onRemove = {}, addDate = day)
+                        }
+                    ) { com.bettertick.ui.screens.more.DefaultPhotoViewRow() }
+                }
+            }
+            val setting = compose.onNodeWithText("사진 기본 보기")
+            val options = compose.onNodeWithContentDescription("사진 보기 옵션")
+            val photos = compose.onNodeWithTag("calendar-photos")
+            val agenda = compose.onNodeWithTag("calendar-agenda")
+            val date = compose.onNodeWithTag("gallery-layout-DATE")
+            val month = compose.onNodeWithTag("gallery-layout-MONTH")
+            val albums = compose.onNodeWithTag("gallery-layout-ALBUM")
+            setting.performClick()
+            month.assertIsSelected()
+            date.performClick()
+            compose.runOnIdle {
+                CalendarPrefs.init(context)
+                assertEquals(GalleryLayout.DATE, CalendarPrefs.defaultPhotoLayout)
+            }
+            photos.performClick()
+            compose.onNodeWithContentDescription("4월 10일 사진 1 크게 보기").assertIsDisplayed()
+            options.performClick()
+            date.assertIsSelected()
+            month.performClick()
+            agenda.performClick().assertIsSelected()
+            photos.performClick()
+            options.performClick()
+            date.assertIsSelected().performClick()
+            agenda.performClick()
+            setting.performClick()
+            albums.performClick()
+            photos.performClick()
+            compose.onNodeWithText("월별 앨범").assertIsDisplayed()
+            compose.onNodeWithContentDescription("4월 10일 사진 추가 및 관리").assertIsDisplayed()
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(5_000) { !showing.value }
+            agenda.assertIsSelected()
+            setting.performClick()
+            albums.assertIsSelected()
+            month.performClick()
+            photos.performClick()
+            options.performClick()
+            month.assertIsSelected().performClick()
+        } finally {
+            compose.runOnUiThread { CalendarPrefs.updateDefaultPhotoLayout(original) }
+        }
     }
 
     @Test fun calendarPhotosSwitchInlineAndPreserveTheAgenda() {
@@ -742,6 +810,11 @@ class EditorImeRegressionTest {
                 compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
                 compose.runOnIdle { assertEquals(label, opened) }
             }
+            compose.onNodeWithText("사진 기본 보기").performScrollTo().assertIsDisplayed().performClick()
+            compose.onNodeWithTag("gallery-layout-DATE").assertIsDisplayed()
+            capture("settings_photo_default")
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("gallery-layout-DATE").fetchSemanticsNodes().isEmpty() }
             compose.onNodeWithText("업데이트 확인").performScrollTo().assertIsEnabled()
             compose.onNodeWithText("로그아웃").performScrollTo().assertIsDisplayed()
             snapshot("bottom")
@@ -1642,6 +1715,20 @@ class EditorImeRegressionTest {
                 assertEquals(savedAccent, ThemeState.colorThemeAccent)
             }
             capture("cozy_appearance_lavender_dark")
+            for (choice in listOf(StyleSkin.OCEAN, StyleSkin.MAPLE)) {
+                compose.onNodeWithTag("skin-" + choice.key).performScrollTo().performClick().assertIsSelected()
+                compose.onNodeWithTag("palette-" + choice.key).assertIsSelected()
+                compose.runOnIdle {
+                    ThemeState.init(context)
+                    assertEquals(choice, ThemeState.styleSkin)
+                    assertEquals(choice.palette(true), ThemeState.palette)
+                    assertEquals(choice.accent(false), WidgetPalette.current("white").accent)
+                    assertEquals(savedAccent, ThemeState.colorThemeAccent)
+                }
+            }
+            compose.onNodeWithTag("skin-classic").performScrollTo()
+            capture("skins_maple_dark")
+            compose.onNodeWithTag("skin-lavender").performScrollTo().performClick()
             compose.onNodeWithText(ThemeState.DARK_THEME_NAME).performScrollTo().assertIsDisplayed().assertIsSelected()
             compose.onNodeWithText("샌프란시스코").performScrollTo().assertIsDisplayed()
             capture("cozy_appearance_colors")
@@ -5136,6 +5223,15 @@ class EditorImeRegressionTest {
             compose.onNodeWithTag("planner-달력").assertIsSelected()
             compose.onNodeWithText("8").performClick().assertIsSelected()
             capturePlanner("planner_sage", StyleSkin.SAGE, false)
+            for (choice in listOf(StyleSkin.OCEAN, StyleSkin.MAPLE)) {
+                compose.runOnUiThread { ThemeState.applyStyleSkin(choice) }
+                capturePlanner("planner_" + choice.key + "_light", choice, false)
+            }
+            compose.runOnUiThread { ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true) }
+            for (choice in listOf(StyleSkin.MAPLE, StyleSkin.OCEAN)) {
+                compose.runOnUiThread { ThemeState.applyStyleSkin(choice) }
+                capturePlanner("planner_" + choice.key + "_dark", choice, true)
+            }
         } finally {
             compose.runOnUiThread {
                 ThemeState.applyTheme(theme, accent, dark)
@@ -5846,6 +5942,100 @@ class EditorImeRegressionTest {
         field.performTextReplacement("주말")
         compose.onNodeWithText("주말 운동").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(task.id, regular) }
+    }
+
+    @Test fun bottomMoreOpensCompactMenuAboveTheLastTabAndKeepsSettingsReachable() {
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        val config = mutableStateOf(TabBarConfig(listOf("tasks", "calendar", "diary", "habits", "pages", "more")))
+        val route = mutableStateOf(BottomNavItem.More.route)
+        val opened = mutableListOf<String>()
+        val more = compose.onNodeWithText("더보기")
+        val menu = compose.onNodeWithTag("main-overflow-menu")
+        val settings = compose.onNodeWithText("설정")
+        val pages = compose.onNodeWithText("메모")
+
+        // A popup and the activity have different window origins.
+        fun screenBounds(target: SemanticsNodeInteraction): androidx.compose.ui.geometry.Rect {
+            val node = target.assertIsDisplayed().fetchSemanticsNode()
+            return compose.runOnIdle {
+                val xy = IntArray(2)
+                (node.root as androidx.compose.ui.platform.ViewRootForTest).view.getLocationOnScreen(xy)
+                node.boundsInRoot.translate(xy[0].toFloat(), xy[1].toFloat())
+            }
+        }
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    Column(Modifier.fillMaxSize().background(ThemeState.palette.background).testTag("tab-host")) {
+                        Box(Modifier.weight(1f).statusBarsPadding()) {
+                            com.bettertick.ui.screens.more.AppearanceScreen(onBack = {})
+                        }
+                        MainTabBar(config.value, tabCatalog(), { route.value == it }) {
+                            opened += it
+                            route.value = it
+                        }
+                    }
+                }
+            }
+            val host = screenBounds(compose.onNodeWithTag("tab-host"))
+            val anchor = screenBounds(more.assertIsSelected())
+            more.performClick()
+            settings.assertIsSelected()
+            pages.assertIsNotSelected()
+            val bounds = screenBounds(menu)
+            assertTrue("Expected a compact menu above the final tab: $bounds vs $anchor",
+                bounds.width < host.width * .75f && bounds.bottom <= anchor.top + 2f &&
+                    bounds.center.x > host.center.x && bounds.right >= anchor.center.x)
+            capture("more_popup_dark")
+            instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(5_000) { compose.onAllNodesWithTag("main-overflow-menu").fetchSemanticsNodes().isEmpty() }
+            compose.runOnIdle {
+                assertTrue(opened.isEmpty())
+                ThemeState.applyTheme(ThemeState.DEFAULT_THEME_NAME, TickBlue, false)
+                ThemeState.applyStyleSkin(StyleSkin.OCEAN)
+            }
+            compose.onNodeWithTag("skin-ocean").assertIsSelected()
+            capture("skins_ocean_light")
+            more.performClick()
+            pages.performClick()
+            menu.assertDoesNotExist()
+            more.assertIsSelected().performClick()
+            pages.assertIsSelected()
+            settings.assertIsNotSelected()
+            capture("more_popup_light")
+            settings.performClick()
+            menu.assertDoesNotExist()
+            compose.runOnIdle {
+                config.value = TabBarConfig(listOf("tasks", "calendar", "more", "diary", "habits", "pages",
+                    "pomodoro", "money", "eisenhower", "unknown"), maxTabs = 3)
+            }
+            more.performClick()
+            compose.onNodeWithText("일기").assertIsDisplayed()
+            settings.performScrollTo().assertIsDisplayed().assertIsSelected()
+            compose.onNodeWithText("아이젠하워 매트릭스").performScrollTo().performClick()
+            menu.assertDoesNotExist()
+            compose.runOnIdle { config.value = config.value.copy(enabledIds = listOf("tasks", "calendar", "more")) }
+            more.assertDoesNotExist()
+            compose.onNodeWithText("달력").performClick()
+            settings.performClick()
+            menu.assertDoesNotExist()
+            compose.runOnIdle { assertEquals(listOf("pages", "more", "matrix", "calendar", "more"), opened) }
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
     }
 
     @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)

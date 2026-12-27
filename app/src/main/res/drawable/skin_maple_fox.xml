@@ -1,0 +1,64 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="176dp" android:height="84dp"
+    android:viewportWidth="176" android:viewportHeight="84">
+    <path android:fillColor="#30B97158"
+        android:pathData="M30,74a60,5 0,1 1 120,0a60,5 0,1 1 -120,0Z"/>
+    <!-- A white-tipped tail curls up behind the scarf. -->
+    <path android:fillColor="#FF964B" android:strokeColor="#673F3D" android:strokeWidth="2" android:strokeLineJoin="round"
+        android:pathData="M87,64C128,67 107,35 146,25Q144,30 145,35L150,32Q149,39 151,45C159,80 109,79 87,73Z"/>
+    <path android:fillColor="#E97746"
+        android:pathData="M101,73C134,71 146,63 150,49Q153,77 101,73Z"/>
+    <path android:fillColor="#FFF7DC"
+        android:pathData="M121,44Q127,32 144,26.6Q142.5,31 144.5,36.5L148.8,34Q148,40 150,45Q151,51 149,54Q143,47 137,46L138,50L129,43L129,47Q126,44 121,44Z"/>
+    <path android:fillColor="#FFA44F" android:strokeColor="#673F3D" android:strokeWidth="2"
+        android:pathData="M53,69Q52,48 79,45Q115,41 122,69Q122,77 89,76Q53,77 53,69Z"/>
+    <path android:fillColor="#FFF6DF"
+        android:pathData="M70,74.5Q71,59 84,59Q101,59 103,75Q86,76 70,74.5Z"/>
+    <!-- Russet ears and a small forelock. -->
+    <path android:fillColor="#FF994C"
+        android:pathData="M49,36Q45,20 51,7Q54,1 72,20Q78,18 83,19L81,15Q86,15 90,19Q95,18 99,20Q117,1 119,7Q125,20 121,36L124,41L121,42L126,46Q116,62 84,62Q53,62 44,46L49,42L46,41Z"/>
+    <path android:fillColor="#9C503F"
+        android:pathData="M48.6,20Q48,14 51,7Q54,2 63,12L59,12L60,15L54,15L54,20L51,18Z M121.4,20Q122,14 119,7Q116,2 107,12L111,12L110,15L116,15L116,20L119,18Z"/>
+    <path android:fillColor="#FFD5A6"
+        android:pathData="M53,31Q52,23 54,14Q61,17 66,24Q58,26 53,31Z M117,31Q118,23 116,14Q109,17 104,24Q112,26 117,31Z"/>
+    <path android:fillColor="#FA8A82"
+        android:pathData="M54,29L56,19L62,24Z M116,29L114,19L108,24Z"/>
+    <path android:fillColor="#FFF8E9"
+        android:pathData="M49,36Q52,28 66,30Q77,31 85,42Q93,31 104,30Q118,28 121,36L124,41L121,42L126,46Q116,62 84,62Q53,62 44,46L49,42L46,41Z"/>
+    <path android:strokeColor="#673F3D" android:strokeWidth="2" android:strokeLineJoin="round"
+        android:pathData="M49,36Q45,20 51,7Q54,1 72,20Q78,18 83,19L81,15Q86,15 90,19Q95,18 99,20Q117,1 119,7Q125,20 121,36L124,41L121,42L126,46Q116,62 84,62Q53,62 44,46L49,42L46,41Z"/>
+    <path android:fillColor="#FFADAA"
+        android:pathData="M56,45a6,3 0,1 1 12,0a6,3 0,1 1 -12,0Z M102,45a6,3 0,1 1 12,0a6,3 0,1 1 -12,0Z"/>
+    <path android:fillColor="#5C3840"
+        android:pathData="M67,40a3,3.6 0,1 1 6,0a3,3.6 0,1 1 -6,0Z M97,40a3,3.6 0,1 1 6,0a3,3.6 0,1 1 -6,0Z M81.5,43Q81.5,41 85,41Q88.5,41 88.5,43Q88,45 85,46Q82,45 81.5,43Z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M68,39a1,1 0,1 1 2,0a1,1 0,1 1 -2,0Z M98,39a1,1 0,1 1 2,0a1,1 0,1 1 -2,0Z"/>
+    <path android:strokeColor="#5C3840" android:strokeWidth="1.7" android:strokeLineCap="round"
+        android:pathData="M80,47Q82,51 85,46Q88,51 90,47"/>
+    <!-- Red knitted scarf and paws. -->
+    <path android:fillColor="#D34A57" android:strokeColor="#713340" android:strokeWidth="1.8" android:strokeLineJoin="round"
+        android:pathData="M100,61Q110,61 125,68L121,78Q110,78 99,68Z"/>
+    <path android:strokeColor="#FFD279" android:strokeWidth="2.5"
+        android:pathData="M116,66L112,75M121,68L117,77"/>
+    <path android:fillColor="#F56063" android:strokeColor="#713340" android:strokeWidth="1.8"
+        android:pathData="M56,53Q83,63 113,53Q119,53 114,62Q90,73 56,63Q51,57 56,53Z"/>
+    <path android:strokeColor="#FFD479" android:strokeWidth="2"
+        android:pathData="M75,59L74,65M81,60L80,66M92,60L93,66M98,59L99,65"/>
+    <path android:fillColor="#AB624B" android:strokeColor="#673F3D" android:strokeWidth="1.7"
+        android:pathData="M57,69a8,6 0,1 1 16,0a8,6 0,1 1 -16,0Z M95,69a8,6 0,1 1 16,0a8,6 0,1 1 -16,0Z"/>
+    <path android:strokeColor="#67413C" android:strokeWidth="1.5" android:strokeLineCap="round"
+        android:pathData="M63,74L63,71M67,74L67,71M101,74L101,71M105,74L105,71"/>
+    <!-- Maple leaves and drifting gold sparks. -->
+    <path android:fillColor="#FF715A" android:strokeColor="#AC4F42" android:strokeWidth="1.3" android:strokeLineJoin="round"
+        android:pathData="M36,71L23,69L25,65L15,57L25,58L26,53L32,59L28,44L34,48L39,42L41,52L46,51L42,61L50,60L47,64L52,68L40,71Z"/>
+    <path android:strokeColor="#A74D3B" android:strokeWidth="1.6" android:strokeLineCap="round"
+        android:pathData="M36,52L39,76M25,61L38,69L45,65"/>
+    <path android:fillColor="#FFBD47" android:strokeColor="#C47932" android:strokeWidth="1.2"
+        android:pathData="M31,26Q15,30 16,13Q30,11 31,26Z M133,72Q141,58 157,62Q151,77 133,72Z"/>
+    <path android:strokeColor="#C47932" android:strokeWidth="1.5" android:strokeLineCap="round"
+        android:pathData="M23,19L34,29M130,74L147,66"/>
+    <path android:fillColor="#FFC452"
+        android:pathData="M127,18Q134,17 134,10Q135,17 141,18Q135,19 134,26Q133,19 127,18Z M9,42Q14,41 14,35Q15,41 19,42Q15,43 14,49Q13,43 9,42Z M159,45Q164,44 164,38Q165,44 169,45Q165,46 164,52Q163,46 159,45Z"/>
+    <path android:fillColor="#FF8580"
+        android:pathData="M94,8C90,3 83,10 94,15C105,10 98,3 94,8Z M152,18a2,2 0,1 1 4,0a2,2 0,1 1 -4,0Z M38,12a2,2 0,1 1 4,0a2,2 0,1 1 -4,0Z"/>
+</vector>
