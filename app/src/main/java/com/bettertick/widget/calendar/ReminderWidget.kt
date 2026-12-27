@@ -86,20 +86,16 @@ class ReminderWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         Log.i("ReminderWidget", "provideGlance start id=$id")
-        // Read from the hot cache kept in sync by BetterTickApplication. If
-        // the cache is still empty (e.g. widget rendered before auth/Firestore
-        // warmed up), fall back to a one-shot cold read so the first paint
-        // after a cold boot still shows real data.
-        val cachedTasks = WidgetServiceLocator.tasksCache.value
-        val initialTasks = if (cachedTasks.isNotEmpty()) cachedTasks else
+        val initialTasks = WidgetServiceLocator.tasksCache.initial {
             WidgetServiceLocator.safeLoad(emptyList()) {
                 WidgetServiceLocator.taskRepository.observeAllTasks().first()
             }
-        val cachedLists = WidgetServiceLocator.listsCache.value
-        val initialLists = if (cachedLists.isNotEmpty()) cachedLists else
+        }
+        val initialLists = WidgetServiceLocator.listsCache.initial {
             WidgetServiceLocator.safeLoad(emptyList<TaskList>()) {
                 WidgetServiceLocator.listRepository.observeLists().first()
             }
+        }
         val widgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrDefault(0)
 
         provideContent {
@@ -112,10 +108,10 @@ class ReminderWidget : GlanceAppWidget() {
             // Follow the live cache: update() only re-runs this composition,
             // so a list captured above would keep showing the pre-tap state
             // (e.g. a checkbox that never turns into ✓).
-            val liveTasks by WidgetServiceLocator.tasksCache.collectAsState()
-            val tasks = if (liveTasks.isNotEmpty()) liveTasks else initialTasks
-            val liveLists by WidgetServiceLocator.listsCache.collectAsState()
-            val listById = (if (liveLists.isNotEmpty()) liveLists else initialLists).associateBy { it.id }
+            val liveTasks by WidgetServiceLocator.tasksCache.snapshots.collectAsState()
+            val tasks = liveTasks ?: initialTasks
+            val liveLists by WidgetServiceLocator.listsCache.snapshots.collectAsState()
+            val listById = (liveLists ?: initialLists).associateBy { it.id }
             val settings = WidgetServiceLocator.reminderSettings(ctxInside, widgetId)
             val state = currentState<Preferences>()
             val today = WidgetDateUtils.today()
