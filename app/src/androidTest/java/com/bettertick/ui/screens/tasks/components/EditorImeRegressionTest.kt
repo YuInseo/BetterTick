@@ -213,7 +213,12 @@ class EditorImeRegressionTest {
 
     @Test fun photoStartViewSurvivesRestartAndTemporaryMenuChanges() {
         val context = compose.activity.applicationContext
-        val original = CalendarPrefs.defaultPhotoLayout
+        // EditorUiTestRunner uses a plain Application, so initialise the same
+        // preference store as BetterTickApplication before the first write.
+        val original = compose.runOnUiThread {
+            CalendarPrefs.init(context)
+            CalendarPrefs.defaultPhotoLayout
+        }
         val day = LocalDate.of(2035, 4, 10)
         val album = CalendarAlbum(mapOf(day to listOf(CalendarPhoto("ocean", day, "1"))),
             { com.bettertick.R.drawable.skin_ocean_whale }) { _, _ -> }
@@ -243,10 +248,15 @@ class EditorImeRegressionTest {
             month.assertIsSelected()
             date.performClick()
             compose.runOnIdle {
+                assertEquals("selected view", GalleryLayout.DATE, CalendarPrefs.defaultPhotoLayout)
                 CalendarPrefs.init(context)
-                assertEquals(GalleryLayout.DATE, CalendarPrefs.defaultPhotoLayout)
+                assertEquals("reloaded view", GalleryLayout.DATE, CalendarPrefs.defaultPhotoLayout)
             }
             photos.performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithContentDescription("4월 10일 사진 1 크게 보기")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
             compose.onNodeWithContentDescription("4월 10일 사진 1 크게 보기").assertIsDisplayed()
             options.performClick()
             date.assertIsSelected()
@@ -489,6 +499,20 @@ class EditorImeRegressionTest {
             assertTrue(store.list().isEmpty())
         } finally {
             store.directory.deleteRecursively()
+        }
+    }
+
+    @Test fun installedUpdateHasCompressedDexPayload() {
+        // Inspect the installed application, not the instrumentation APK. Avoid
+        // a hard size cap that would also fail on unrelated image or font assets.
+        java.util.zip.ZipFile(instrumentation.targetContext.applicationInfo.sourceDir).use { apk ->
+            val dexName = Regex("""classes\d*\.dex""")
+            val dex = apk.entries().asSequence().filter { dexName.matches(it.name) }.toList()
+            assertTrue(dex.any { it.name == "classes.dex" })
+            for (entry in dex) assertEquals(entry.name, java.util.zip.ZipEntry.DEFLATED, entry.method)
+            val raw = dex.sumOf { it.size }
+            val packed = dex.sumOf { it.compressedSize }
+            assertTrue("DEX bytes on the wire: $packed of $raw", packed in 1 until raw)
         }
     }
 

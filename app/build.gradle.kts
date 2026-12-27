@@ -113,6 +113,14 @@ android {
     }
 }
 
+// The in-app updater downloads the entire standalone debug APK. Compress its
+// DEX payload without shrinking code or changing the release and small builds.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        variant.packaging.dex.useLegacyPackaging.set(true)
+    }
+}
+
 dependencies {
     implementation("com.google.code.gson:gson:2.11.0")
     katexAssets("org.webjars.npm:katex:0.16.22")
