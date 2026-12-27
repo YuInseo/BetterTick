@@ -1,0 +1,30 @@
+name: Publish Hot UI
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'hot-ui/**'
+      - 'scripts/stage_hot_ui.py'
+      - '.github/workflows/hot-ui.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: daydrift-hot-ui
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate and stage UI pack
+        run: python3 scripts/stage_hot_ui.py "$(git rev-list --count HEAD)"
+      - name: Publish versioned UI resources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest-ui --yes --cleanup-tag || true
+          gh release create latest-ui hot-ui.json hot-ui-version.json --target "$GITHUB_SHA" --title "Daydrift Hot UI" --prerelease --latest=false

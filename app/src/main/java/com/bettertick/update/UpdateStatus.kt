@@ -18,7 +18,8 @@ internal sealed interface UpdateStatus {
         val version: String,
         val bytes: Long = 0,
         val total: Long = 0,
-        val attempt: Int = 1
+        val attempt: Int = 1,
+        val delta: Boolean = false
     ) : UpdateStatus {
         val percent: Int? get() = when {
             total <= 0 -> null

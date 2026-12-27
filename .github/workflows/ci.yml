@@ -32,6 +32,9 @@ jobs:
       - name: Check APK reuse safeguards
         run: python3 -B scripts/test_reuse_debug_apk.py
 
+      - name: Verify delta generation and hot UI resources
+        run: python3 -B scripts/test_update_assets.py
+
       # Squash adds one commit to main. Only a matching tree and version can be published.
       - name: Compute squash candidate version
         id: candidate

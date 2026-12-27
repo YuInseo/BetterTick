@@ -45,10 +45,18 @@ fun BetterTickTheme(content: @Composable () -> Unit) {
         }
     }
 
+    val corners = com.bettertick.update.HotUiUpdates.current.corners
+    val cozyShapes = remember(corners) { Shapes(
+        extraSmall = RoundedCornerShape(corners[0].dp),
+        small = RoundedCornerShape(corners[1].dp),
+        medium = RoundedCornerShape(corners[2].dp),
+        large = RoundedCornerShape(corners[3].dp),
+        extraLarge = RoundedCornerShape(corners[4].dp)
+    ) }
     MaterialTheme(
         colorScheme = colorScheme,
         typography = BetterTickTypography,
-        shapes = if (cozy) CozyShapes else Shapes(),
+        shapes = if (cozy) cozyShapes else Shapes(),
         content = content
     )
 }
@@ -144,11 +152,3 @@ internal fun daydriftColorScheme(
         onErrorContainer = errorInk,
     )
 }
-
-private val CozyShapes = Shapes(
-    extraSmall = RoundedCornerShape(10.dp),
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(26.dp),
-    extraLarge = RoundedCornerShape(32.dp)
-)

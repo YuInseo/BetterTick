@@ -48,11 +48,21 @@ internal class UpdateTransport(
         throw IOException("다운로드 주소가 너무 많이 변경됐어요.")
     }
 
-    fun text(url: String, api: Boolean = false): String = request(url, if (api) 3_000 else 8_000, {
+    fun text(url: String, api: Boolean = false, maxBytes: Int = 1024 * 1024): String = request(url, if (api) 3_000 else 8_000, {
         connectTimeout = readTimeout
         if (api) setRequestProperty("Accept", "application/vnd.github+json")
     }) { connection, _ ->
-        connection.inputStream.bufferedReader().use { it.readText() }
+        connection.inputStream.use { input ->
+            val buffer = ByteArray(8192)
+            val output = java.io.ByteArrayOutputStream()
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                if (n > maxBytes - output.size()) throw IOException("Update metadata exceeds limit")
+                output.write(buffer, 0, n)
+            }
+            output.toString(Charsets.UTF_8.name())
+        }
     }
 
     /** Only append bytes for the same representation. A full 200 response replaces the partial file. */
