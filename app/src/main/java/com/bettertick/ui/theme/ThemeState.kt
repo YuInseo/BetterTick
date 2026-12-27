@@ -32,8 +32,12 @@ object ThemeState {
     var styleSkin by mutableStateOf(StyleSkin.CLASSIC)
         private set
     val colorThemeAccent: Color get() = baseAccentColor
-    val accentColor: Color get() = styleSkin.accent(isDark) ?: baseAccentColor
-    val onAccentColor: Color get() = styleSkin.onAccent(isDark)
+    private var paletteChoices by mutableStateOf(emptyMap<StyleSkin, StyleSkin>())
+    private fun paletteKey(skin: StyleSkin) = "palette_for_" + skin.key
+    internal fun colorsFor(skin: StyleSkin): StyleSkin = paletteChoices[skin] ?: skin
+    internal val paletteSkin: StyleSkin get() = colorsFor(styleSkin)
+    val accentColor: Color get() = paletteSkin.accent(isDark) ?: baseAccentColor
+    val onAccentColor: Color get() = paletteSkin.onAccent(isDark)
     var themeName by mutableStateOf(DEFAULT_THEME_NAME)
         private set
     /** User picked a dark theme (어둠). */
@@ -45,7 +49,7 @@ object ThemeState {
     var systemInDark by mutableStateOf(false)
 
     val isDark: Boolean get() = darkTheme || (followSystemDark && systemInDark)
-    val palette: TickPalette get() = styleSkin.palette(isDark)
+    val palette: TickPalette get() = paletteSkin.palette(isDark)
 
     private var appContext: Context? = null
 
@@ -54,6 +58,9 @@ object ThemeState {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         baseAccentColor = Color(prefs.getInt(KEY_ACCENT, TickBlue.toArgb()))
         styleSkin = StyleSkin.fromKey(prefs.getString(KEY_SKIN, null))
+        paletteChoices = StyleSkin.entries.filter { it.isCozy }.associateWith { skin ->
+            skin.resolveColors(prefs.getString(paletteKey(skin), null))
+        }
         darkTheme = prefs.getBoolean(KEY_DARK, false)
         followSystemDark = prefs.getBoolean(KEY_FOLLOW_SYSTEM, false)
         themeName = prefs.getString(KEY_NAME, null)
@@ -82,6 +89,15 @@ object ThemeState {
     fun applyStyleSkin(skin: StyleSkin) {
         styleSkin = skin
         save()
+    }
+
+    /** Remember colors per character without rewriting the original theme or day/night mode. */
+    internal fun applyPalette(colors: StyleSkin) {
+        val skin = styleSkin
+        if (!skin.isCozy || !colors.isCozy || colors == paletteSkin) return
+        paletteChoices = paletteChoices + (skin to colors)
+        appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
+            ?.putString(paletteKey(skin), colors.key)?.apply()
     }
 
     private fun save() {

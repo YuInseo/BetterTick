@@ -304,6 +304,10 @@ private fun ThemeTabContent(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
             )
+            if (ThemeState.styleSkin.isCozy) {
+                Text("기본 스타일에서 쓸 강조색이에요. 캐릭터 색은 위에서 바꿔요.",
+                    style = MaterialTheme.typography.bodySmall, color = TextSecondary.readableOn(GroupedCard))
+            }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val fontScale = LocalDensity.current.fontScale
                 // Allow space for the longest Korean labels without shrinking the font.
@@ -395,8 +399,44 @@ private fun StyleSkinPanel() {
             }
         }
         if (ThemeState.styleSkin.isCozy) {
-            Text("기본 스타일은 저장한 색상을 써요.",
-                style = MaterialTheme.typography.bodySmall.copy(lineBreak = LineBreak.Heading), color = secondary)
+            CharacterPalettePicker()
+        }
+    }
+}
+
+@Composable
+private fun CharacterPalettePicker() {
+    val dark = ThemeState.isDark
+    val active = ThemeState.paletteSkin
+    val accent = ThemeState.accentColor.readableOn(GroupedCard)
+    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("스킨 색 조합", color = ThemeState.palette.textPrimary, style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold)
+        Text("캐릭터마다 원하는 색을 따로 기억해요.", color = TextSecondary.readableOn(GroupedCard),
+            style = MaterialTheme.typography.bodySmall)
+        for (colors in StyleSkin.entries) {
+            if (!colors.isCozy) continue
+            val palette = colors.palette(dark)
+            val picked = colors == active
+            val shape = RoundedCornerShape(14.dp)
+            Row(Modifier.fillMaxWidth().testTag("palette-" + colors.key).clip(shape)
+                .then(if (picked) Modifier.border(1.5.dp, accent, shape) else Modifier)
+                .selectable(picked, role = Role.RadioButton, onClick = { ThemeState.applyPalette(colors) })
+                .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy((-5).dp)) {
+                    for (swatch in listOf(palette.surfaceVariant, palette.card, requireNotNull(colors.accent(dark)))) {
+                        Box(Modifier.size(22.dp).background(swatch, CircleShape)
+                            .border(1.dp, palette.textPrimary.copy(alpha = .2f), CircleShape))
+                    }
+                }
+                Text(colors.paletteLabel, Modifier.weight(1f),
+                    color = if (picked) accent else ThemeState.palette.textPrimary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium)
+                if (picked) Icon(Icons.Default.Check, null, Modifier.size(20.dp), tint = accent)
+            }
         }
     }
 }
@@ -404,8 +444,9 @@ private fun StyleSkinPanel() {
 @Composable
 private fun StyleSkinCard(skin: StyleSkin, compact: Boolean, modifier: Modifier = Modifier) {
     val dark = ThemeState.isDark
-    val palette = skin.palette(dark)
-    val accent = (skin.accent(dark) ?: ThemeState.colorThemeAccent).controlOn(palette.background)
+    val colors = ThemeState.colorsFor(skin)
+    val palette = colors.palette(dark)
+    val accent = (colors.accent(dark) ?: ThemeState.colorThemeAccent).controlOn(palette.background)
     val active = ThemeState.styleSkin == skin
     val shape = RoundedCornerShape(16.dp)
     Box(
@@ -426,7 +467,7 @@ private fun StyleSkinCard(skin: StyleSkin, compact: Boolean, modifier: Modifier 
             }
         }
         if (active) {
-            SelectionBadge(accent, skin.onAccent(dark), Modifier.align(Alignment.TopEnd).padding(6.dp))
+            SelectionBadge(accent, colors.onAccent(dark), Modifier.align(Alignment.TopEnd).padding(6.dp))
         }
     }
 }
@@ -436,7 +477,7 @@ private fun SkinArtwork(skin: StyleSkin, dark: Boolean, modifier: Modifier) {
     val sticker = skin.stickerRes
     Box(
         modifier.height(68.dp).then(
-            if (skin.isCozy) Modifier.skinHeader(skin, dark)
+            if (skin.isCozy) Modifier.skinHeader(ThemeState.colorsFor(skin), dark)
             else Modifier.background(skin.palette(dark).card)
         ),
         contentAlignment = Alignment.Center
@@ -451,10 +492,11 @@ private fun SkinArtwork(skin: StyleSkin, dark: Boolean, modifier: Modifier) {
 
 @Composable
 private fun SkinCaption(skin: StyleSkin, dark: Boolean) {
-    val palette = skin.palette(dark)
+    val colors = ThemeState.colorsFor(skin)
+    val palette = colors.palette(dark)
     Column(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(skin.label, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-        Text(skin.subtitle, style = MaterialTheme.typography.bodySmall,
+        Text(colors.paletteLabel, style = MaterialTheme.typography.bodySmall,
             color = palette.textSecondary.readableOn(palette.background))
     }
 }

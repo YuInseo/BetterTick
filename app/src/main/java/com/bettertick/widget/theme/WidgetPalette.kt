@@ -39,7 +39,7 @@ internal data class WidgetPalette(
 
     companion object {
         fun current(theme: String = "app") = resolve(
-            theme, ThemeState.styleSkin, ThemeState.isDark, ThemeState.colorThemeAccent
+            theme, ThemeState.paletteSkin, ThemeState.isDark, ThemeState.colorThemeAccent
         )
 
         fun resolve(theme: String, skin: StyleSkin, appDark: Boolean, classicAccent: Color): WidgetPalette {
