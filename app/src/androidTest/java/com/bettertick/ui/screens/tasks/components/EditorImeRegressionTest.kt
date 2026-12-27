@@ -1261,6 +1261,59 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun narrowCalendarFamilyKeepsFoldCheckboxAndReorderSeparateAtLargeText() {
+        val day = LocalDate.of(2026, 12, 27)
+        val parent = Task(id = "compact-fold-parent", title = "휴", notes = "다음 주 준비를 메모해 두기")
+        val child = Task(id = "compact-fold-child", parentId = parent.id, title = "산책")
+        val other = Task(id = "compact-fold-other", title = "저녁 계획")
+        val prefs = com.bettertick.ui.screens.calendar.CalendarPrefs
+        var checked: String? = null
+        var opened: String? = null
+        var reordered: List<String>? = null
+        try {
+            compose.runOnIdle { if (parent.id in prefs.collapsedParents) prefs.toggleCollapsed(parent.id) }
+            compose.setContent {
+                BetterTickTheme {
+                    val density = Density(LocalDensity.current.density, fontScale = 1.75f)
+                    androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides density) {
+                        SelectedDatePanel(listOf(parent, child, other), day, { checked = it.id }, { opened = it.id },
+                            Modifier.widthIn(max = 320.dp).fillMaxSize(), today = day,
+                            onReorder = { reordered = it })
+                    }
+                }
+            }
+            compose.onNodeWithText("휴").assertIsDisplayed()
+            compose.onNodeWithContentDescription("하위 할일 접기").performTouchInput { click() }
+            compose.onNodeWithText("산책").assertDoesNotExist()
+            val reopen = compose.onNodeWithContentDescription("하위 할일 펼치기").assertIsDisplayed()
+            val check = compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role,
+                androidx.compose.ui.semantics.Role.Checkbox), useUnmergedTree = true).onFirst()
+            val reorder = compose.onAllNodesWithContentDescription("순서 변경", useUnmergedTree = true).onFirst()
+            assertTrue(check.fetchSemanticsNode().boundsInRoot.right < reopen.fetchSemanticsNode().boundsInRoot.left)
+            assertTrue(reorder.fetchSemanticsNode().boundsInRoot.left >= reopen.fetchSemanticsNode().boundsInRoot.right)
+            check.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(parent.id, checked); assertNull(opened); assertNull(reordered) }
+            val otherCenter = compose.onNodeWithText(other.title).fetchSemanticsNode().boundsInRoot.center.y
+            val fromY = reorder.fetchSemanticsNode().boundsInRoot.center.y
+            val offset = otherCenter - fromY + 50 * compose.activity.resources.displayMetrics.density
+            reorder.performTouchInput {
+                down(center)
+                advanceEventTime(850)
+                moveBy(Offset(0f, 2f))
+                moveBy(Offset(0f, offset))
+                up()
+            }
+            compose.runOnIdle { assertEquals(listOf(other.id, parent.id, child.id), reordered); assertNull(opened) }
+            reopen.performTouchInput { click() }
+            compose.onNodeWithText("산책").assertIsDisplayed()
+            capture("calendar_family_fold_narrow")
+            compose.onNodeWithText("휴").performTouchInput { click() }
+            compose.runOnIdle { assertEquals(parent.id, opened) }
+        } finally {
+            compose.runOnIdle { if (parent.id in prefs.collapsedParents) prefs.toggleCollapsed(parent.id) }
+        }
+    }
+
     @Test fun calendarSwipeSavesTheChosenDateWithoutChangingTimeOrNotes() {
         val day = LocalDate.of(2027, 1, 14)
         val zone = ZoneId.systemDefault()
@@ -2059,8 +2112,12 @@ class EditorImeRegressionTest {
         tool("다시 실행").performScrollTo().performClick()
         compose.runOnIdle { assertEquals("**준비물**", draft.noteBlocks.single().text) }
         tool("블록 추가").performScrollTo().performClick()
-        compose.waitUntil(10_000) { imeBounds() == null }
-        compose.onNodeWithText("기본 블록").assertIsDisplayed()
+        // Accessibility can report the IME hidden before Compose lays out its replacement.
+        val basicBlocks = compose.onNodeWithText("기본 블록")
+        compose.waitUntil(10_000) {
+            imeBounds() == null && runCatching { basicBlocks.assertIsDisplayed() }.isSuccess
+        }
+        basicBlocks.assertIsDisplayed()
         compose.onNodeWithText("페이지").assertDoesNotExist()
         tool("블록 종류 바꾸기").performClick()
         compose.onNodeWithText("제목1").performClick()
@@ -4493,6 +4550,36 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("서버 확인됨").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("마지막 서버 확인", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("드라이브 영역").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun quickAddKeepsDiaryEditsAndIntentionalBlankAcrossTabs() {
+        val tab = mutableStateOf(1)
+        val state = com.bettertick.QuickDiaryEditorState()
+        val entry = mutableStateOf<com.bettertick.data.model.DiaryEntry?>(null)
+        compose.setContent {
+            BetterTickTheme {
+                Column {
+                    com.bettertick.QuickAddTabRow(tab.value) { tab.value = it }
+                    if (tab.value == 1) {
+                        com.bettertick.QuickDiarySheet(entry.value, "어제의 임시 글", state,
+                            onSaveDraft = {}, onSave = { fail("Switching tabs must not submit") }, onDismiss = {})
+                    }
+                }
+            }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.assertTextContains("어제의 임시 글")
+        compose.runOnIdle { entry.value = com.bettertick.data.model.DiaryEntry(content = "이미 저장한 일기") }
+        field.assertTextContains("이미 저장한 일기")
+        field.performTextReplacement("오늘 정리한 생각")
+        compose.onNodeWithText("할일").performClick()
+        compose.onNodeWithText("일기").performClick()
+        field.assertTextContains("오늘 정리한 생각")
+        field.performTextReplacement("")
+        compose.onNodeWithText("할일").performClick()
+        compose.onNodeWithText("일기").performClick()
+        compose.onNodeWithText("오늘 하루는 어땠나요?").assertIsDisplayed()
+        compose.runOnIdle { assertEquals("", state.edit) }
     }
 
     @Test fun quickAddKeepsTaskDraftWhenSwitchingToDiaryAndBack() {

@@ -194,6 +194,9 @@ class QuickAddActivity : ComponentActivity() {
                 val diaryVm: QuickAddDiaryViewModel = hiltViewModel()
                 var selectedTab by remember { mutableStateOf(0) }
                 val taskDraft = rememberQuickAddEditorState()
+                val diaryDraft = remember { QuickDiaryEditorState() }
+                val todayEntry by diaryVm.todayEntry.collectAsState()
+                val restoredDiaryDraft = remember { diaryVm.todayDraft }
                 val saveState by taskVm.overlaySave.collectAsState()
                 val saving = saveState == QuickAddViewModel.OverlaySave.SAVING
                 BackHandler(enabled = saving) { }
@@ -255,7 +258,10 @@ class QuickAddActivity : ComponentActivity() {
                                         )
                                     }
                                     else -> QuickDiarySheet(
-                                        vm = diaryVm,
+                                        todayEntry = todayEntry,
+                                        diskDraft = restoredDiaryDraft,
+                                        editor = diaryDraft,
+                                        onSaveDraft = diaryVm::saveDraft,
                                         onSave = { content ->
                                             diaryVm.save(content)
                                             finish()
@@ -315,41 +321,40 @@ internal fun QuickAddTabRow(
     }
 }
 
+/** A null edit is untouched; an empty edit was intentionally cleared in this session. */
+internal class QuickDiaryEditorState {
+    var edit by mutableStateOf<String?>(null)
+
+    fun content(todayEntry: DiaryEntry?, diskDraft: String?): String = edit ?: todayEntry?.content ?: diskDraft.orEmpty()
+}
+
 @Composable
-private fun QuickDiarySheet(
-    vm: QuickAddDiaryViewModel,
+internal fun QuickDiarySheet(
+    todayEntry: DiaryEntry?,
+    diskDraft: String?,
+    editor: QuickDiaryEditorState,
+    onSaveDraft: (String) -> Unit,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val todayEntry by vm.todayEntry.collectAsState()
     val isEditing = todayEntry != null
-
-    val draft = remember { vm.todayDraft }
-    var text by remember { mutableStateOf(todayEntry?.content ?: draft ?: "") }
-    val restoredFromDraft = remember { todayEntry == null && draft != null }
+    val text = editor.content(todayEntry, diskDraft)
     val focusRequester = remember { FocusRequester() }
     val dateLabel = LocalDate.now().format(
         DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
     )
 
-    // Pre-fill existing entry content when loaded (don't overwrite if user already typed)
-    LaunchedEffect(todayEntry) {
-        if (todayEntry != null && text.isBlank()) {
-            text = todayEntry!!.content
-        }
-    }
-
     // Auto-save draft after 1.5s of inactivity
     LaunchedEffect(text) {
         if (text.isNotBlank()) {
             delay(1500)
-            vm.saveDraft(text)
+            onSaveDraft(text)
         }
     }
 
     // Save draft on dismiss if text is non-blank
     val handleDismiss = {
-        if (text.isNotBlank()) vm.saveDraft(text)
+        if (text.isNotBlank()) onSaveDraft(text)
         onDismiss()
     }
 
@@ -381,7 +386,7 @@ private fun QuickDiarySheet(
 
         BasicTextField(
             value = text,
-            onValueChange = { text = it },
+            onValueChange = { editor.edit = it },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 80.dp, max = 220.dp)
