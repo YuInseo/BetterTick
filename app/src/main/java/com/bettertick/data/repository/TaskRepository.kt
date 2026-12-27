@@ -634,6 +634,11 @@ class TaskRepository @Inject constructor(
             val ready = withTimeoutOrNull(8_000) {
                 ticket.saved.await()
                 if (firestoreProvider.tasksCollection().path != ticket.path) return@withTimeoutOrNull false
+                // Local edits may still be waiting to sync, so guard both views.
+                val localRows = (ticket.changes.map { it.original.id } + copies).associateWith { id ->
+                    tasks.document(id).get(Source.CACHE).await().toTask()
+                }
+                if (!ticket.canRestore(localRows)) return@withTimeoutOrNull false
                 for (ids in copies.chunked(30)) {
                     val query = tasks.whereIn("parentId", ids)
                     if (query.get(Source.CACHE).await().documents.any { it.id !in copies } ||
