@@ -62,9 +62,15 @@ internal data class WidgetPalette(
                 "gray" -> p.card
                 else -> if (dark) p.surface else lerp(p.background, p.card, .55f)
             }
+            val menu = if (dark) p.surfaceVariant else p.surface
+            // Weekend ink is shared by the calendar body and its menu. Adjust only for the
+            // surface with the tighter contrast so the widget keeps one consistent date color.
+            val weekendSurface = if (dark == (menu.luminance() >= backdrop.luminance())) menu else backdrop
             return WidgetPalette(backdrop, p.textPrimary, p.textSecondary, p.textSecondary,
-                if (dark) p.surfaceVariant else p.surface, requireNotNull(skin.accent(dark)), skin.onAccent(dark),
-                p.sundayInk, p.saturdayInk, if (dark) Color(0xFFA0D8BD) else Color(0xFF1D4D3E))
+                menu, requireNotNull(skin.accent(dark)), skin.onAccent(dark),
+                p.sundayInk.readableOn(weekendSurface, 4.55f),
+                p.saturdayInk.readableOn(weekendSurface, 4.55f),
+                if (dark) Color(0xFFA0D8BD) else Color(0xFF1D4D3E))
         }
     }
 }

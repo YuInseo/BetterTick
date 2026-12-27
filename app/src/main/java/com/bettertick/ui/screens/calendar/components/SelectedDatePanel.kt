@@ -38,7 +38,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import com.bettertick.data.model.usesWorkPresentation
 import androidx.compose.material.icons.outlined.CalendarViewMonth
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import com.bettertick.ui.screens.calendar.photos.LocalCalendarAlbum
@@ -46,7 +45,9 @@ import com.bettertick.ui.screens.calendar.photos.PhotoStrip
 import androidx.compose.material.icons.outlined.DragHandle
 import androidx.compose.material.icons.outlined.LinkOff
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
@@ -401,10 +402,7 @@ fun SelectedDatePanel(
                                 )
                         ) {
                         if (lineAbove && dropParent != null) ReorderLine(nestUnder = dropParent.title, indent = !nestedRow)
-                        // 하위 할일 접기: a chevron just left of the parent's title (in the
-                        // empty slot of a 근무 row, beside the checkbox otherwise).
                         val familySize = activeIndexById[task.id]?.let { descendants[it] } ?: 0
-                        Box {
                         androidx.compose.runtime.CompositionLocalProvider(
                             com.bettertick.ui.screens.tasks.components.LocalCompactTaskRow provides nestedRow
                         ) {
@@ -462,6 +460,24 @@ fun SelectedDatePanel(
                             onVariableUpdate = onUpdateTask,
                             onStatusAction = { action -> onStatusAction(task, action) }
                         )
+                        if (familySize > 0 && localDrag == null) {
+                            val isCollapsed = task.id in collapsed
+                            val palette = ThemeState.palette
+                            val actionColor = if (isCollapsed) ThemeState.accentColor else palette.textSecondary
+                            val fill = palette.labelFill(actionColor)
+                            IconButton(
+                                onClick = { com.bettertick.ui.screens.calendar.CalendarPrefs.toggleCollapsed(task.id) },
+                                modifier = Modifier.align(Alignment.Top).padding(top = 5.dp).size(48.dp)
+                                    .semantics { stateDescription = if (isCollapsed) "접힘 · ${familySize}개" else "펼쳐짐" }
+                            ) {
+                                Icon(if (isCollapsed) Icons.Outlined.ExpandMore else Icons.Outlined.ExpandLess,
+                                    contentDescription = if (isCollapsed) "하위 할일 펼치기" else "하위 할일 접기",
+                                    tint = actionColor.readableOn(fill),
+                                    modifier = Modifier.size(30.dp).background(fill, RoundedCornerShape(10.dp)).padding(4.dp))
+                            }
+                        } else if (familySize > 0) {
+                            Spacer(Modifier.width(48.dp))
+                        }
                         if (!nestedRow && activeFamilies.size > 1) {
                             CalendarReorderHandle(
                                 task = task,
@@ -482,28 +498,6 @@ fun SelectedDatePanel(
                                 }
                             )
                         }
-                        }
-                        }
-                        if (familySize > 0 && localDrag == null) {
-                            val isCollapsed = task.id in collapsed
-                            val shiftRow = task.usesWorkPresentation()
-                            Box(
-                                modifier = Modifier
-                                    .padding(start = if (shiftRow) 14.dp else 0.dp, top = 14.dp)
-                                    .size(width = if (shiftRow) 30.dp else 18.dp, height = 24.dp)
-                                    .clickable(onClickLabel = if (isCollapsed) "하위 할일 ${familySize}개 펼치기" else "하위 할일 접기") {
-                                        com.bettertick.ui.screens.calendar.CalendarPrefs.toggleCollapsed(task.id)
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Outlined.ExpandMore,
-                                    contentDescription = if (isCollapsed) "하위 할일 펼치기" else "하위 할일 접기",
-                                    tint = TextSecondary,
-                                    modifier = Modifier.size(if (shiftRow) 20.dp else 16.dp)
-                                        .graphicsLayer { rotationZ = if (isCollapsed) -90f else 0f }
-                                )
-                            }
                         }
                         }
                         if (isNestTarget) {
