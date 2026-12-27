@@ -267,7 +267,7 @@ class EditorImeRegressionTest {
             for (removed in listOf("회사와 근무", "근무지 · 휴가 기록", "휴가 설정", "근무 블록 색상")) {
                 compose.onNodeWithText(removed).assertDoesNotExist()
             }
-            for (label in listOf("월급 · 가계부", "내 색상",
+            for (label in listOf("월급 · 가계부", "근무지", "내 색상",
                 "일반", "외관", "탭 바", "스마트 목록", "날짜 & 시간", "사운드 & 알림", "위젯")) {
                 compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
                 compose.runOnIdle { assertEquals(label, opened) }
@@ -328,7 +328,7 @@ class EditorImeRegressionTest {
             row("시작 화면")
             snap("general")
             compose.onNodeWithText("월급 · 가계부").assertDoesNotExist()
-            compose.onNodeWithText("근무지 · 휴가 기록").assertDoesNotExist()
+            compose.onNodeWithText("근무지").assertDoesNotExist()
             row("스와이프 동작").performClick()
             row("오른쪽으로 밀 때")
             row("왼쪽으로 밀 때")
@@ -345,11 +345,22 @@ class EditorImeRegressionTest {
             snap("employers")
             row(company.name).performClick()
             row("근무 시작일")
-            row("휴가 규칙")
-            row("연차").performClick()
-            compose.onNodeWithText("연차 · " + company.name).assertIsDisplayed()
-            back()
-            row("휴가 기록")
+            row("퇴사일")
+            compose.onNodeWithText("휴가 규칙").assertDoesNotExist()
+            compose.onNodeWithText("휴가 기록").assertDoesNotExist()
+            assertTrue(SettingsCategory.WORKPLACES.availableInPlanner)
+            assertFalse(SettingsCategory.LEAVE.availableInPlanner)
+            assertFalse(SettingsCategory.SHIFTS.availableInPlanner)
+            row("이름").performClick()
+            compose.onNode(hasSetTextAction()).performTextReplacement("달빛 서점")
+            compose.onNodeWithText("저장").performClick()
+            compose.runOnIdle {
+                val changed = prefs.workplaces.first { it.id == company.id }
+                assertEquals("달빛 서점", changed.name)
+                assertEquals(company.start, changed.start)
+                assertEquals(15, changed.quotas["연차"])
+                prefs.renameWorkplace(company.id, company.name)
+            }
             back()
             row("근무지 추가")
             compose.runOnIdle {
