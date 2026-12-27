@@ -2652,6 +2652,40 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun galleryUsesCompactDateSectionsAndLargerSinglePhotos() {
+        val day = LocalDate.of(2026, 12, 27)
+        val photos = listOf(CalendarPhoto("a", day, "1"), CalendarPhoto("b", day, "1"))
+        val earlier = day.minusDays(1)
+        val alone = CalendarPhoto("solo", earlier, "1")
+        val album = CalendarAlbum(mapOf(earlier to listOf(alone), day to photos),
+            { com.bettertick.R.drawable.skin_garden_bear }) { _, _ -> }
+        compose.setContent {
+            BetterTickTheme {
+                CalendarGallery(album, true, null, null, {}, {}, editsFor = {
+                    PhotoEdits(emptyList(), null, null, { _, _, _, _ -> }, { _, _, _ -> },
+                        { _, _ -> }, { _, _, _ -> })
+                }, onRemove = {})
+            }
+        }
+        compose.onNodeWithText("2026년 12월").assertIsDisplayed()
+        compose.onNodeWithText("12월 27일 일요일").assertIsDisplayed()
+        compose.onNodeWithText("12월 26일 토요일").assertIsDisplayed()
+        val regular = compose.onNodeWithContentDescription("12월 27일 사진 1 크게 보기")
+        val larger = compose.onNodeWithContentDescription("12월 26일 사진 1 크게 보기")
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithContentDescription("12월 26일 사진 1 크게 보기")
+                .fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithContentDescription("12월 27일 사진 1 크게 보기")
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(larger.fetchSemanticsNode().boundsInRoot.width > regular.fetchSemanticsNode().boundsInRoot.width)
+        capture("gallery_album")
+        larger.performClick()
+        compose.onNodeWithText("3 / 3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("닫기").performClick()
+        larger.assertIsDisplayed()
+    }
+
     @Test fun galleryOrdersCalendarDaysAndEditsOnlyTheVisibleDaysGroups() {
         val earlier = LocalDate.of(2026, 12, 31)
         val newer = earlier.plusDays(1)
