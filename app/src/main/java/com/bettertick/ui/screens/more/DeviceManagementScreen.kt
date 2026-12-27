@@ -64,6 +64,7 @@ fun DeviceManagementScreen(
             .background(GroupedBackground)
     ) {
         TopAppBar(
+            actions = { com.bettertick.ui.header.HeaderActions("options", emptyList()) },
             title = {
                 Text(
                     text = "장치 관리",

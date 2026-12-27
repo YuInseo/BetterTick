@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.material.icons.outlined.Drafts
 import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -64,11 +65,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Tag
+import com.bettertick.data.model.QuickTaskDraft
 import com.bettertick.data.model.commonNoteText
 import com.bettertick.data.model.savedNoteBlocks
 import com.bettertick.data.model.TaskList
@@ -87,7 +90,10 @@ import java.time.LocalTime
 
 private const val QUICK_ADD_PREFS = "quick_add_prefs"
 
-/** Draft data for one quick-add session, retained only in memory. */
+internal fun Context.quickRecognitionEnabled() =
+    getSharedPreferences(QUICK_ADD_PREFS, Context.MODE_PRIVATE).getBoolean("smart_recognition", true)
+
+/** In-memory state is also used by the widget, which must never reveal saved drafts. */
 class QuickAddEditorState internal constructor(initialTime: LocalTime?, initialDuration: Int) {
     internal val text = mutableStateOf("")
     internal val noteBlocks = androidx.compose.runtime.mutableStateListOf<com.bettertick.data.model.TaskMemo>()
@@ -101,6 +107,32 @@ class QuickAddEditorState internal constructor(initialTime: LocalTime?, initialD
     internal val manualPriority = mutableStateOf<Int?>(null)
     internal val tagIds = mutableStateOf<List<String>>(emptyList())
     internal val manualListId = mutableStateOf<String?>(null)
+    internal val smartRecognition = mutableStateOf<Boolean?>(null)
+    internal var recognitionDay: LocalDate? = null
+
+    internal constructor(saved: QuickTaskDraft) : this(saved.manualTime?.let { LocalTime.parse(it) }, saved.duration) {
+        text.value = saved.text
+        noteBlocks.addAll(saved.blocks)
+        dateTouched.value = saved.dateTouched
+        manualDate.value = saved.manualDate?.let { LocalDate.parse(it) }
+        manualRepeat.value = saved.repeat
+        repeatEnd.value = saved.repeatEnd
+        reminders.value = saved.reminders
+        manualPriority.value = saved.priority
+        tagIds.value = saved.tagIds
+        manualListId.value = saved.manualListId
+        smartRecognition.value = saved.smartRecognition
+        recognitionDay = LocalDate.parse(saved.recognitionDay)
+    }
+
+    internal fun snapshot(base: QuickTaskDraft) = base.copy(
+        text = text.value, blocks = noteBlocks.toList(),
+        dateTouched = dateTouched.value, manualDate = manualDate.value?.toString(),
+        manualTime = manualTime.value?.toString(), duration = duration.value,
+        repeat = manualRepeat.value, repeatEnd = repeatEnd.value, reminders = reminders.value,
+        priority = manualPriority.value, tagIds = tagIds.value, manualListId = manualListId.value,
+        smartRecognition = smartRecognition.value ?: base.smartRecognition
+    )
 }
 
 @Composable
@@ -128,11 +160,12 @@ fun TaskInputSheet(
     tags: List<Tag> = emptyList(),
     contextListId: String = "",
     editorState: QuickAddEditorState = rememberQuickAddEditorState(initialTime, initialDuration),
+    onOpenDrafts: (() -> Unit)? = null,
     onCreateTag: suspend (String) -> String = { "" }
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(QUICK_ADD_PREFS, Context.MODE_PRIVATE) }
-    var smartRecognition by remember { mutableStateOf(prefs.getBoolean("smart_recognition", true)) }
+    val smartRecognition = editorState.smartRecognition.value ?: remember { context.quickRecognitionEnabled() }
 
     var text by editorState.text
     // 설명 = 노트 블록 (same editor as the task page: /, - , [] , # …).
@@ -163,9 +196,10 @@ fun TaskInputSheet(
     val markdownTransformation = remember { MarkdownInlineTransformation() }
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
-    val parsed = remember(text, smartRecognition, initialDate) {
+    val parsed = remember(text, smartRecognition, initialDate, editorState) {
         if (smartRecognition && text.isNotBlank()) {
-            QuickAddParser.parse(text, defaultDate = initialDate ?: LocalDate.now())
+            val anchor = editorState.recognitionDay ?: LocalDate.now()
+            QuickAddParser.parse(text, today = anchor, defaultDate = initialDate ?: anchor)
         } else null
     }
 
@@ -360,6 +394,12 @@ fun TaskInputSheet(
                 tint = if (listName == null) TextSecondary else MaterialTheme.colorScheme.primary.readableOn(DarkSurface),
                 onClick = { showListPicker = true }
             )
+            if (onOpenDrafts != null) {
+                IconButton(onClick = onOpenDrafts, modifier = Modifier.size(48.dp).testTag("quick-drafts")) {
+                    Icon(Icons.Outlined.Drafts, "임시 저장 목록",
+                        tint = MaterialTheme.colorScheme.primary.readableOn(DarkSurface), modifier = Modifier.size(22.dp))
+                }
+            }
             Box {
                 ToolbarIcon(
                     icon = Icons.Outlined.MoreHoriz,
@@ -395,8 +435,8 @@ fun TaskInputSheet(
                             if (smartRecognition) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
                         },
                         onClick = {
-                            smartRecognition = !smartRecognition
-                            prefs.edit().putBoolean("smart_recognition", smartRecognition).apply()
+                            editorState.smartRecognition.value = !smartRecognition
+                            prefs.edit().putBoolean("smart_recognition", !smartRecognition).apply()
                             moreMenu = false
                         }
                     )
@@ -404,7 +444,7 @@ fun TaskInputSheet(
                         text = { Text("날짜 지우기", color = TextPrimary) },
                         leadingIcon = { Icon(Icons.Outlined.CalendarToday, null, tint = TextSecondary) },
                         onClick = {
-                            dateTouched = true; manualDate = null; manualTime = null; manualRepeat = null
+                            dateTouched = true; manualDate = null; manualTime = null; manualRepeat = null; repeatEnd = null
                             moreMenu = false
                         }
                     )

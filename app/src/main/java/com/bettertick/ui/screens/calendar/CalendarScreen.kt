@@ -36,20 +36,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.CalendarViewMonth
-import androidx.compose.material.icons.outlined.FilterList
-import androidx.compose.material.icons.outlined.PhotoLibrary
-import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.Label
-import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.MoveToInbox
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.ViewDay
 import androidx.compose.material.icons.outlined.ViewWeek
@@ -97,7 +85,9 @@ import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.showOnSchedule
-import androidx.compose.material.icons.outlined.Visibility
+import com.bettertick.ui.header.HeaderAction
+import com.bettertick.ui.header.HeaderActions
+import com.bettertick.ui.header.HeaderTool
 import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
 import com.bettertick.ui.screens.calendar.components.ActiveDrag
 import com.bettertick.ui.screens.calendar.components.ListCalendarView
@@ -161,6 +151,24 @@ private data class CreatePreset(
 )
 
 @Composable
+private fun CalendarTodayGlyph(today: java.time.LocalDate) {
+    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+        Icon(androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_cal_today),
+            contentDescription = "오늘로 이동", tint = SkinHeaderInk)
+        // The numeral belongs to the glyph, independent of the user's font scale.
+        val size = with(LocalDensity.current) { 10.dp.toSp() }
+        Text(today.dayOfMonth.toString(), Modifier.padding(top = 6.dp).clearAndSetSemantics { },
+            color = SkinHeaderInk, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun CalendarViewsGlyph() {
+    Icon(androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_cal_layers),
+        contentDescription = "보기 방식", tint = SkinHeaderInk)
+}
+
+@Composable
 internal fun CalendarHeaderActions(
     today: java.time.LocalDate,
     onToday: () -> Unit,
@@ -169,27 +177,14 @@ internal fun CalendarHeaderActions(
     viewsMenu: @Composable () -> Unit = {},
     moreMenu: @Composable () -> Unit = {}
 ) {
-    val ink = SkinHeaderInk
-    IconButton(onClick = onToday) {
-        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-            Icon(androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_cal_today),
-                contentDescription = "오늘로 이동", tint = ink)
-            // The numeral is part of the glyph. Keep the tap target at 48 dp at all font scales.
-            val size = with(LocalDensity.current) { 10.dp.toSp() }
-            Text(today.dayOfMonth.toString(), Modifier.padding(top = 6.dp).clearAndSetSemantics { },
-                color = ink, fontSize = size, lineHeight = size, fontWeight = FontWeight.Bold)
-        }
-    }
+    IconButton(onClick = onToday) { CalendarTodayGlyph(today) }
     Box {
-        IconButton(onClick = onViews) {
-            Icon(androidx.compose.ui.res.painterResource(com.bettertick.R.drawable.ic_cal_layers),
-                contentDescription = "보기 방식", tint = ink)
-        }
+        IconButton(onClick = onViews) { CalendarViewsGlyph() }
         viewsMenu()
     }
     Box {
         IconButton(onClick = onMore) {
-            Icon(Icons.Outlined.MoreHoriz, contentDescription = "더보기", tint = ink)
+            Icon(Icons.Outlined.MoreHoriz, contentDescription = "더보기", tint = SkinHeaderInk)
         }
         moreMenu()
     }
@@ -293,7 +288,6 @@ fun CalendarScreen(
 
     var viewMode by remember { mutableStateOf(CalendarViewMode.MONTH) }
     var showViewModeMenu by remember { mutableStateOf(false) }
-    var showMoreMenu by remember { mutableStateOf(false) }
 
     var hourHeight by remember { mutableStateOf(52.dp) }
     val minHourHeight = 32.dp
@@ -402,103 +396,69 @@ fun CalendarScreen(
                 }
             },
             actions = {
-                CalendarHeaderActions(
-                    today = todayDate, onToday = goToday,
-                    onViews = { showViewModeMenu = true },
-                    onMore = { showMoreMenu = true },
-                    viewsMenu = {
-                        DropdownMenu(
-                            expanded = showViewModeMenu,
-                            onDismissRequest = { showViewModeMenu = false }
-                        ) {
-                            CalendarViewMode.entries.forEach { mode ->
-                                DropdownMenuItem(
-                                    text = { Text(mode.label) },
-                                    onClick = {
-                                        viewMode = mode
-                                        showViewModeMenu = false
-                                    },
-                                    leadingIcon = {
+                // Keep the view picker anchored even when its action is moved into the overflow menu.
+                Box {
+                    HeaderActions("calendar", listOf(
+                        HeaderAction(HeaderTool.TODAY, label = "오늘로 이동",
+                            glyph = { CalendarTodayGlyph(todayDate) }, onClick = goToday),
+                        HeaderAction(HeaderTool.VIEWS, label = "보기 방식",
+                            glyph = { CalendarViewsGlyph() }) { showViewModeMenu = true },
+                        HeaderAction(HeaderTool.PHOTOS, label = "전체 사진") { album.openGallery() },
+                        HeaderAction(HeaderTool.PLAN, label = "주간 계획 시간") { planAnchor = selectedDate ?: todayDate },
+                        HeaderAction(HeaderTool.FILTER, label = "필터 보기 범위") { showFilterSheet = true },
+                        HeaderAction(HeaderTool.ROTATION, label = "주야비휴 표시") { showRotationSheet = true },
+                        HeaderAction(HeaderTool.OPTIONS, label = "옵션 보기", onClick = onOpenViewOptions),
+                        HeaderAction(HeaderTool.ARRANGE, label = "할 일 배정하기") {
+                            showArrange = true
+                            arrangeTask = null
+                        },
+                        HeaderAction(HeaderTool.SHARE, label = "공유") {
+                            val anchor = selectedDate ?: java.time.LocalDate.now()
+                            val selectedMonth = viewModel.selectedMonth.value
+                            val (title, dates) = when (viewMode) {
+                                CalendarViewMode.WEEK -> "${anchor.year}년 ${anchor.monthValue}월 주간 일정" to weekContaining(anchor)
+                                CalendarViewMode.THREE_DAY -> "3일 일정" to listOf(anchor.minusDays(1), anchor, anchor.plusDays(1))
+                                CalendarViewMode.DAY -> "${anchor.monthValue}월 ${anchor.dayOfMonth}일 일정" to listOf(anchor)
+                                CalendarViewMode.LIST -> "다가오는 일정" to (0L until 30L).map { java.time.LocalDate.now().plusDays(it) }
+                                else -> "${selectedMonth.year}년 ${selectedMonth.monthValue}월 일정" to
+                                    (1..selectedMonth.lengthOfMonth()).map { selectedMonth.atDay(it) }
+                            }
+                            val shareTasks = viewModel.allTasks.value.filter { CalendarPrefs.passesFilter(it) }
+                            shareCalendarText(context, buildCalendarShareText(title, dates, shareTasks, showRotation))
+                        }
+                    ))
+                    DropdownMenu(
+                        expanded = showViewModeMenu,
+                        onDismissRequest = { showViewModeMenu = false }
+                    ) {
+                        CalendarViewMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = { Text(mode.label) },
+                                onClick = {
+                                    viewMode = mode
+                                    showViewModeMenu = false
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        mode.icon,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (mode == viewMode) {
                                         Icon(
-                                            mode.icon,
+                                            Icons.Default.Check,
                                             contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
-                                    },
-                                    trailingIcon = {
-                                        if (mode == viewMode) {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
                                     }
-                                )
-                            }
-                        }
-                    },
-                    moreMenu = {
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("전체 사진") },
-                                onClick = { showMoreMenu = false; album.openGallery() },
-                                leadingIcon = { Icon(Icons.Outlined.PhotoLibrary, null, modifier = Modifier.size(20.dp)) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("주간 계획 시간") },
-                                onClick = {
-                                    showMoreMenu = false
-                                    planAnchor = selectedDate ?: todayDate
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.Schedule, null, modifier = Modifier.size(20.dp)) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("필터 보기 범위") },
-                                onClick = { showMoreMenu = false; showFilterSheet = true },
-                                leadingIcon = { Icon(Icons.Outlined.FilterList, null, modifier = Modifier.size(20.dp)) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("주야비휴 표시") },
-                                onClick = { showMoreMenu = false; showRotationSheet = true },
-                                leadingIcon = { Icon(Icons.Outlined.Visibility, null, modifier = Modifier.size(20.dp)) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("옵션 보기") },
-                                onClick = { showMoreMenu = false; onOpenViewOptions() },
-                                leadingIcon = { Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(20.dp)) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("할 일 배정하기") },
-                                onClick = { showMoreMenu = false; showArrange = true; arrangeTask = null },
-                                leadingIcon = { Icon(Icons.Outlined.TaskAlt, null, modifier = Modifier.size(20.dp)) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("공유") },
-                                onClick = {
-                                    showMoreMenu = false
-                                    val anchor = selectedDate ?: java.time.LocalDate.now()
-                                    val selectedMonth = viewModel.selectedMonth.value
-                                    val (title, dates) = when (viewMode) {
-                                        CalendarViewMode.WEEK -> "${anchor.year}년 ${anchor.monthValue}월 주간 일정" to weekContaining(anchor)
-                                        CalendarViewMode.THREE_DAY -> "3일 일정" to listOf(anchor.minusDays(1), anchor, anchor.plusDays(1))
-                                        CalendarViewMode.DAY -> "${anchor.monthValue}월 ${anchor.dayOfMonth}일 일정" to listOf(anchor)
-                                        CalendarViewMode.LIST -> "다가오는 일정" to (0L until 30L).map { java.time.LocalDate.now().plusDays(it) }
-                                        else -> "${selectedMonth.year}년 ${selectedMonth.monthValue}월 일정" to
-                                            (1..selectedMonth.lengthOfMonth()).map { selectedMonth.atDay(it) }
-                                    }
-                                    val shareTasks = viewModel.allTasks.value.filter { CalendarPrefs.passesFilter(it) }
-                                    shareCalendarText(context, buildCalendarShareText(title, dates, shareTasks, showRotation))
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.Share, null, modifier = Modifier.size(20.dp)) }
+                                }
                             )
                         }
                     }
-                )
+                }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = if (ThemeState.styleSkin.isCozy) Color.Transparent else DarkBackground)
         )

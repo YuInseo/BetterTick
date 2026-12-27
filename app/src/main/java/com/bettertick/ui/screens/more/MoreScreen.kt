@@ -45,6 +45,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material.icons.outlined.WebAsset
+import androidx.compose.material.icons.outlined.Drafts
+import com.bettertick.ui.header.HeaderActions
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -103,6 +106,8 @@ fun MoreScreen(
     onNavigateToDateTime: () -> Unit = {},
     onNavigateToSounds: () -> Unit = {},
     onNavigateToGeneral: () -> Unit = {},
+    onNavigateToHeader: () -> Unit = {},
+    onNavigateToDrafts: () -> Unit = {},
     onOpenCategory: (SettingsCategory) -> Unit
 ) {
     val context = LocalContext.current
@@ -135,6 +140,7 @@ fun MoreScreen(
         TopAppBar(
             modifier = Modifier.skinHeader(),
             title = { PlannerTitle("설정") },
+            actions = { HeaderActions("more", emptyList()) },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = if (skin.isCozy) Color.Transparent else GroupedBackground
             )
@@ -169,6 +175,7 @@ fun MoreScreen(
                 )
                 SettingsItem(Icons.Outlined.Colorize, SettingsCategory.COLORS.title, { onOpenCategory(SettingsCategory.COLORS) })
                 SettingsItem(Icons.Outlined.ViewWeek, "탭 바", onNavigateToTabBar)
+                SettingsItem(Icons.Outlined.WebAsset, "상단 바", onNavigateToHeader, subtitle = "화면별 버튼과 순서")
                 SettingsItem(Icons.Outlined.AutoAwesome, "스마트 목록", onNavigateToSmartLists)
                 SettingsItem(Icons.Outlined.Widgets, "위젯", onNavigateToWidgets)
             }
@@ -178,6 +185,10 @@ fun MoreScreen(
                 SettingsItem(Icons.Outlined.MusicNote, "사운드 & 알림", onNavigateToSounds)
             }
             SettingsSectionLabel("앱 관리")
+            SettingsCard {
+                SettingsItem(Icons.Outlined.Drafts, "임시 저장한 할 일", onNavigateToDrafts,
+                    showDivider = false, subtitle = "이 기기에서 이어 쓰기")
+            }
             SettingsCard {
                 AutomaticUpdateOptions(automatic) { options ->
                     options.save(context)

@@ -257,6 +257,7 @@ fun AppearanceScreen(
                     }
                 }
             }
+            com.bettertick.ui.header.HeaderActions("options", emptyList())
         }
 
         // Content

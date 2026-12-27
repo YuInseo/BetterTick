@@ -63,10 +63,12 @@ fun WidgetGalleryScreen(onBack: () -> Unit) {
             }
             Text(
                 text = "위젯",
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
             )
+            com.bettertick.ui.header.HeaderActions("options", emptyList())
         }
 
         Spacer(Modifier.height(8.dp))

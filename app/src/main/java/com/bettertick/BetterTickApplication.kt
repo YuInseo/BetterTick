@@ -71,6 +71,7 @@ class BetterTickApplication : Application() {
         com.bettertick.ui.theme.UserColors.init(this)
         CalendarPrefs.init(this)
         com.bettertick.ui.screens.tasks.TaskListPrefs.init(this)
+        com.bettertick.ui.header.HeaderPrefs.init(this)
         com.bettertick.ui.screens.tasks.SmartListPrefs.init(this)
         com.bettertick.ui.screens.focus.FocusPrefs.init(this)
         com.bettertick.ui.screens.habits.HabitPrefs.init(this)

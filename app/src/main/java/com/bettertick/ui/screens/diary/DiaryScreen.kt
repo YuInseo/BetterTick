@@ -1,5 +1,8 @@
 package com.bettertick.ui.screens.diary
 
+import com.bettertick.ui.header.HeaderAction
+import com.bettertick.ui.header.HeaderActions
+import com.bettertick.ui.header.HeaderTool
 import android.app.Activity
 import android.content.ContextWrapper
 import android.os.Build
@@ -310,17 +313,15 @@ internal fun DiaryPage(
                     DiaryBunny(skin, if (compact) sticker.size(68.dp, 38.dp) else sticker.size(94.dp, 52.dp))
                 }
             }
-            if (onPages != null && !typing) IconButton(onClick = onPages) {
-                Icon(Icons.Outlined.Description, "메모 페이지", tint = SkinHeaderInk)
-            }
-            if (cozy && !typing) IconButton(onClick = onQuickAdd) {
-                Icon(Icons.Outlined.Add, contentDescription = "할 일 추가", tint = accent)
-            }
-            if (currentEntry != null && !typing) {
-                IconButton(onClick = { confirmDelete = true }) {
-                    Icon(Icons.Outlined.Delete, "삭제", tint = secondary, modifier = Modifier.size(22.dp))
+            if (!typing) HeaderActions("diary", buildList {
+                if (onPages != null) add(HeaderAction(HeaderTool.MEMOS, onClick = onPages))
+                if (cozy || com.bettertick.ui.header.HeaderPrefs.customized("diary")) {
+                    add(HeaderAction(HeaderTool.QUICK_TASK, glyph = {
+                        Icon(Icons.Outlined.Add, "할 일 추가", tint = accent)
+                    }, onClick = onQuickAdd))
                 }
-            }
+                if (currentEntry != null) add(HeaderAction(HeaderTool.DELETE) { confirmDelete = true })
+            })
             if (hasUnsaved || saveError != null) {
                 TextButton(enabled = textContent.isNotBlank(), onClick = {
                     saveEntry(textContent, selectedMood, selectedDate)

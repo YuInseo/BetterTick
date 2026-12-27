@@ -1,5 +1,8 @@
 package com.bettertick.ui.screens.calendar.photos
 
+import com.bettertick.ui.header.HeaderAction
+import com.bettertick.ui.header.HeaderActions
+import com.bettertick.ui.header.HeaderTool
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -178,18 +181,18 @@ internal fun CalendarGallery(
                     Modifier.weight(1f).semantics { heading() },
                     style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                     color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (connected) IconButton(onClick = onRefresh, enabled = progress == null) {
-                    Icon(Icons.Outlined.Refresh, "Drive 사진 새로고침",
-                        tint = if (progress == null) accent else secondary.copy(alpha = .55f))
-                }
-                if (photos.isNotEmpty()) {
-                    IconButton(onClick = { search = true }) {
-                        Icon(Icons.Outlined.Search, "사진 검색", tint = palette.textPrimary)
-                    }
-                    if (!albumTab) Box {
-                        IconButton(onClick = { menu = true }) {
-                            Icon(Icons.Outlined.MoreVert, "사진 보기 옵션", tint = palette.textPrimary)
+                Box {
+                    HeaderActions("photos", buildList {
+                        if (connected) add(HeaderAction(HeaderTool.REFRESH, enabled = progress == null, glyph = {
+                            Icon(Icons.Outlined.Refresh, "Drive 사진 새로고침",
+                                tint = if (progress == null) accent else secondary.copy(alpha = .55f))
+                        }, onClick = onRefresh))
+                        if (photos.isNotEmpty()) {
+                            add(HeaderAction(HeaderTool.PHOTO_SEARCH) { search = true })
+                            if (!albumTab) add(HeaderAction(HeaderTool.PHOTO_LAYOUT) { menu = true })
                         }
+                    }, tint = palette.textPrimary)
+                    if (photos.isNotEmpty() && !albumTab) {
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text(if (details) "월별로 보기" else "날짜별로 보기") },
                                 onClick = {

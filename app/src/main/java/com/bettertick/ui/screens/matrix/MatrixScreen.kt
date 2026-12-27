@@ -23,15 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Today
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
-import com.bettertick.ui.components.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +48,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -61,10 +56,12 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bettertick.data.model.QuadrantConfig
 import com.bettertick.data.model.Task
+import com.bettertick.ui.header.HeaderAction
+import com.bettertick.ui.header.HeaderActions
+import com.bettertick.ui.header.HeaderTool
 import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
 import com.bettertick.ui.theme.DarkBackground
 import com.bettertick.ui.theme.DarkCard
-import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.TextSecondary
 import com.bettertick.ui.theme.TextTertiary
 import com.google.firebase.Timestamp
@@ -98,7 +95,6 @@ fun MatrixScreen(
     val tasks by viewModel.tasks.collectAsState()
     val tags by viewModel.tags.collectAsState()
     val lists by viewModel.lists.collectAsState()
-    var menuOpen by remember { mutableStateOf(false) }
     var showGuide by remember { mutableStateOf(false) }
     var detailFor by remember { mutableStateOf<Task?>(null) }
 
@@ -106,7 +102,7 @@ fun MatrixScreen(
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showGuide = false },
             title = { Text("중요도와 긴급도로 정리하기") },
-            text = { Text("기본 분류는 우선도 높음·중간·낮음·없음에 따라 나뉩니다.\n\n할일을 누르면 상세 내용을 열고, 길게 눌러 다른 칸으로 옮기면 해당 칸의 조건에 맞게 바뀝니다.\n\n더 보기 → 편집에서 칸 이름과 목록·태그·날짜 조건을 바꿀 수 있어요. 조건에 따라 같은 할일이 여러 칸에 표시될 수도 있습니다.") },
+            text = { Text("기본 분류는 우선도 높음·중간·낮음·없음에 따라 나뉩니다.\n\n할일을 누르면 상세 내용을 열고, 길게 눌러 다른 칸으로 옮기면 해당 칸의 조건에 맞게 바뀝니다.\n\n편집을 선택하면 칸 이름과 목록·태그·날짜 조건을 바꿀 수 있어요. 조건에 따라 같은 할일이 여러 칸에 표시될 수도 있습니다.") },
             confirmButton = { androidx.compose.material3.TextButton(onClick = { showGuide = false }) { Text("알겠어요") } }
         )
     }
@@ -151,82 +147,25 @@ fun MatrixScreen(
                     color = TextPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Box {
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.MoreVert,
-                            contentDescription = "더 보기",
-                            tint = TextPrimary
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                        modifier = Modifier.background(DarkSurface)
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("편집", color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Edit, contentDescription = null, tint = TextPrimary)
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onEdit()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (config.hideCompleted) "완료된 할일 보이기" else "완료된 할일 숨기기",
-                                    color = TextPrimary
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.VisibilityOff,
-                                    contentDescription = null,
-                                    tint = TextPrimary
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                viewModel.toggleHideCompleted()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    if (config.todayOnly) "모든 날짜 보기" else "오늘 날짜만 보기",
-                                    color = TextPrimary
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.Today,
-                                    contentDescription = null,
-                                    tint = TextPrimary
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                viewModel.toggleTodayOnly()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("사용자 가이드", color = TextPrimary) },
-                            leadingIcon = {
-                                Icon(
-                                    Icons.Outlined.HelpOutline,
-                                    contentDescription = null,
-                                    tint = TextPrimary
-                                )
-                            },
-                            onClick = { menuOpen = false; showGuide = true }
-                        )
-                    }
-                }
+                HeaderActions("eisenhower", listOf(
+                    HeaderAction(HeaderTool.EDIT, label = "편집", onClick = onEdit),
+                    HeaderAction(
+                        HeaderTool.COMPLETED,
+                        label = if (config.hideCompleted) "완료된 할일 보이기" else "완료된 할일 숨기기",
+                        icon = if (config.hideCompleted) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                        onClick = viewModel::toggleHideCompleted
+                    ),
+                    HeaderAction(
+                        HeaderTool.TODAY_ONLY,
+                        label = if (config.todayOnly) "모든 날짜 보기" else "오늘 날짜만 보기",
+                        onClick = viewModel::toggleTodayOnly
+                    ),
+                    HeaderAction(HeaderTool.HELP, label = "사용자 가이드") { showGuide = true }
+                ))
             }
 
             Text(

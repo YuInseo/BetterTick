@@ -22,18 +22,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DriveFileMove
-import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Flag
-import androidx.compose.material.icons.outlined.Notes
-import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.TaskAlt
-import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import com.bettertick.ui.components.DropdownMenu
@@ -59,6 +54,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bettertick.data.model.Tag
 import com.bettertick.data.model.Task
+import com.bettertick.ui.header.HeaderAction
+import com.bettertick.ui.header.HeaderActions
+import com.bettertick.ui.header.HeaderTool
 import com.bettertick.ui.screens.tasks.components.TaskItem
 import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.DividerColor
@@ -71,46 +69,29 @@ import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.priorityColor
 
-/** 목록 ⋮ — TickTick list menu. */
 @Composable
-fun TaskListMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
+internal fun TaskHeaderActions(
     onGroupSort: () -> Unit,
     onSelect: () -> Unit,
     onSectionSettings: () -> Unit,
     onShare: () -> Unit
 ) {
-    DropdownMenu(
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        modifier = Modifier.background(DarkSurface)
-    ) {
-        MenuRow(
-            if (TaskListPrefs.showDetails) Icons.Outlined.VisibilityOff else Icons.Outlined.Notes,
-            if (TaskListPrefs.showDetails) "세부 정보 숨기기" else "세부 정보 표시"
-        ) { TaskListPrefs.updateShowDetails(!TaskListPrefs.showDetails); onDismiss() }
-        MenuRow(
-            if (TaskListPrefs.showCompleted) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-            if (TaskListPrefs.showCompleted) "완료 항목 숨기기" else "완료 항목 표시"
-        ) { TaskListPrefs.updateShowCompleted(!TaskListPrefs.showCompleted); onDismiss() }
-        HorizontalDivider(color = DividerColor)
-        MenuRow(Icons.AutoMirrored.Outlined.Sort, "그룹 및 정렬") { onDismiss(); onGroupSort() }
-        if (TaskListPrefs.groupBy == TaskGroupBy.DATE) {
-            MenuRow(Icons.Outlined.Tune, "섹션 설정") { onDismiss(); onSectionSettings() }
-        }
-        MenuRow(Icons.Outlined.Checklist, "선택") { onDismiss(); onSelect() }
-        MenuRow(Icons.Outlined.Share, "공유") { onDismiss(); onShare() }
-    }
-}
-
-@Composable
-private fun MenuRow(icon: ImageVector, label: String, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(label, color = TextPrimary, fontSize = 15.sp) },
-        leadingIcon = { Icon(icon, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp)) },
-        onClick = onClick
-    )
+    HeaderActions("tasks", listOfNotNull(
+        HeaderAction(
+            HeaderTool.DETAILS,
+            label = if (TaskListPrefs.showDetails) "세부 정보 숨기기" else "세부 정보 표시"
+        ) { TaskListPrefs.updateShowDetails(!TaskListPrefs.showDetails) },
+        HeaderAction(
+            HeaderTool.COMPLETED,
+            label = if (TaskListPrefs.showCompleted) "완료 항목 숨기기" else "완료 항목 표시",
+            icon = if (TaskListPrefs.showCompleted) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility
+        ) { TaskListPrefs.updateShowCompleted(!TaskListPrefs.showCompleted) },
+        HeaderAction(HeaderTool.SORT, label = "그룹 및 정렬", onClick = onGroupSort),
+        HeaderAction(HeaderTool.SECTIONS, label = "섹션 설정", onClick = onSectionSettings)
+            .takeIf { TaskListPrefs.groupBy == TaskGroupBy.DATE },
+        HeaderAction(HeaderTool.SELECT, label = "선택", onClick = onSelect),
+        HeaderAction(HeaderTool.SHARE, label = "공유", onClick = onShare)
+    ))
 }
 
 /** 그룹 및 정렬 bottom sheet. */
