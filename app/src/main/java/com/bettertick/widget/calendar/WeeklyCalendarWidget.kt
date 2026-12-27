@@ -48,6 +48,7 @@ import com.bettertick.MainActivity
 import com.bettertick.QuickAddActivity
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
+import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.widget.WidgetServiceLocator
 import com.bettertick.widget.theme.WidgetColors
@@ -89,7 +90,8 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
             val today = WidgetDateUtils.today()
             val anchorDate = displayedWeek(state, today)
             val weekDates = WidgetDateUtils.weekDates(anchorDate)
-            val tasksByDate = weekDates.associateWith { weeklyWidgetTasks(tasks, it) }
+            val showRotation = CalendarPrefs.showWeeklyRotation
+            val tasksByDate = weekDates.associateWith { weeklyWidgetTasks(tasks, it, showRotation) }
             CalendarContent(today, anchorDate, weekDates, tasksByDate, listById)
         }
     }

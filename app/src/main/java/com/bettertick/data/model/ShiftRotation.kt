@@ -25,11 +25,13 @@ data class ShiftDetection(
     val pattern: List<String>
 )
 
+private val shiftSuffix = Regex("""\s*[(（][^()（）]*[)）]\s*$""")
+
 /** "주 (병가)" → "주". 끝에 붙은 괄호 메모를 떼어 같은 근무로 취급한다. */
-fun normalizeShiftLabel(title: String): String =
-    title.trim()
-        .replace(Regex("""\s*[(（][^()（）]*[)）]\s*$"""), "")
-        .trim()
+fun normalizeShiftLabel(title: String): String {
+    val label = title.trim()
+    return if (label.endsWith(')') || label.endsWith('）')) label.replace(shiftSuffix, "").trim() else label
+}
 
 private const val MAX_RUN_DAYS = 62
 
@@ -290,6 +292,18 @@ fun shiftKindName(kind: String): String = when (kind) {
 /** What [date] counts as: the day's own switch, else the title's shift. */
 fun Task.shiftKindOn(date: LocalDate?): String =
     date?.let { dayShifts[it.toString()] }?.takeIf { it.isNotBlank() } ?: shiftKind(title)
+
+internal val rotationKinds = setOf("주", "야", "비", "휴")
+
+/** Display only. Resolve per occurrence so an 일근/당직 exception can still be shown.
+ * Real subtasks (e.g. routines under a shift) keep their own dates and visibility. */
+internal fun Task.showOnSchedule(day: LocalDate, showRotation: Boolean): Boolean {
+    if (showRotation || dueDate == null || parentId.isNotBlank()) return true
+    val label = normalizeShiftLabel(title)
+    if (label !in SHIFT_LABELS) return true
+    val override = if (dayShifts.isEmpty()) null else dayShifts[day.toString()]?.takeIf { it in SHIFT_LABELS }
+    return shiftKind(override ?: label) !in rotationKinds
+}
 
 /** Row title for [date]: "야간" → "주간" when that day was switched. */
 fun Task.shiftTitleOn(date: LocalDate?): String {

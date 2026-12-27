@@ -17,6 +17,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StyleSkinTest {
+    @Test fun shiftSwitchesAndWorkerHeaderReadOnTheirActualSurfaces() {
+        for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
+            val p = skin.palette(dark)
+            val card = if (!dark && !skin.isCozy) Color.White else p.card
+            val header = if (skin.isCozy) p.surfaceVariant else if (dark) p.background else Color(0xFFF3F4F6)
+            for (tone in listOf(p.textSecondary, skin.accent(dark) ?: TickBlue)) {
+                val track = tone.controlOn(card)
+                val fill = if (skin.isCozy) p.labelFill(track) else card
+                assertTrue(contrast(track, card) >= 3.0)
+                assertTrue(contrast(track.swatchInk, track) >= 3.0)
+                assertTrue(contrast(track.controlOn(fill), fill) >= 3.0)
+                assertTrue(contrast(tone.readableOn(header), header) >= 4.5)
+            }
+            assertTrue(contrast(p.textPrimary.readableOn(card), card) >= 4.5)
+        }
+    }
+
     @Test fun workerShortcutDateRingsAndLeaveTilesAcrossSkins() {
         for (skin in StyleSkin.entries) for (dark in listOf(false, true)) {
             val p = skin.palette(dark)
@@ -422,7 +439,7 @@ class StyleSkinTest {
                 assertTrue(contrast(p.textPrimary, selectedDate) >= 4.5)
                 assertTrue(contrast(badgeAccent, selectedDate) >= 3.0)
                 assertTrue(contrast(accent.copy(alpha = .78f).compositeOver(p.background), p.background) >= 3.0)
-                val tab = accent.copy(alpha = if (dark) .16f else .12f).compositeOver(p.surface)
+                val tab = p.tabFill(accent)
                 assertTrue(contrast(p.focusAccent ?: accent, tab) >= 4.5)
             }
             assertNotEquals(skin.palette(false), skin.palette(true))

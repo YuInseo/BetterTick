@@ -26,17 +26,14 @@ import com.bettertick.data.model.Task
 import com.bettertick.ui.screens.more.manualShiftDays
 import com.bettertick.ui.screens.tasks.Workplace
 import com.bettertick.ui.screens.tasks.components.ShiftRotationDialog
-import com.bettertick.ui.theme.GroupedBackground
-import com.bettertick.ui.theme.ThemeState
-import com.bettertick.ui.theme.readableOn
+import androidx.compose.ui.graphics.Color
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
-internal fun DashboardPeriodButton(onClick: () -> Unit) {
-    val accent = ThemeState.accentColor.readableOn(GroupedBackground)
+internal fun DashboardPeriodButton(onClick: () -> Unit, accent: Color) {
     if (LocalDensity.current.fontScale > 1.3f) {
         IconButton(onClick = onClick, modifier = Modifier.testTag("work-range-open")) {
             Icon(Icons.Outlined.DateRange, "근무 기간 등록", tint = accent)

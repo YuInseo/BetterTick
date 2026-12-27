@@ -59,8 +59,6 @@ import com.bettertick.widget.theme.WidgetColorValues
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.controlOn
 import com.bettertick.ui.theme.readableOn
-import com.bettertick.data.model.forDay
-import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.groupedUnderParents
 import com.bettertick.data.model.subtaskDepths
 import com.bettertick.widget.util.WidgetDateUtils
@@ -124,17 +122,11 @@ class ReminderWidget : GlanceAppWidget() {
             )
 
             val weekDates = WidgetDateUtils.weekDates(selectedDate)
-            // `occursOn` expands each task's repeat rule so the dot/filter
-            // reflects every date the task applies to — not just the due
-            // date. Daily/weekly/monthly/yearly/weekdays all handled.
-            val visible = tasks.filter {
-                settings.accepts(it)
-            }
+            val visible = tasks.filter(settings::accepts)
+            val showRotation = CalendarPrefs.showReminderRotation
             // The weekday markers and selected-day rows share filters and per-date completion.
             val weekTasks = weekDates.associateWith { day ->
-                visible.asSequence().filter { it.occursOn(day) }.map { it.forDay(day) }
-                    .filter { settings.showCompleted || (!it.isCompleted && !it.isAbandoned) }
-                    .toList()
+                widgetTasksOnDay(visible, day, showRotation, settings.showCompleted)
             }
             val taskCount = weekTasks.mapValues { (_, rows) -> rows.count { !it.isWidgetShift() }.coerceAtMost(3) }
             val shiftOn = weekTasks.mapValues { (day, rows) -> reminderShiftKind(rows, day) }

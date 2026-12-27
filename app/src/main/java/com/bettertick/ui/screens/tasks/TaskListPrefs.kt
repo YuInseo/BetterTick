@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.bettertick.data.model.Tag
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
+import com.bettertick.data.model.calendarEntryTitle
 import com.bettertick.util.DateUtils.toLocalDate
 import java.time.LocalDate
 
@@ -174,7 +175,10 @@ fun buildTaskListShareText(title: String, groups: List<TaskGroup>): String {
     val sb = StringBuilder(title).append("\n")
     groups.forEach { g ->
         if (g.title.isNotEmpty()) sb.append("\n").append(g.title).append("\n")
-        g.tasks.forEach { t -> sb.append(if (t.isCompleted) "☑ " else "☐ ").append(t.title).append("\n") }
+        g.tasks.forEach { t ->
+            sb.append(if (t.isCompleted) "☑ " else "☐ ")
+                .append(t.calendarEntryTitle(t.dueDate?.toLocalDate())).append("\n")
+        }
     }
     return sb.toString().trimEnd()
 }
