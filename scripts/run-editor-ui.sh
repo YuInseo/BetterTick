@@ -18,7 +18,11 @@ if [ -n "$ime" ] && [ "$ime" != "null" ]; then
   adb shell ime enable "$ime"
   adb shell ime set "$ime"
 fi
-./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.bettertick.ui.screens.tasks.components.EditorImeRegressionTest,com.bettertick.HomeLayoutTest --build-cache --console=plain
+undo_args=()
+if [ "${BT_UNDO_FIRESTORE:-}" = 1 ]; then
+  undo_args+=("-Pandroid.testInstrumentationRunnerArguments.undoFirestore=true")
+fi
+./gradlew connectedDebugAndroidTest "${undo_args[@]}" -Pandroid.testInstrumentationRunnerArguments.class=com.bettertick.ui.screens.tasks.components.EditorImeRegressionTest,com.bettertick.HomeLayoutTest --build-cache --console=plain
 ui_result=$?
 mkdir -p app/build/reports/ui-regression
 # Diagnostic only: emulator frame timing varies with host load.

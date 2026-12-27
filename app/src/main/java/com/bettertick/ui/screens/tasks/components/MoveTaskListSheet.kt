@@ -103,8 +103,8 @@ fun MoveTaskListSheet(
                     ) {
                         item {
                             Row(Modifier.padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("목록 이동", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold)
+                                Text(if (hasSeries) "목록 이동 · 반복 전체" else "목록 이동", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold, maxLines = 2)
                                 IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "닫기", tint = secondary) }
                             }
                             if (hasSeries) Text("반복 일정은 모든 날짜의 목록이 바뀌어요.",

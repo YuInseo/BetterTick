@@ -143,6 +143,23 @@ internal fun CalendarAddButtons(
 }
 
 @Composable
+internal fun TaskUndoBar(message: String, onUndo: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+            .background(com.bettertick.ui.theme.DarkSurfaceVariant)
+            .padding(start = 16.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(message, color = TextPrimary, fontSize = 14.sp, maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f))
+        androidx.compose.material3.TextButton(onClick = onUndo) {
+            Text("실행 취소", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
 internal fun BottomNavTab(
     modifier: Modifier = Modifier,
     icon: ImageVector,
@@ -865,41 +882,36 @@ private fun MainContent(
                 }
             }
 
-            // 삭제 직후 몇 초 동안 뜨는 '실행 취소' 바.
             val deleted by quickAddViewModel.recentlyDeleted.collectAsState()
+            val occurrence by quickAddViewModel.recentOccurrence.collectAsState()
             deleted?.let { (task, at) ->
                 androidx.compose.runtime.LaunchedEffect(task.id, at) {
                     val left = 6000L - (System.currentTimeMillis() - at)
                     if (left > 0) kotlinx.coroutines.delay(left)
                     quickAddViewModel.dismissDeleted()
                 }
+            }
+            occurrence?.let { ticket ->
+                androidx.compose.runtime.LaunchedEffect(ticket) {
+                    val left = 8000L - (System.currentTimeMillis() - ticket.startedAt)
+                    if (left > 0) kotlinx.coroutines.delay(left)
+                    quickAddViewModel.dismissOccurrence(ticket)
+                }
+            }
+            val newestOccurrence = occurrence?.takeIf { it.startedAt >= (deleted?.second ?: 0L) }
+            val deleteTitle = deleted?.first?.title?.ifBlank { "할 일" }
+            if (newestOccurrence != null || deleteTitle != null) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(paddingValues)
+                    modifier = Modifier.fillMaxSize().padding(paddingValues)
                         .padding(start = 16.dp, end = 16.dp, bottom = 84.dp),
                     contentAlignment = Alignment.BottomCenter
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(com.bettertick.ui.theme.DarkSurfaceVariant)
-                            .padding(start = 16.dp, end = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "'${task.title.ifBlank { "할일" }}' 삭제됨",
-                            color = TextPrimary,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        androidx.compose.material3.TextButton(onClick = { quickAddViewModel.undoDelete() }) {
-                            Text("실행 취소", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                        }
-                    }
+                    TaskUndoBar(
+                        message = newestOccurrence?.message ?: "'$deleteTitle' 삭제됨",
+                        onUndo = if (newestOccurrence != null) {
+                            { quickAddViewModel.undoOccurrence(newestOccurrence) }
+                        } else ({ quickAddViewModel.undoDelete() })
+                    )
                 }
             }
             }

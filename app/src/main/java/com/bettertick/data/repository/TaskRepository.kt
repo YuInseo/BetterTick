@@ -34,6 +34,8 @@ import com.google.firebase.firestore.Source
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -108,19 +110,6 @@ class TaskRepository @Inject constructor(
         abandoned[t.id]?.let { v = v.copy(isAbandoned = it) }
         v
     }
-
-    /**
-     * Firestore's mapper turns Kotlin `isCompleted` into a "completed" field on
-     * write but can't map it back onto the `val`, so Boolean `is*` flags read
-     * as false. Read them from the document directly (either field name).
-     */
-    private fun com.google.firebase.firestore.DocumentSnapshot.toTask(): Task? =
-        toObject(Task::class.java)?.copy(
-            id = id,
-            isCompleted = getBoolean("completed") ?: getBoolean("isCompleted") ?: false,
-            isAbandoned = getBoolean("abandoned") ?: getBoolean("isAbandoned") ?: false,
-            isPinned = getBoolean("pinned") ?: getBoolean("isPinned") ?: false
-        )
 
     private fun refreshWidget() {
         widgetScope.launch {
@@ -605,40 +594,83 @@ class TaskRepository @Inject constructor(
         _recentlyDeleted.value = null
     }
 
-    /**
-     * Skip a single occurrence of a recurring task. Appends the ISO date
-     * to the task's `exceptions` list so [Task.occursOn] stops returning
-     * true for that date while leaving the series intact.
-     */
-    suspend fun skipOccurrence(taskId: String, date: LocalDate) {
-        val existing = cachedTask(taskId) ?: return
-        val doc = firestoreProvider.tasksCollection().document(taskId)
-        if (!doc.skipScheduledDay(existing, date)) return
-        // Re-read the merged exceptions so subtasks follow the whole current schedule.
-        syncSubtasks(taskId)
-        refreshWidget()
-    }
+    private val occurrenceWrites = Mutex()
+    private val _recentOccurrence = MutableStateFlow<OccurrenceUndo?>(null)
+    internal val recentOccurrence: kotlinx.coroutines.flow.StateFlow<OccurrenceUndo?> = _recentOccurrence
 
-    private val occurrenceMoves = Mutex()
+    suspend fun skipOccurrence(taskId: String, date: LocalDate) = occurrenceWrites.withLock {
+        val root = cachedTask(taskId) ?: return@withLock
+        val tasks = firestoreProvider.tasksCollection()
+        tasks.skipScheduledTree(root, date, ::cachedSubtasks)?.let {
+            _recentOccurrence.value = it
+            refreshWidget()
+        }
+    }
 
     suspend fun moveOccurrence(taskId: String, sourceDate: LocalDate, newDate: LocalDate) {
         if (sourceDate == newDate) return
-        occurrenceMoves.withLock {
+        occurrenceWrites.withLock {
             val root = cachedTask(taskId) ?: return
             val tasks = firestoreProvider.tasksCollection()
-            if (tasks.moveScheduledDay(root, sourceDate, newDate, ::cachedSubtasks)) refreshWidget()
+            tasks.moveScheduledDayWithUndo(root, sourceDate, newDate, ::cachedSubtasks)?.let {
+                _recentOccurrence.value = it
+                refreshWidget()
+            }
         }
     }
+
+    internal fun dismissOccurrence(ticket: OccurrenceUndo) {
+        _recentOccurrence.compareAndSet(ticket, null)
+    }
+
+    internal suspend fun undoOccurrence(ticket: OccurrenceUndo): Boolean = occurrenceWrites.withLock {
+        if (!_recentOccurrence.compareAndSet(ticket, null)) return@withLock false
+        try {
+            val tasks = firestoreProvider.tasksCollection()
+            if (tasks.path != ticket.path) return@withLock false
+            // Do not delete a one-off copy from a stale/offline view. Wait until the
+            // original write is acknowledged, then guard and restore on the server.
+            val copies = ticket.changes.mapNotNull { it.copy }.map { it.id }.toSet()
+            val ready = withTimeoutOrNull(8_000) {
+                ticket.saved.await()
+                if (firestoreProvider.tasksCollection().path != ticket.path) return@withTimeoutOrNull false
+                for (ids in copies.chunked(30)) {
+                    val query = tasks.whereIn("parentId", ids)
+                    if (query.get(Source.CACHE).await().documents.any { it.id !in copies } ||
+                        query.get(Source.SERVER).await().documents.any { it.id !in copies }) return@withTimeoutOrNull false
+                }
+                true
+            } ?: false
+            if (!ready) return@withLock false
+            // Once a server mutation starts, wait for its actual outcome instead of
+            // timing out the caller while the transaction could still commit.
+            val restored = tasks.restoreScheduledOccurrence(ticket)
+            if (restored) refreshWidget()
+            restored
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.w("TaskRepository", "Could not undo occurrence", e)
+            false
+        }
+    }
+
 }
 
-/** Queue the exceptions and the corresponding one-off tasks in a single offline-capable write. */
+/** Compatibility entry point for the offline write regression fixtures. */
 internal suspend fun CollectionReference.moveScheduledDay(
+    root: Task, from: LocalDate, to: LocalDate, children: suspend (String) -> List<Task>
+): Boolean = moveScheduledDayWithUndo(root, from, to, children) != null
+
+/** Queue the exceptions and the corresponding one-off tasks in a single offline-capable write. */
+internal suspend fun CollectionReference.moveScheduledDayWithUndo(
     root: Task,
     from: LocalDate,
     to: LocalDate,
     children: suspend (String) -> List<Task>
-): Boolean {
-    if (from == to || root.repeatRule.isNullOrBlank() || !root.occursOn(from)) return false
+): OccurrenceUndo? {
+    if (from == to || root.repeatRule.isNullOrBlank() || !root.occursOn(from)) return null
+    val changes = mutableListOf<OccurrenceChange>()
     val batch = firestore.batch()
     val seen = mutableSetOf<String>()
     val now = Timestamp.now()
@@ -668,11 +700,35 @@ internal suspend fun CollectionReference.moveScheduledDay(
             batch.update(original, mapOf("exceptions" to exceptions, "updatedAt" to now))
         }
         batch.set(copy, detached)
+        changes += OccurrenceChange(task, detached)
         children(task.id).filter { it.occursOn(from) }.forEach { move(it, copy.id) }
     }
     move(root, "")
-    batch.commit()
-    return true
+    if (changes.size > 250) return null // Firestore permits at most 500 writes.
+    return OccurrenceUndo(path, from, to, changes, batch.commit())
+}
+
+internal suspend fun CollectionReference.skipScheduledTree(
+    root: Task, day: LocalDate, children: suspend (String) -> List<Task>
+): OccurrenceUndo? {
+    if (root.repeatRule.isNullOrBlank() || !root.occursOn(day)) return null
+    val batch = firestore.batch()
+    val changes = mutableListOf<OccurrenceChange>()
+    val seen = mutableSetOf<String>()
+    val now = Timestamp.now()
+    suspend fun skip(task: Task) {
+        if (!seen.add(task.id)) return
+        if (!task.repeatRule.isNullOrBlank() && task.occursOn(day)) {
+            batch.update(document(task.id), mapOf(
+                "exceptions" to FieldValue.arrayUnion(day.toString()), "updatedAt" to now
+            ))
+            changes += OccurrenceChange(task)
+        }
+        children(task.id).forEach { skip(it) }
+    }
+    skip(root)
+    if (changes.size > 500) return null
+    return OccurrenceUndo(path, day, null, changes, batch.commit())
 }
 
 /** Append just this exception. A stale copy must not erase other skipped dates or completion history. */
@@ -690,4 +746,43 @@ internal suspend fun DocumentReference.putOverlayTask(task: Task) {
     val local = get(Source.CACHE).await()
     if (pending.isComplete) pending.await()
     check(local.exists() && local.getString("title") == task.title)
+}
+
+/**
+ * Firestore's mapper turns Kotlin `isCompleted` into a "completed" field on
+ * write but can't map it back onto the `val`, so Boolean `is*` flags read
+ * as false. Read them from the document directly (either field name).
+ */
+private fun com.google.firebase.firestore.DocumentSnapshot.toTask(): Task? =
+    toObject(Task::class.java)?.copy(
+        id = id,
+        isCompleted = getBoolean("completed") ?: getBoolean("isCompleted") ?: false,
+        isAbandoned = getBoolean("abandoned") ?: getBoolean("isAbandoned") ?: false,
+        isPinned = getBoolean("pinned") ?: getBoolean("isPinned") ?: false
+    )
+
+internal suspend fun CollectionReference.restoreScheduledOccurrence(ticket: OccurrenceUndo): Boolean {
+    if (path != ticket.path) return false
+    val tasks = this
+    val copies = ticket.changes.mapNotNull { it.copy }.map { it.id }
+    return tasks.firestore.runTransaction { tx ->
+        val rows = (ticket.changes.map { it.original.id } + copies).associateWith { id ->
+            tx.get(tasks.document(id)).toTask()
+        }
+        if (!ticket.canRestore(rows)) return@runTransaction false
+        ticket.changes.forEach { change ->
+            val original = tasks.document(change.original.id)
+            val exception = FieldValue.arrayRemove(ticket.date.toString())
+            val leave = change.original.leaves[ticket.date.toString()]
+            val now = Timestamp.now()
+            if (change.copy != null && leave != null) {
+                tx.update(original, FieldPath.of("exceptions"), exception,
+                    FieldPath.of("leaves", ticket.date.toString()), leave, FieldPath.of("updatedAt"), now)
+            } else {
+                tx.update(original, mapOf("exceptions" to exception, "updatedAt" to now))
+            }
+            change.copy?.let { tx.delete(tasks.document(it.id)) }
+        }
+        true
+    }.await()
 }
