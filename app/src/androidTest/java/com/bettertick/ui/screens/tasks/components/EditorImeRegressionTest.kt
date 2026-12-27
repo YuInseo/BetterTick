@@ -78,12 +78,17 @@ import com.bettertick.ui.screens.calendar.expandMonthOnDrag
 import com.bettertick.ui.screens.calendar.components.WeekRow
 import com.bettertick.ui.screens.custom.DashBlock
 import com.bettertick.ui.screens.custom.DashBlockType
+import com.bettertick.ui.screens.custom.CustomTab
+import com.bettertick.ui.screens.custom.CustomTabHeader
+import com.bettertick.ui.screens.custom.DashboardPeriodDialog
+import com.bettertick.ui.screens.custom.planDashboardPeriod
 import com.bettertick.ui.screens.custom.DashboardToday
 import com.bettertick.ui.screens.custom.isRosterPair
 import com.bettertick.ui.screens.custom.DashboardRosterBlock
 import com.bettertick.ui.screens.custom.DashboardShiftEditor
 import com.bettertick.ui.screens.custom.dashboardShiftDraft
 import com.bettertick.data.repository.registerDashboardShift
+import com.bettertick.data.repository.putWorkplaceShifts
 import com.bettertick.data.repository.patchDashboardShift
 import com.bettertick.data.repository.dashboardSkipFields
 import com.bettertick.ui.screens.calendar.components.calendarLeaveInk
@@ -480,15 +485,18 @@ class EditorImeRegressionTest {
             var history: LocalDate? = null
             val todayBlock = DashBlock(type = DashBlockType.TODAY)
             val blocks = listOf(DashBlock(type = DashBlockType.WEEK_SHIFTS), DashBlock(type = DashBlockType.MINI_CALENDAR))
+            val tab = CustomTab("demo", "근무자용", "work", listOf(todayBlock) + blocks)
             compose.setContent {
                 BetterTickTheme {
-                    Column(Modifier.fillMaxSize().background(com.bettertick.ui.theme.GroupedBackground)
-                        .statusBarsPadding().verticalScroll(rememberScrollState()).padding(16.dp),
-                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
-                        DashboardToday(todayBlock, today, records.value, { editing.value = it })
-                        blocks.forEach { block ->
-                            DashboardRosterBlock(block, today, records.value, { editing.value = it }, { history = it },
-                                paired = blocks.isRosterPair(block)) {}
+                    Column(Modifier.fillMaxSize().background(com.bettertick.ui.theme.GroupedBackground).statusBarsPadding()) {
+                        CustomTabHeader(tab, false, {}, {})
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+                            DashboardToday(todayBlock, today, records.value, { editing.value = it })
+                            blocks.forEach { block ->
+                                DashboardRosterBlock(block, today, records.value, { editing.value = it }, { history = it },
+                                    paired = blocks.isRosterPair(block)) {}
+                            }
                         }
                     }
                     editing.value?.let { day ->
@@ -575,6 +583,55 @@ class EditorImeRegressionTest {
                 ThemeState.applyTheme(name, accent, oldDark)
                 ThemeState.updateFollowSystemDark(oldFollow)
             }
+        }
+    }
+
+    @Test fun workerPeriodRequiresBothDatesAndRegistersThroughTheEndDay() {
+        val start = LocalDate.of(2035, 2, 11)
+        val last = start.plusDays(6)
+        val workplaces = listOf(com.bettertick.ui.screens.tasks.Workplace("synthetic", "연습 근무지", start))
+        val open = mutableStateOf(false)
+        val tab = CustomTab("demo", "근무자용", "work", listOf(DashBlock(type = DashBlockType.WEEK_SHIFTS)))
+        var submitted = emptyList<Task>()
+        var range: Pair<LocalDate, LocalDate>? = null
+        compose.setContent {
+            BetterTickTheme {
+                Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                    CustomTabHeader(tab, false, {}) { open.value = true }
+                }
+                if (open.value) DashboardPeriodDialog(start, workplaces, emptyList(), onDismiss = { open.value = false },
+                    onSave = { first, pattern, end ->
+                        val plan = planDashboardPeriod(workplaces, emptyList(), first, pattern, end)
+                        submitted = (plan as com.bettertick.ui.screens.more.WorkplaceRotationPlan.Ready).tasks
+                    },
+                    onComplete = { first, end -> range = first to end; open.value = false })
+            }
+        }
+        compose.onNodeWithTag("work-range-open").performClick()
+        compose.onNodeWithTag("work-range-submit").assertIsNotEnabled()
+        compose.onNodeWithTag("work-range-start").assertTextContains("2035.02.11").performClick()
+        compose.onNodeWithText("반복 시작일").assertIsDisplayed()
+        compose.onNodeWithText("설정").performClick()
+        compose.onNodeWithTag("work-range-end").performClick()
+        compose.onNodeWithText("반복 종료일").assertIsDisplayed()
+        compose.onNodeWithText("설정").performClick()
+        compose.onNodeWithTag("work-range-count").assertTextEquals("총 1일")
+        compose.onNodeWithTag("work-range-end").performClick()
+        // Material exposes a localized day description. Match the day in either locale.
+        compose.onNode((hasContentDescription("17", substring = true) or hasText("17", substring = true)) and hasClickAction()).performClick()
+        compose.onNodeWithText("설정").performClick()
+        compose.onNodeWithTag("work-range-end").assertTextContains("2035.02.17")
+        compose.onNodeWithTag("work-range-count").assertTextEquals("총 7일")
+        compose.onNodeWithTag("work-range-submit").assertIsEnabled()
+        compose.waitForIdle()
+        capture("worker_period")
+        compose.onNodeWithTag("work-range-submit").performClick()
+        compose.runOnIdle {
+            assertEquals(start to last, range)
+            assertEquals(4, submitted.size)
+            assertTrue(submitted.none { it.occursOn(start.minusDays(1)) || it.occursOn(last.plusDays(1)) })
+            assertEquals(listOf("주간", "야간", "비번", "휴무", "주간", "야간", "비번"),
+                (0L..6L).map { n -> submitted.single { it.occursOn(start.plusDays(n)) }.title })
         }
     }
 
@@ -1815,6 +1872,24 @@ class EditorImeRegressionTest {
                     assertEquals(listOf(key), skipped.get("exceptions"))
                     assertEquals(mapOf(other to "지휴"), skipped.get("leaves"))
                     assertEquals("keep", skipped.getString("notes"))
+
+                    val roster = db.collection("undoCases").document().collection("tasks")
+                    val manual = draft.copy(id = "manual", notes = "manual")
+                    roster.document(manual.id).set(manual).await()
+                    val workplaces = listOf(com.bettertick.ui.screens.tasks.Workplace("demo", "연습 근무지", day))
+                    val end = day.plusDays(8)
+                    val plan = planDashboardPeriod(workplaces, listOf(manual), day, listOf("주", "야", "비", "휴"), end)
+                        as com.bettertick.ui.screens.more.WorkplaceRotationPlan.Ready
+                    assertTrue(runCatching { roster.putWorkplaceShifts(plan.tasks + manual) }.isFailure)
+                    assertEquals(1, roster.get(Source.SERVER).await().size())
+                    roster.putWorkplaceShifts(plan.tasks)
+                    val documents = roster.get(Source.SERVER).await().documents
+                    val saved = documents.map { it.toObject(Task::class.java)!! }
+                    assertEquals(5, saved.size)
+                    assertEquals("manual", saved.single { it.occursOn(day) }.notes)
+                    assertEquals("후병가", saved.single { it.occursOn(day) }.leaves[key])
+                    assertEquals("주간", saved.single { it.occursOn(end) }.title)
+                    assertTrue(saved.none { it.occursOn(end.plusDays(1)) })
                 }
             }
         } finally {

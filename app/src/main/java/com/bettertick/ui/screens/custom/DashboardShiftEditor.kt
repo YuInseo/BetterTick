@@ -67,7 +67,8 @@ internal fun DashboardShiftEditor(
     onOpenTask: (Task, LocalDate?) -> Unit,
     onBalances: (LocalDate) -> Unit,
     onSave: suspend (original: Task?, kind: String, leave: String?) -> Unit,
-    onRemove: suspend (Task) -> Unit
+    onRemove: suspend (Task) -> Unit,
+    onPeriod: (() -> Unit)? = null
 ) {
     // Freeze the selection until dismissal. A sync must not silently replace the task
     // being edited with a different shift (or turn an edit into a new registration).
@@ -194,7 +195,16 @@ internal fun DashboardShiftEditor(
                     if (!original?.repeatRule.isNullOrBlank()) "이 날짜만 변경" else null,
                     if (hours != null) "기존 시간 유지" else null
                 ).joinToString(" · ")
-                if (scopeHint.isNotBlank()) Text(scopeHint, color = secondary, style = typography.bodySmall)
+                if (original == null && onPeriod != null) {
+                    TextButton(onClick = { leaveDraft { onDismiss(); onPeriod() } }, enabled = !busy,
+                        modifier = Modifier.testTag("work-range-day")) {
+                        Icon(Icons.Outlined.DateRange, null, tint = accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("이날부터 기간 등록", color = accent)
+                    }
+                } else if (scopeHint.isNotBlank()) {
+                    Text(scopeHint, color = secondary, style = typography.bodySmall)
+                }
             }
             ShiftKinds(kind, !busy) { next ->
                 error = null
