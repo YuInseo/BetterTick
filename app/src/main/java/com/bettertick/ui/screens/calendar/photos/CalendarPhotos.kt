@@ -174,6 +174,8 @@ internal fun rememberPhotoAlbum(
                 }, editsFor = { edits }, onCurrent = { preview = it },
                 onRefresh = { openDay = date.toString(); onRefresh() })
         } else {
+            // Keep the activity's pending result alive while the system picker is on top.
+            com.bettertick.update.ProtectEditFromUpdate()
             ModalBottomSheet(
                 onDismissRequest = { openDay = null; preview = null },
                 sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),

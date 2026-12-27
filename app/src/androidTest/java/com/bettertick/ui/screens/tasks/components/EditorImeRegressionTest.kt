@@ -45,6 +45,7 @@ import androidx.navigation.compose.rememberNavController
 import com.bettertick.ui.navigation.BottomNavItem
 import com.bettertick.ui.navigation.BottomNavTab
 import com.bettertick.ui.navigation.MainTabBar
+import com.bettertick.ui.navigation.ReadyUpdateBar
 import com.bettertick.ui.navigation.openMainTab
 import com.bettertick.ui.navigation.quickAddContext
 import com.bettertick.ui.screens.tasks.TaskFilter
@@ -555,6 +556,67 @@ class EditorImeRegressionTest {
         assertEquals(listOf(manifest, api), requests)
         assertEquals(0L, requireNotNull(lookup(124, apiStatus = 403)).sizeBytes)
         assertEquals(listOf(manifest, api), requests)
+    }
+
+    @Test fun automaticUpdateOffersInstallWithoutInterruptingEditorsOrRepeatingDismissedVersions() {
+        val release = com.bettertick.update.AppUpdater.Release(123, "1.2.3",
+            com.bettertick.update.AppUpdater.APK_URL, "Daydrift.apk", 32_000_000)
+        val ready = UpdateStatus.Ready(File("fixture.apk"), release, automatic = true)
+        val updates = kotlinx.coroutines.flow.MutableStateFlow<UpdateStatus>(UpdateStatus.Downloading("1.2.3"))
+        val editors = com.bettertick.update.InstallWindow.editors
+        val dismissed = mutableStateOf<Long?>(null)
+        var taps = 0
+        val pages = listOf(com.bettertick.data.repository.newMemoPage(false).copy(title = "여행 노트", isPinned = true),
+            com.bettertick.data.repository.newMemoPage(false).copy(title = "주말에 읽을 책"))
+        compose.setContent {
+            BetterTickTheme {
+                Column(Modifier.fillMaxSize().background(ThemeState.palette.background).statusBarsPadding()) {
+                    Box(Modifier.weight(1f)) {
+                        com.bettertick.ui.screens.pages.MemoPages(pages, emptyMap(), null,
+                            onChange = { _, _ -> }, flush = { true }, create = { error("Unexpected edit") },
+                            pin = {}, archive = {}, onBack = {})
+                    }
+                    ReadyUpdateBar(updates, editors, dismissed) {
+                        taps++
+                        updates.value = UpdateStatus.Preparing("1.2.4")
+                    }
+                    MainTabBar(TabBarConfig(listOf("tasks", "calendar", "diary", "pages", "more")),
+                        tabCatalog(), { it == "pages" }) {}
+                }
+            }
+        }
+        val install = compose.onNodeWithText("지금 설치")
+        val close = compose.onNodeWithContentDescription("이 버전의 설치 안내 닫기")
+        install.assertDoesNotExist()
+        compose.runOnIdle { updates.value = ready.copy(automatic = false) }
+        install.assertDoesNotExist()
+        compose.onNodeWithText("여행 노트").performClick()
+        compose.onNodeWithTag("memo-page-title").assertIsDisplayed()
+        compose.runOnIdle {
+            assertTrue(editors.value > 0)
+            updates.value = ready
+        }
+        install.assertDoesNotExist()
+        compose.onNodeWithContentDescription("페이지 목록으로").performClick()
+        compose.runOnIdle { assertEquals(0, editors.value) }
+        install.assertIsDisplayed().assertIsEnabled()
+        compose.onAllNodes(isDialog()).assertCountEquals(0)
+        compose.onNodeWithText("여행 노트").assertIsDisplayed()
+        compose.onRoot().captureToImage()
+        capture("automatic_update_ready")
+        close.performClick()
+        install.assertDoesNotExist()
+        compose.runOnIdle { updates.value = UpdateStatus.Checking }
+        compose.runOnIdle { updates.value = ready }
+        install.assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals(0, taps)
+            updates.value = ready.copy(release = release.copy(versionCode = 124, versionName = "1.2.4"))
+        }
+        compose.onNodeWithText("업데이트 v1.2.4").assertIsDisplayed()
+        install.performClick()
+        install.assertDoesNotExist()
+        compose.runOnIdle { assertEquals(1, taps) }
     }
 
     @Test fun updatesShowTransferProgressThenOfferOneTapInstallAndRetry() {

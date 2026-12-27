@@ -277,7 +277,7 @@ internal fun UpdateCard(current: String, status: UpdateStatus, onRequest: () -> 
             label to "v${status.version} · 앱이 잠시 닫힐 수 있어요"
         }
         is UpdateStatus.Ready -> "지금 설치" to if (status.automatic) {
-            "v${status.release.versionName} · 앱을 나가면 자동으로 설치돼요"
+            "v${status.release.versionName} · 편집을 마치고 화면을 잠그면 설치를 시작해요"
         } else {
             "v${status.release.versionName} · 다운로드 완료"
         }
@@ -296,7 +296,7 @@ internal fun UpdateCard(current: String, status: UpdateStatus, onRequest: () -> 
 internal fun AutomaticUpdateOptions(options: AutoUpdates, onUpdate: (AutoUpdates) -> Unit) {
     OptionSwitchRow(
         title = "자동 업데이트",
-        subtitle = if (options.enabled) "앱을 열 때와 6시간마다 새 버전이 있으면 받아요. 기기에 따라 설치 확인이 필요해요."
+        subtitle = if (options.enabled) "사용 중에도 새 버전을 받아요. 편집을 마치고 화면을 잠그거나 다른 앱으로 전환하면 설치해요. 기기에 따라 확인이 필요해요."
             else "아래의 업데이트 확인을 눌러 직접 받을 수 있어요.",
         checked = options.enabled,
         onCheckedChange = { onUpdate(options.copy(enabled = it)) }

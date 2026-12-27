@@ -6,19 +6,23 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.bettertick.ui.navigation.BetterTickNavHost
 import com.bettertick.LockScreenBar
 import com.bettertick.ui.theme.BetterTickTheme
 import com.bettertick.update.AppUpdater
 import com.bettertick.update.AutoUpdates
+import com.bettertick.update.ForegroundUpdateSchedule
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
@@ -43,28 +47,18 @@ class MainActivity : ComponentActivity() {
         }
         // (다른 앱 위에 표시 was only for 잠금화면 빠른 추가, which is gone.)
         requestNotificationPermissionIfNeeded()
-    }
-
-    override fun onStart() {
-        super.onStart()
-        // Re-check on every foreground transition (not just cold start) so a
-        // release published while the app is open or backgrounded is picked up
-        // as soon as the user returns to the screen — "실시간" 업데이트 감지.
-        maybeCheckForUpdate()
-    }
-
-    /**
-     * Debounced foreground update check. onStart fires on every app→foreground
-     * transition, but the GitHub API is unauthenticated (60 req/hr per IP), so
-     * we throttle to at most once per [UPDATE_CHECK_MIN_INTERVAL_MS] to avoid
-     * burning the rate limit when the user flips in and out of the app.
-     */
-    private fun maybeCheckForUpdate() {
-        if (!AutoUpdates.allowed(this, AppUpdater.Trigger.APP_OPEN)) return
-        val now = System.currentTimeMillis()
-        if (now - lastUpdateCheckAt < UPDATE_CHECK_MIN_INTERVAL_MS) return
-        lastUpdateCheckAt = now
-        checkForUpdate()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    if (AutoUpdates.allowed(this@MainActivity, AppUpdater.Trigger.APP_OPEN) &&
+                        updateSchedule.claim(android.os.SystemClock.elapsedRealtime())) {
+                        // Stop polling on backgrounding, but let an existing download finish.
+                        AppUpdater.checkWhileOpen(applicationContext)
+                    }
+                    delay(ForegroundUpdateSchedule.INTERVAL_MS)
+                }
+            }
+        }
     }
 
     private fun requestNotificationPermissionIfNeeded() {
@@ -123,22 +117,6 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
-    private fun checkForUpdate() {
-        lifecycleScope.launch {
-            // Quiet: download in the background; a silent update installs when
-            // the app is left, otherwise the system confirm screen opens.
-            val outcome = AppUpdater.run(this@MainActivity, AppUpdater.Trigger.APP_OPEN)
-            Log.i("MainActivity", "update check: $outcome")
-            if (outcome is AppUpdater.Outcome.Ready) {
-                android.widget.Toast.makeText(
-                    this@MainActivity,
-                    "새 버전 v${outcome.versionName} 준비됨 — 앱을 나가면 자동으로 설치돼요",
-                    android.widget.Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -155,10 +133,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_OPEN_QUICK_ADD = "open_quick_add"
 
-        // Minimum gap between foreground update checks. Process-scoped so it
-        // survives Activity recreation (config changes) but resets on a cold
-        // start, where a fresh check is wanted anyway.
-        private const val UPDATE_CHECK_MIN_INTERVAL_MS = 15 * 60 * 1000L
-        @Volatile private var lastUpdateCheckAt = 0L
+        private val updateSchedule = ForegroundUpdateSchedule()
     }
 }

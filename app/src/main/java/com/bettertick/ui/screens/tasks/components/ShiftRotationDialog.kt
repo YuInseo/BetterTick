@@ -91,6 +91,7 @@ fun ShiftRotationDialog(
     periodError: ((LocalDate, LocalDate) -> String?)? = null,
     onApply: (start: LocalDate, pattern: List<String>, end: LocalDate?) -> Unit
 ) {
+    com.bettertick.update.ProtectEditFromUpdate()
     // Use a saved list of strings and replace it on edit so rotation preserves empty slots too.
     var slots by rememberSaveable(detection) {
         mutableStateOf<List<String>>(ArrayList(detection.pattern.ifEmpty { shiftPresets.values.first() }))

@@ -216,14 +216,7 @@ fun CalendarScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
 
     // ── 옵션 보기 / 필터 보기 범위 applied to everything the calendar draws ──
-    val todayDate by androidx.compose.runtime.produceState(java.time.LocalDate.now()) {
-        while (true) {
-            val now = java.time.ZonedDateTime.now()
-            value = now.toLocalDate()
-            val midnight = value.plusDays(1).atStartOfDay(now.zone)
-            kotlinx.coroutines.delay(java.time.Duration.between(now, midnight).toMillis().coerceAtLeast(1L))
-        }
-    }
+    val todayDate = com.bettertick.ui.components.rememberToday()
     val showRotation = CalendarPrefs.showRotation
     val filterKey = listOf<Any>(
         CalendarPrefs.showCompleted, CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter, showRotation
