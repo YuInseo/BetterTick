@@ -3585,6 +3585,55 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("업무").assertIsDisplayed()
     }
 
+    @Test fun olderRotationFilterDoesNotHideOrdinarySchedulesAfterUpgrade() {
+        val context = compose.activity.applicationContext
+        val prefs = context.getSharedPreferences("calendar_view_prefs", 0)
+        val oldFlag = prefs.getBoolean("rotation_only", false).takeIf { prefs.contains("rotation_only") }
+        val oldHidden = prefs.getStringSet("hidden_lists", null)?.toSet()
+        val oldTags = prefs.getStringSet("tag_filter", null)?.toSet()
+        val calendar = com.bettertick.ui.screens.calendar.CalendarPrefs
+        val from = LocalDate.of(2026, 12, 29)
+        val skipped = LocalDate.of(2027, 1, 2)
+        val last = LocalDate.of(2027, 1, 6)
+        val time = Timestamp(Date.from(from.atTime(18, 0).atZone(ZoneId.systemDefault()).toInstant()))
+        val basic = Task(id = "manual", title = "야간", dueDate = time, tagIds = listOf("keep"),
+            repeatRule = "CUSTOM|ByDueDate|4|Day||", repeatEnd = "DATE:2027-01-09")
+        val legacy = basic.copy(id = "legacy", exceptions = listOf(skipped.toString()),
+            dayShifts = mapOf(last.toString() to "주"), leaves = mapOf(last.toString() to "전반차"))
+        try {
+            compose.runOnUiThread {
+                prefs.edit().putBoolean("rotation_only", true)
+                    .putStringSet("hidden_lists", setOf("hide"))
+                    .putStringSet("tag_filter", setOf("keep")).commit()
+                calendar.init(context)
+                assertFalse(calendar.rotationOnly)
+                assertEquals(setOf("hide"), calendar.hiddenListIds)
+                assertEquals(setOf("keep"), calendar.tagFilter)
+                assertTrue(calendar.passesFilter(Task(title = "운동", tagIds = listOf("keep")), last))
+                assertFalse(calendar.passesFilter(basic.copy(listId = "hide"), last))
+                assertTrue(calendar.passesFilter(legacy, last))
+                assertTrue(calendar.passesFilter(basic, last))
+                assertTrue(legacy.occursOn(from))
+                assertFalse(legacy.occursOn(skipped))
+                assertTrue(basic.occursOn(skipped))
+                assertTrue(legacy.occursOn(last))
+                assertFalse(legacy.occursOn(last.plusDays(4)))
+                assertEquals("주", legacy.dayShifts[last.toString()])
+                assertEquals("전반차", legacy.leaves[last.toString()])
+                assertTrue(prefs.getBoolean("rotation_only", false))
+            }
+        } finally {
+            compose.runOnUiThread {
+                prefs.edit().apply {
+                    if (oldFlag == null) remove("rotation_only") else putBoolean("rotation_only", oldFlag)
+                    putStringSet("hidden_lists", oldHidden)
+                    putStringSet("tag_filter", oldTags)
+                }.commit()
+                calendar.init(context)
+            }
+        }
+    }
+
     @Test fun legacyWorkEntriesRenderAsNormalSchedulesWithoutLeaveBadges() {
         val first = LocalDate.of(2026, 12, 13)
         val week = (0L..6L).map(first::plusDays)
