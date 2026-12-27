@@ -127,6 +127,8 @@ class TasksViewModel @Inject constructor(
         }
     }
 
+    internal suspend fun registerWorkplaceShifts(tasks: List<Task>) = taskRepository.addWorkplaceShifts(tasks)
+
     /** 상세 ⋯ > 복제. */
     fun duplicateTask(task: Task) {
         viewModelScope.launch {

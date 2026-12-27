@@ -302,6 +302,7 @@ class EditorImeRegressionTest {
         val company = prefs.addWorkplace("달빛 출판사", now.withDayOfMonth(1), null)
         val page = mutableStateOf<SettingsCategory?>(null)
         var leave: Pair<String, LocalDate>? = null
+        var registered = emptyList<Task>()
         try {
             prefs.selectEditing(company.id)
             prefs.updateQuota("연차", 15)
@@ -315,7 +316,12 @@ class EditorImeRegressionTest {
                             onExportTasks = {}, onImportTasks = { 0 })
                     } else {
                         com.bettertick.ui.screens.more.SettingsCategoryScreen(
-                            category, onBack = { page.value = null }, onOpenLeave = { type, day -> leave = type to day })
+                            category, onBack = { page.value = null }, onOpenLeave = { type, day -> leave = type to day },
+                            workplaceTasks = listOf(
+                                Task(title = "야간", dueDate = Timestamp(Date.from(now.atTime(18, 0)
+                                    .atZone(ZoneId.systemDefault()).toInstant())), durationMinutes = 900),
+                                Task(title = "산책", dueDate = Timestamp(Date.from(now.atStartOfDay(ZoneId.systemDefault()).toInstant())))
+                            ), onRegisterWorkplaceShifts = { registered = it })
                     }
                 }
             }
@@ -351,6 +357,27 @@ class EditorImeRegressionTest {
             assertTrue(SettingsCategory.WORKPLACES.availableInPlanner)
             assertFalse(SettingsCategory.LEAVE.availableInPlanner)
             assertFalse(SettingsCategory.SHIFTS.availableInPlanner)
+            row("근무 스케줄").performClick()
+            row("주·야·비·휴 반복 등록")
+            row("야간 · 18:00–09:00 (다음 날)")
+            compose.onNodeWithText("산책").assertDoesNotExist()
+            compose.onNodeWithText("남은 휴가").assertDoesNotExist()
+            snap("workplace_schedule")
+            compose.runOnIdle { assertTrue(registered.isEmpty()) }
+            row("주·야·비·휴 반복 등록").performClick()
+            compose.onNodeWithText("반복 시작일").assertIsDisplayed()
+            compose.onNodeWithText("설정").assertIsDisplayed().performClick()
+            compose.onNodeWithText("근무 패턴 반복").assertIsDisplayed()
+            compose.onNodeWithText("반복 적용").assertIsDisplayed().performClick()
+            compose.onNodeWithText("근무 스케줄을 달력에 등록했어요.").assertIsDisplayed()
+            compose.runOnIdle {
+                assertEquals(listOf("주간", "야간", "비번", "휴무"), registered.map { it.title })
+                assertTrue(registered.none { it.occursOn(now) })
+            }
+            compose.onNodeWithText("확인").performClick()
+            compose.onNodeWithContentDescription("다음 달").performClick()
+            row("이 달에 표시할 근무가 없어요")
+            back()
             row("이름").performClick()
             compose.onNode(hasSetTextAction()).performTextReplacement("달빛 서점")
             compose.onNodeWithText("저장").performClick()

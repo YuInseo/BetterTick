@@ -631,7 +631,9 @@ private fun MainContent(
                 SettingsCategory.entries.forEach { category ->
                     composable(category.route) {
                         if (category.availableInPlanner) {
-                            SettingsCategoryScreen(category = category, onBack = { navController.popBackStack() })
+                            SettingsCategoryScreen(category = category, onBack = { navController.popBackStack() },
+                                workplaceTasks = if (category == SettingsCategory.WORKPLACES) allTasks else emptyList(),
+                                onRegisterWorkplaceShifts = tasksViewModel::registerWorkplaceShifts)
                         } else {
                             androidx.compose.runtime.LaunchedEffect(category) {
                                 if (!navController.popBackStack()) navController.navigate(BottomNavItem.More.route)
