@@ -8,6 +8,8 @@ import android.content.Context
 import androidx.glance.appwidget.updateAll
 import com.bettertick.data.firebase.FirestoreProvider
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.TaskSyncSnapshot
+import com.bettertick.data.model.taskSyncStatusFor
 import com.bettertick.data.model.noteBlocks
 import com.bettertick.data.model.commonNoteText
 import com.bettertick.data.model.noteAttachments
@@ -193,14 +195,38 @@ class TaskRepository @Inject constructor(
      * Call this once at app startup to keep local cache fresh.
      * Uses default source (server + cache) with metadata changes.
      */
+    private val syncSnapshot = MutableStateFlow<TaskSyncSnapshot?>(null)
+    private val syncGeneration = java.util.concurrent.atomic.AtomicLong()
+
+    internal fun observeTaskSyncStatus(userId: String) =
+        combine(syncSnapshot, noteDrafts.drafts) { snapshot, drafts ->
+            taskSyncStatusFor("users/$userId/tasks", snapshot, drafts.keys)
+        }
+
     fun startBackgroundSync(): Flow<Boolean> = callbackFlow {
         val collection = firestoreProvider.tasksCollection()
-        val registration = collection.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, _ ->
+        val page = collection.path
+        val generation = syncGeneration.incrementAndGet()
+        syncSnapshot.value = null
+        var confirmedAt: Long? = null
+        val registration = collection.addSnapshotListener(MetadataChanges.INCLUDE) { snapshot, error ->
+            if (syncGeneration.get() == generation) {
                 val isFromCache = snapshot?.metadata?.isFromCache ?: true
-                if (!isFromCache && noteDrafts.drafts.value.isNotEmpty()) launch(Dispatchers.IO) { flushNoteDrafts(collection) }
+                val pending = snapshot?.metadata?.hasPendingWrites() ?: false
+                if (!isFromCache && !pending && error == null) confirmedAt = System.currentTimeMillis()
+                if (snapshot != null || error != null) {
+                    syncSnapshot.value = TaskSyncSnapshot(page, isFromCache, pending, error != null, confirmedAt)
+                }
+                if (!isFromCache && noteDrafts.drafts.value.isNotEmpty()) {
+                    launch(Dispatchers.IO) { flushNoteDrafts(collection) }
+                }
                 trySend(isFromCache)
             }
-        awaitClose { registration.remove() }
+        }
+        awaitClose {
+            registration.remove()
+            if (syncGeneration.compareAndSet(generation, generation + 1)) syncSnapshot.value = null
+        }
     }
 
     // --- WRITES: all go to local cache first, sync automatically ---

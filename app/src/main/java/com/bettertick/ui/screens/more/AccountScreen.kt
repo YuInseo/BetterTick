@@ -1,5 +1,7 @@
 package com.bettertick.ui.screens.more
 
+import com.bettertick.data.model.TaskSyncPhase
+import com.bettertick.data.model.TaskSyncStatus
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,6 +77,7 @@ fun AccountScreen(
     onSignOutAll: suspend () -> Unit,
     /** Deletes the account; null on success, else the reason it failed. */
     onDeleteAccount: suspend () -> String?,
+    taskSync: TaskSyncStatus? = null,
     driveStorage: @Composable (String?) -> Unit = { DriveStorageCard(it) }
 ) {
     val scope = rememberCoroutineScope()
@@ -261,6 +264,7 @@ fun AccountScreen(
                 }
             }
 
+            taskSync?.let { TaskSyncCard(it) }
             driveStorage(if (isGoogleUser) email else null)
             Spacer(modifier = Modifier.weight(1f))
         }
@@ -326,5 +330,32 @@ private fun AccountRow(
                 modifier = Modifier.size(20.dp)
             )
         }
+    }
+}
+
+
+@Composable
+internal fun TaskSyncCard(status: TaskSyncStatus) {
+    val (title, detail) = when (status.phase) {
+        TaskSyncPhase.CHECKING -> "확인 중" to "할 일 저장 상태를 확인하는 중이에요."
+        TaskSyncPhase.LOCAL_COPY -> "기기에 저장된 내용" to "아직 서버에서 최신 내용을 확인하지 못했어요."
+        TaskSyncPhase.WAITING_TO_SEND -> "전송 대기" to "아직 서버에서 확인되지 않은 기기 변경이 있어요."
+        TaskSyncPhase.SERVER_CONFIRMED -> "서버 확인됨" to "이 계정의 할 일을 서버에서 확인했어요. 다른 기기의 앱 표시와는 별개예요."
+        TaskSyncPhase.UNAVAILABLE -> "서버 확인 실패" to "연결을 확인해 주세요. 기기에 남은 할 일은 계속 사용할 수 있어요."
+    }
+    val last = remember(status.confirmedAt) {
+        status.confirmedAt?.let {
+            java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("M.d HH:mm"))
+        }
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(GroupedCard)
+        .padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("할 일 동기화", style = MaterialTheme.typography.titleMedium)
+        Text(title, style = MaterialTheme.typography.bodyMedium,
+            color = if (status.phase == TaskSyncPhase.UNAVAILABLE) OverdueRed.readableOn(GroupedCard)
+                else MaterialTheme.colorScheme.onBackground)
+        Text(detail, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+        if (last != null) Text("마지막 서버 확인 $last", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
     }
 }

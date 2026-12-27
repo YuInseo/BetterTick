@@ -104,6 +104,8 @@ class QuickAddViewModel @Inject constructor(
 
     fun dismissDeleted() = taskRepository.clearRecentlyDeleted()
 
+    internal fun taskSyncStatus(userId: String) = taskRepository.observeTaskSyncStatus(userId)
+
     internal val recentOccurrence = taskRepository.recentOccurrence
 
     internal fun dismissOccurrence(ticket: com.bettertick.data.repository.OccurrenceUndo) =
