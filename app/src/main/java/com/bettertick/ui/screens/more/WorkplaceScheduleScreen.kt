@@ -13,6 +13,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,30 +83,39 @@ internal fun WorkplaceScheduleScreen(
     var pending by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
+    // OptionPage draws its own surfaces. The host can still supply black LocalContentColor in dark mode.
+    val pageInk = ThemeState.palette.textPrimary.readableOn(GroupedBackground)
+    val cardInk = ThemeState.palette.textPrimary.readableOn(GroupedCard)
+    val actionInk = ThemeState.accentColor.readableOn(GroupedBackground, 4.65f)
+    val arrowColors = IconButtonDefaults.iconButtonColors(
+        contentColor = cardInk, disabledContentColor = cardInk.copy(alpha = .38f)
+    )
     OptionPage("근무 스케줄", onBack) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(workplace.name, style = MaterialTheme.typography.titleMedium)
+                Text(workplace.name, style = MaterialTheme.typography.titleMedium, color = pageInk)
                 Text(workplace.rangeLabel, style = MaterialTheme.typography.bodySmall,
                     color = ThemeState.palette.textSecondary.readableOn(GroupedBackground))
             }
             if (month != YearMonth.from(reference)) {
                 TextButton(onClick = { monthKey = YearMonth.from(reference).toString() }) {
-                    Text(if (reference == today) "이번 달" else "재직 기간으로")
+                    Text(if (reference == today) "이번 달" else "재직 기간으로", color = actionInk)
                 }
             }
         }
         OptionCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
+                    colors = arrowColors,
                     enabled = month > (workplace.start?.let { YearMonth.from(it) } ?: YearMonth.of(1900, 1)),
                     onClick = { monthKey = month.minusMonths(1).toString() }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "이전 달")
                 }
                 Text("${month.year}년 ${month.monthValue}월", Modifier.weight(1f), textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = cardInk)
                 IconButton(
+                    colors = arrowColors,
                     enabled = month < (workplace.end?.let { YearMonth.from(it) } ?: YearMonth.of(2100, 12)),
                     onClick = { monthKey = month.plusMonths(1).toString() }
                 ) {
@@ -122,19 +132,19 @@ internal fun WorkplaceScheduleScreen(
         }
         if (onRegister != null) OptionCard {
             if (pending) {
-                Text("근무 일정을 저장하고 있어요", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                Text("근무 일정을 저장하고 있어요", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = cardInk)
             } else {
                 OptionNavRow("주·야·비·휴 반복 등록", subtitle = "근무 패턴과 종료일을 정해 종일 일정으로 추가") { choosingStart = true }
             }
         }
         if (visible.isEmpty()) OptionCard {
             if (kind != null || date != null) {
-                Text("선택한 조건에 맞는 근무가 없어요.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                Text("선택한 조건에 맞는 근무가 없어요.", Modifier.padding(horizontal = 16.dp, vertical = 8.dp), color = cardInk)
                 TextButton(onClick = { dateKey = null; selectedKind = null }, modifier = Modifier.padding(horizontal = 8.dp)) {
-                    Text("선택 해제")
+                    Text("선택 해제", color = ThemeState.accentColor.readableOn(GroupedCard))
                 }
             } else {
-                Text("이 달에 표시할 근무가 없어요", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                Text("이 달에 표시할 근무가 없어요", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = cardInk)
             }
         } else {
             val title = when {
@@ -143,20 +153,20 @@ internal fun WorkplaceScheduleScreen(
                 else -> "전체 일정 · ${visible.size}일"
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = pageInk)
                 TextButton(onClick = {
                     clipboard.setText(AnnotatedString(rosterText(month, visible)))
                     if (Build.VERSION.SDK_INT < 33) {
                         Toast.makeText(context, "근무표를 복사했어요.", Toast.LENGTH_SHORT).show()
                     }
-                }) { Text(if (kind == null && date == null) "근무표 복사" else "선택 일정 복사") }
+                }) { Text(if (kind == null && date == null) "근무표 복사" else "선택 일정 복사", color = actionInk) }
             }
         }
         visible.forEach { row ->
             OptionCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(row.date.format(scheduleDateFormat), style = MaterialTheme.typography.labelLarge)
+                    Text(row.date.format(scheduleDateFormat), style = MaterialTheme.typography.labelLarge, color = cardInk)
                     row.shifts.forEach { shift ->
                         Text(shift.label, color = (shiftColor(shift.kind) ?: ThemeState.palette.textPrimary)
                             .readableOn(GroupedCard), style = MaterialTheme.typography.bodyMedium)

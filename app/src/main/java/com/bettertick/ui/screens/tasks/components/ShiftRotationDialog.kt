@@ -27,6 +27,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -87,7 +88,7 @@ fun ShiftRotationDialog(
 ) {
     // Use a saved list of strings and replace it on edit so rotation preserves empty slots too.
     var slots by rememberSaveable(detection) {
-        mutableStateOf(ArrayList(detection.pattern.ifEmpty { shiftPresets.values.first() }))
+        mutableStateOf<List<String>>(ArrayList(detection.pattern.ifEmpty { shiftPresets.values.first() }))
     }
     var repeatEnd by rememberSaveable(detection) { mutableStateOf(ShiftRepeatEnd.Forever) }
     var customEndKey by rememberSaveable(detection) { mutableStateOf<String?>(null) }
@@ -244,7 +245,10 @@ private fun SlotRow(
                 }
             }
         }
-        IconButton(enabled = canRemove, onClick = onRemove) {
+        IconButton(
+            enabled = canRemove, onClick = onRemove,
+            colors = IconButtonDefaults.iconButtonColors(contentColor = TextPrimary.readableOn(DarkSurface))
+        ) {
             Icon(Icons.Default.Close, "${index + 1}일차 삭제", Modifier.size(20.dp))
         }
     }

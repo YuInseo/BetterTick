@@ -12,6 +12,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -285,6 +287,61 @@ class EditorImeRegressionTest {
                 displayName.value = ""
             }
             compose.onNodeWithText("내 계정").performScrollTo().assertIsDisplayed()
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(oldName, oldAccent, oldDark)
+                ThemeState.updateFollowSystemDark(oldFollow)
+                ThemeState.applyStyleSkin(oldSkin)
+            }
+        }
+    }
+
+    @Test fun workplaceLabelsRemainReadableOnLightAndDarkSurfaces() {
+        val oldSkin = ThemeState.styleSkin
+        val oldDark = ThemeState.darkTheme
+        val oldFollow = ThemeState.followSystemDark
+        val oldName = ThemeState.themeName
+        val oldAccent = ThemeState.colorThemeAccent
+        val day = LocalDate.of(2026, 12, 1)
+        val company = com.bettertick.ui.screens.tasks.Workplace("contrast", "달빛 출판사", day)
+        val tasks = com.bettertick.data.model.buildShiftTasks(
+            day, listOf("주간", "야간", "비번", "휴무"), day, null, emptyMap(), emptyMap()
+        )
+        // Inspect the rendered ink and background, including any inherited content colour.
+        fun checkInk(node: SemanticsNodeInteraction, label: String, minimum: Float) {
+            val pixels = node.performScrollTo().assertIsDisplayed().captureToImage().toPixelMap()
+            var darkest = 1f
+            var brightest = 0f
+            for (y in 0 until pixels.height) for (x in 0 until pixels.width) {
+                val light = pixels[x, y].luminance()
+                darkest = minOf(darkest, light)
+                brightest = maxOf(brightest, light)
+            }
+            val contrast = (brightest + .05f) / (darkest + .05f)
+            assertTrue("$label contrast was $contrast", contrast >= minimum)
+        }
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyStyleSkin(StyleSkin.CLASSIC)
+                ThemeState.applyTheme("어둠", TickBlue, true)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    com.bettertick.ui.screens.more.WorkplaceScheduleScreen(
+                        company, listOf(company), tasks, onBack = {}, onRegister = null, today = day
+                    )
+                }
+            }
+            for (dark in listOf(true, false)) {
+                compose.runOnIdle { ThemeState.applyTheme(if (dark) "어둠" else "기본값", TickBlue, dark) }
+                checkInk(compose.onNodeWithText(company.name), company.name, 4.5f)
+                capture(if (dark) "roster_dark" else "roster_light")
+                checkInk(compose.onNodeWithContentDescription("다음 달"), "다음 달", 3f)
+                for (label in listOf("2026년 12월", "전체 일정 · 31일", "근무표 복사", "12월 1일 화요일")) {
+                    checkInk(compose.onNodeWithText(label, useUnmergedTree = true), label, 4.5f)
+                }
+            }
         } finally {
             compose.runOnUiThread {
                 ThemeState.applyTheme(oldName, oldAccent, oldDark)
