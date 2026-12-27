@@ -1171,6 +1171,69 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun movingOneShiftTransfersHalfDayLeaveWithoutDoubleChargingEitherYear() {
+        val date = LocalDate.of(2026, 12, 31)
+        val nextYear = date.plusDays(1)
+        val priorShift = date.minusWeeks(1)
+        val context = compose.activity.applicationContext
+        val prefs = com.bettertick.ui.screens.tasks.LeavePrefs
+        prefs.init(context)
+        val originalWorkplace = prefs.editingId
+        val workplace = prefs.addWorkplace("휴가 이동 테스트", date.withDayOfYear(1), null)
+        val options = FirebaseOptions.Builder().setProjectId("demo-leave-move")
+            .setApplicationId("1:123456789:android:1234567890abcdef").setApiKey("demo-only").build()
+        val app = FirebaseApp.initializeApp(context, options, "leave-move-test")
+        val db = FirebaseFirestore.getInstance(app)
+        try {
+            prefs.selectEditing(workplace.id)
+            prefs.updateQuota("연차", 10)
+            prefs.updateCarry("연차", date, true)
+            db.useEmulator("127.0.0.1", 8080)
+            runBlocking {
+                withTimeout(15_000) {
+                    db.disableNetwork().await()
+                    val due = priorShift.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant()
+                    val root = Task("shift", title = "주간",
+                        dueDate = com.google.firebase.Timestamp(java.util.Date.from(due)),
+                        repeatRule = "WEEKLY:THURSDAY", durationMinutes = 480,
+                        leaves = mapOf(priorShift.toString() to "후병가", date.toString() to "전반차"))
+                    for ((suffix, destination) in listOf(
+                        "same-year" to date.minusDays(1), "new-year" to nextYear
+                    )) {
+                        val tasks = db.collection("tasks-$suffix")
+                        val source = tasks.document(root.id)
+                        source.putOverlayTask(root)
+                        val before = prefs.countUsage(listOf(root))
+                        assertEquals(0.5, prefs.used("연차", date, before), 0.0)
+                        assertEquals(0.0, prefs.used("연차", nextYear, before), 0.0)
+                        assertEquals(9.5, prefs.carriedIn("연차", nextYear, before), 0.0)
+
+                        assertTrue(tasks.moveScheduledDay(root, date, destination) { emptyList() })
+                        val saved = tasks.get(Source.CACHE).await().toObjects(Task::class.java)
+                        assertEquals(2, saved.size)
+                        val original = saved.single { it.id == root.id }
+                        val copy = saved.single { it.id != root.id }
+                        val after = prefs.countUsage(saved)
+                        val acrossYears = destination == nextYear
+                        assertEquals(if (acrossYears) 0.0 else 0.5, prefs.used("연차", date, after), 0.0)
+                        assertEquals(if (acrossYears) 0.5 else 0.0, prefs.used("연차", nextYear, after), 0.0)
+                        assertEquals(if (acrossYears) 10.0 else 9.5, prefs.carriedIn("연차", nextYear, after), 0.0)
+                        assertEquals(0.5, prefs.used("병가", priorShift, after), 0.0)
+                        assertEquals(listOf(date.toString()), original.exceptions)
+                        assertEquals(mapOf(priorShift.toString() to "후병가"), original.leaves)
+                        assertEquals(mapOf(destination.toString() to "전반차"), copy.leaves)
+                        assertFalse(tasks.moveScheduledDay(original, date, destination) { emptyList() })
+                    }
+                }
+            }
+        } finally {
+            prefs.deleteWorkplace(workplace.id)
+            prefs.selectEditing(originalWorkplace)
+            runBlocking { db.terminate().await(); db.clearPersistence().await() }
+            app.delete()
+        }
+    }
+
     @Test fun calendarQuickAddIgnoresThePreviousBoardAndRespectsTheSelectedDay() {
         val board = TaskList("work", "업무", viewType = "kanban", kanbanColumns = listOf("검토"))
         val filter = TaskFilter.ByList(board.id, board.name)

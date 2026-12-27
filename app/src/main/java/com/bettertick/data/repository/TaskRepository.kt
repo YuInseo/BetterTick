@@ -13,6 +13,8 @@ import com.bettertick.data.model.commonNoteText
 import com.bettertick.data.model.noteAttachments
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FieldPath
+import com.google.firebase.firestore.FieldValue
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -655,10 +657,16 @@ internal suspend fun CollectionReference.moveScheduledDay(
             memos = blocks, notes = blocks.commonNoteText(), attachments = blocks.noteAttachments(),
             dayNotes = emptyMap()
         )
-        batch.update(document(task.id), mapOf(
-            "exceptions" to com.google.firebase.firestore.FieldValue.arrayUnion(source),
-            "updatedAt" to now
-        ))
+        val original = document(task.id)
+        // The leave ledger deliberately reads dated entries even on exceptions.
+        // Transfer just this day's leave in the same offline-capable batch.
+        val exceptions = FieldValue.arrayUnion(source)
+        if (source in task.leaves) {
+            batch.update(original, FieldPath.of("leaves", source), FieldValue.delete(),
+                FieldPath.of("exceptions"), exceptions, FieldPath.of("updatedAt"), now)
+        } else {
+            batch.update(original, mapOf("exceptions" to exceptions, "updatedAt" to now))
+        }
         batch.set(copy, detached)
         children(task.id).filter { it.occursOn(from) }.forEach { move(it, copy.id) }
     }
