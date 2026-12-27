@@ -2705,6 +2705,8 @@ class EditorImeRegressionTest {
                 }, onRemove = {})
             }
         }
+        compose.onNodeWithContentDescription("사진 보기 옵션").performClick()
+        compose.onNodeWithText("날짜별로 보기").performClick()
         compose.onNodeWithText("2026년 12월").assertIsDisplayed()
         compose.onNodeWithText("12월 27일 일요일").assertIsDisplayed()
         compose.onNodeWithText("12월 26일 토요일").assertIsDisplayed()
@@ -2722,6 +2724,49 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("3 / 3").assertIsDisplayed()
         compose.onNodeWithContentDescription("닫기").performClick()
         larger.assertIsDisplayed()
+    }
+
+    @Test fun denseGallerySearchAlbumAndViewerUseTheSameFilteredOrder() {
+        val day = LocalDate.of(2026, 12, 27)
+        val group = PhotoGroup("walk", day, "1", GroupDetails("겨울 산책", "눈 오는 밤", "walk"))
+        val a = CalendarPhoto("one", day, "1", "첫눈", group.id)
+        val b = CalendarPhoto("two", day, "1", "카페")
+        val earlier = day.minusMonths(1)
+        val c = CalendarPhoto("older", earlier, "1", "도서관")
+        val resources = listOf(com.bettertick.R.drawable.skin_peach_kitten, com.bettertick.R.drawable.skin_moon_bunny,
+            com.bettertick.R.drawable.skin_garden_bear)
+        val album = CalendarAlbum(mapOf(earlier to listOf(c), day to (listOf(a, b) +
+            (1..12).map { CalendarPhoto("sample-$it", day, "1") })),
+            { photo -> resources[photo.id.hashCode().and(0x7fffffff) % resources.size] }, mapOf(group.id to group)) { _, _ -> }
+        compose.setContent {
+            BetterTickTheme {
+                CalendarGallery(album, true, null, null, {}, {}, editsFor = {
+                    PhotoEdits(emptyList(), null, null, { _, _, _, _ -> }, { _, _, _ -> },
+                        { _, _ -> }, { _, _, _ -> })
+                }, onRemove = {})
+            }
+        }
+        compose.onNodeWithText("2026년 12월").assertIsDisplayed()
+        val first = compose.onNodeWithContentDescription("12월 27일 사진 1 크게 보기").assertIsDisplayed()
+        val second = compose.onNodeWithContentDescription("12월 27일 사진 2 크게 보기").assertIsDisplayed()
+        assertEquals(first.fetchSemanticsNode().boundsInRoot.width, second.fetchSemanticsNode().boundsInRoot.width, 1f)
+        capture("gallery_mosaic")
+        compose.onNodeWithText("앨범").assertIsDisplayed().performClick()
+        compose.onNodeWithText("사진 그룹").assertIsDisplayed()
+        compose.onNodeWithText("겨울 산책").assertIsDisplayed().performClick()
+        second.assertDoesNotExist()
+        first.performClick()
+        compose.onNodeWithText("1 / 1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("닫기").performClick()
+        compose.onNodeWithText("사진").performClick()
+        compose.onNodeWithContentDescription("사진 검색").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("카페")
+        first.assertDoesNotExist()
+        second.assertIsDisplayed().performClick()
+        compose.onNodeWithText("1 / 1").assertIsDisplayed()
+        compose.onNodeWithContentDescription("닫기").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("없는 검색어")
+        compose.onNodeWithText("검색 결과가 없어요").assertIsDisplayed()
     }
 
     @Test fun galleryOrdersCalendarDaysAndEditsOnlyTheVisibleDaysGroups() {
