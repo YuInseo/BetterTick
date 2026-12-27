@@ -71,10 +71,12 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bettertick.data.model.Tag
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.showOnSchedule
 import com.bettertick.data.model.withLeaveToggled
 import com.bettertick.data.model.isPastShift
 import kotlin.math.roundToInt
 import com.bettertick.ui.screens.calendar.components.WeekTimelineView
+import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.screens.tasks.components.KanbanView
 import com.bettertick.ui.screens.tasks.components.MoveTaskListSheet
 import com.bettertick.ui.screens.tasks.components.movedToList
@@ -141,8 +143,9 @@ fun TasksScreen(
     }
 
     val today = LocalDate.now()
-    val entries = remember(sourceTasks, currentFilter, today) {
-        sourceTasks.associate { it.id to currentFilter.entryFor(it, today) }
+    val showRotation = CalendarPrefs.showTaskRotation
+    val entries = remember(sourceTasks, currentFilter, today, showRotation) {
+        sourceTasks.mapNotNull { currentFilter.entryFor(it, today, showRotation) }.associateBy { it.source.id }
     }
     val tasks = remember(entries) { entries.values.map { it.display } }
     // Compute the five filtered buckets only when `tasks` changes, not on every
@@ -219,11 +222,15 @@ fun TasksScreen(
     // 목록 ⋮ menu state
     var showListMenu by remember { mutableStateOf(false) }
     var showGroupSort by remember { mutableStateOf(false) }
-    var selectionMode by remember { mutableStateOf(false) }
-    val selectedIds = remember { androidx.compose.runtime.mutableStateListOf<String>() }
-    var batchDatePicker by remember { mutableStateOf(false) }
-    var batchMove by remember { mutableStateOf(false) }
-    var batchDeleteConfirm by remember { mutableStateOf(false) }
+    var selectionMode by remember(currentFilter, showRotation) { mutableStateOf(false) }
+    val selectedIds = remember(currentFilter, showRotation) { androidx.compose.runtime.mutableStateListOf<String>() }
+    var batchDatePicker by remember(currentFilter, showRotation) { mutableStateOf(false) }
+    var batchMove by remember(currentFilter, showRotation) { mutableStateOf(false) }
+    var batchDeleteConfirm by remember(currentFilter, showRotation) { mutableStateOf(false) }
+    // Sync can turn a selected row into a hidden rotation without changing the filter.
+    // Every bulk action resolves only visible, original records, never projected dates.
+    val selectedTasks = selectedIds.mapNotNull { entries[it]?.source }
+    LaunchedEffect(entries) { selectedIds.retainAll(entries.keys) }
     val groupExpanded = remember { mutableStateMapOf<String, Boolean>() }
     val context = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.runtime.DisposableEffect(selectionMode) {
@@ -334,6 +341,7 @@ fun TasksScreen(
             WeekTimelineView(
                 weekDates = weekDates,
                 allTasks = sourceTasks,
+                occurrenceFilter = { task, day -> task.showOnSchedule(day, showRotation) },
                 today = today,
                 selectedDate = selectedDate,
                 onDateSelected = { selectedDate = it },
@@ -359,7 +367,7 @@ fun TasksScreen(
             if (activeList != null) {
                 KanbanView(
                     list = activeList,
-                    tasks = sourceTasks,
+                    tasks = remember(entries) { entries.values.map { it.source } },
                     listNameById = { id -> lists.firstOrNull { it.id == id }?.name ?: "기본함" },
                     selectedColumn = selectedColumn,
                     onColumnSelected = { viewModel.setSelectedKanbanColumn(it) },
@@ -502,7 +510,6 @@ fun TasksScreen(
         }
 
         if (selectionMode) {
-            val selectedTasks = sourceTasks.filter { it.id in selectedIds }
             BatchActionBar(
                 enabled = selectedTasks.isNotEmpty(),
                 onComplete = {
@@ -531,12 +538,12 @@ fun TasksScreen(
             initialDate = LocalDate.now(),
             onDismiss = { batchDatePicker = false },
             onDelete = {
-                sourceTasks.filter { it.id in selectedIds }.forEach { viewModel.updateTask(it.copy(dueDate = null)) }
+                selectedTasks.forEach { viewModel.updateTask(it.copy(dueDate = null)) }
                 batchDatePicker = false
                 exitSelection()
             },
             onConfirm = { d, _, _, _, _ ->
-                sourceTasks.filter { it.id in selectedIds }.forEach { viewModel.updateTask(it.copy(dueDate = rescheduleTo(it, d))) }
+                selectedTasks.forEach { viewModel.updateTask(it.copy(dueDate = rescheduleTo(it, d))) }
                 batchDatePicker = false
                 exitSelection()
             }
@@ -544,7 +551,7 @@ fun TasksScreen(
     }
 
     if (batchMove) {
-        val selected = sourceTasks.filter { it.id in selectedIds }
+        val selected = selectedTasks
         MoveTaskListSheet(
             lists = lists,
             currentListId = selected.map { it.listId }.distinct().singleOrNull(),
@@ -559,7 +566,7 @@ fun TasksScreen(
     }
 
     if (batchDeleteConfirm) {
-        val selected = sourceTasks.filter { it.id in selectedIds }
+        val selected = selectedTasks
         val hasSeries = selected.any { !it.repeatRule.isNullOrBlank() }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { batchDeleteConfirm = false },

@@ -20,6 +20,7 @@ import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.CircleShape
+import com.bettertick.ui.theme.DiaryStamp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
@@ -380,6 +381,8 @@ private fun CalendarWeekRow(
 
 private const val MAX_CHIPS_PER_DAY = 3
 
+private val RoomyDateBadge = RoundedCornerShape(10.dp)
+
 @androidx.compose.runtime.Immutable
 internal data class BorderEdges(
     val top: Boolean,
@@ -424,7 +427,6 @@ private fun DayCell(
     modifier: Modifier = Modifier
 ) {
     val cozy = ThemeState.styleSkin.isCozy
-    val badgeShape = if (cozy) RoundedCornerShape(10.dp) else CircleShape
     val focus = ThemeState.palette.focusAccent
     val palette = ThemeState.palette
     val primary = MaterialTheme.colorScheme.primary
@@ -464,6 +466,12 @@ private fun DayCell(
         // Keep the same badge box in both states so the day cell
         // never shifts when the "4월" chip appears — only the text swaps.
         val count = LocalCalendarAlbum.current?.byDay?.get(date)?.size ?: 0
+        // Keep the wider shoulders around enlarged digits and the photo corner.
+        val badgeShape = when {
+            !cozy -> CircleShape
+            count > 0 || LocalDensity.current.fontScale > 1.25f -> RoomyDateBadge
+            else -> DiaryStamp
+        }
         val markerSize = when {
             count == 0 -> 0.dp
             LocalDensity.current.fontScale > 1.6f -> 10.dp

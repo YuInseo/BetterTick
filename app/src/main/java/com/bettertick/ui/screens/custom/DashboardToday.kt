@@ -14,8 +14,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.border
+import com.bettertick.ui.theme.DiaryStamp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -55,6 +61,26 @@ internal fun dashboardShiftIcon(code: String?) = when (code) {
     else -> Icons.Outlined.Add
 }
 
+/** A paper edge and two small marks around the existing shift glyph, with no extra tap targets. */
+private fun Modifier.shiftSticker(fill: Color, rim: Color, accent: Color) =
+    background(fill, DiaryStamp).border(1.25.dp, rim, DiaryStamp).drawWithCache {
+        val side = size.minDimension
+        val sparkle = Path().apply {
+            val x = side * .9f
+            val y = side * .1f
+            moveTo(x, 0f)
+            quadraticBezierTo(x, y, x + side * .08f, y)
+            quadraticBezierTo(x, y, x, y * 2)
+            quadraticBezierTo(x, y, x - side * .08f, y)
+            quadraticBezierTo(x, y, x, 0f)
+            close()
+        }
+        onDrawBehind {
+            drawPath(sparkle, accent)
+            drawCircle(accent, side * .035f, Offset(side * .1f, side * .9f))
+        }
+    }
+
 /** The top row always opens today. Upcoming shifts are independent tap targets. */
 @Composable
 internal fun DashboardToday(
@@ -81,8 +107,12 @@ internal fun DashboardToday(
     val action = if (shift == null) "오늘 근무 등록" else "오늘 근무와 휴가 변경"
     val icon: @Composable () -> Unit = {
         val bg = tint.copy(alpha = if (palette.isDark) .16f else .12f).compositeOver(wash)
-        Box(Modifier.size(if (stacked) 40.dp else 52.dp).background(bg, CircleShape),
-            contentAlignment = Alignment.Center) {
+        val size = Modifier.size(if (stacked) 40.dp else 52.dp)
+        val badge = if (ThemeState.styleSkin.isCozy) {
+            val rim = if (palette.isDark) palette.textPrimary.copy(alpha = .4f) else palette.card
+            size.shiftSticker(bg, rim, ThemeState.accentColor.copy(alpha = .78f))
+        } else size.background(bg, CircleShape)
+        Box(badge, contentAlignment = Alignment.Center) {
             Icon(glyph, null, modifier = Modifier.size(if (stacked) 24.dp else 28.dp), tint = tint.readableOn(bg, 3.2f))
         }
     }

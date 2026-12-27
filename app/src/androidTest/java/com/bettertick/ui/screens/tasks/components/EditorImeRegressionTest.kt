@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
 import com.bettertick.ui.screens.calendar.components.TaskDateLookup
+import com.bettertick.ui.screens.calendar.CalendarPrefs
 import com.bettertick.ui.screens.calendar.MonthWithAgenda
 import com.bettertick.ui.screens.calendar.photos.DaydriftUsage
 import com.bettertick.ui.screens.calendar.photos.DriveStorage
@@ -759,6 +760,76 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("+2").assertIsDisplayed()
         compose.onNodeWithText("청소").assertDoesNotExist()
         capture("worker_calendar")
+    }
+
+    @Test fun rotationSurfacesPersistIndependentlyAndWorkerKeepsTheOriginal() {
+        val ctx = compose.activity.applicationContext
+        val skin = ThemeState.styleSkin
+        val prefs = CalendarPrefs
+        val setters = listOf(prefs::updateShowRotation, prefs::updateShowTaskRotation,
+            prefs::updateShowWeeklyRotation, prefs::updateShowReminderRotation)
+        fun flags() = listOf(prefs.showRotation, prefs.showTaskRotation, prefs.showWeeklyRotation, prefs.showReminderRotation)
+        val before = flags()
+        val first = LocalDate.of(2034, 4, 30)
+        val week = (0L..6L).map(first::plusDays)
+        val day = week[3]
+        val shift = dashboardShiftDraft(null, day, "야", null).copy(id = "duty")
+        val work = DashBlock(type = DashBlockType.WEEK_SHIFTS)
+        val tab = CustomTab("demo", "근무자용", "work", listOf(work))
+        val plans = listOf("운동", "독서", "산책").mapIndexed { i, title -> shift.copy(id = "p$i", title = title) }
+        val tasks = plans + shift
+        try {
+            compose.runOnUiThread {
+                ThemeState.applyStyleSkin(StyleSkin.PEACH)
+                setters.forEach { it(false) }
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    val visible = tasks.filter { prefs.passesFilter(it, day) }
+                    val lookup = TaskDateLookup(mapOf(day to prefs.applyDayOrder(day, visible)))
+                    Column(Modifier.fillMaxSize().background(com.bettertick.ui.theme.GroupedBackground).statusBarsPadding()) {
+                        CustomTabHeader(tab, false, {}, {})
+                        DashboardRosterBlock(work, day, tasks, {}, {}) {}
+                        WeekRow(week, 0, listOf(week), first, day, lookup, {})
+                    }
+                }
+            }
+            fun row(name: String) = compose.onNodeWithTag("rotation-$name")
+            fun roster() = compose.onNodeWithTag("work-week-$day").assertContentDescriptionContains("야간", substring = true)
+            roster()
+            compose.onNodeWithText("야간", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithText("산책", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithContentDescription("주야비휴 표시 설정").performClick()
+            row("calendar").assertIsOff()
+            row("tasks").assertIsOff()
+            row("weekly").assertIsOff().performClick().assertIsOn()
+            row("reminder").assertIsOff()
+            compose.waitForIdle()
+            capture("rotation_options")
+            row("calendar").performClick()
+            row("tasks").performClick()
+            row("reminder").performClick()
+            row("weekly").performClick()
+            compose.runOnIdle {
+                prefs.init(ctx)
+                assertEquals(listOf(true, true, false, true), flags())
+            }
+            compose.onNodeWithText("완료").performClick()
+            roster()
+            compose.onNodeWithText("야간", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("+1").assertIsDisplayed()
+            compose.runOnUiThread { prefs.updateShowRotation(false) }
+            compose.onNodeWithText("+1").assertDoesNotExist()
+            compose.onNodeWithText("산책", useUnmergedTree = true).assertIsDisplayed()
+            roster()
+            compose.waitForIdle()
+            capture("rotation_worker_only")
+        } finally {
+            compose.runOnUiThread {
+                setters.forEachIndexed { index, change -> change(before[index]) }
+                ThemeState.applyStyleSkin(skin)
+            }
+        }
     }
 
     @Test fun reopeningLeaveShowsStoredAllowancesAndLiveDatesWithoutWritingThemBack() {
@@ -2389,6 +2460,8 @@ class EditorImeRegressionTest {
 
     @Test fun shiftChipsStayOnTheRightDayInBothWidgetSizesAndTheWeeklyCalendar() {
         val activity = compose.activity
+        val oldWeekly = CalendarPrefs.showWeeklyRotation
+        val oldReminder = CalendarPrefs.showReminderRotation
         val density = activity.resources.displayMetrics.density
         val cache = com.bettertick.widget.WidgetServiceLocator
         val oldTasks = cache.tasksCache.value
@@ -2409,10 +2482,14 @@ class EditorImeRegressionTest {
             else task("shift-$i", title, day)
         }
         try {
+            compose.runOnUiThread {
+                CalendarPrefs.updateShowWeeklyRotation(true)
+                CalendarPrefs.updateShowReminderRotation(true)
+            }
             cache.publishLists(listOf(TaskList("test-work", "근무")))
             cache.publishTasks(plain + shifts)
             val sizes = listOf(360 to 300, 250 to 110, 360 to 190)
-            val views = runBlocking {
+            fun render() = runBlocking {
                 withTimeout(30_000) {
                     sizes.map { (width, height) ->
                         val widget = if (height == 190) com.bettertick.widget.calendar.WeeklyCalendarWidget()
@@ -2424,6 +2501,7 @@ class EditorImeRegressionTest {
                     }
                 }
             }
+            val views = render()
             val hosts = compose.runOnUiThread {
                 val column = android.widget.LinearLayout(activity).apply {
                     orientation = android.widget.LinearLayout.VERTICAL
@@ -2465,7 +2543,28 @@ class EditorImeRegressionTest {
                     }
                 }
             }
+            compose.runOnUiThread {
+                CalendarPrefs.updateShowWeeklyRotation(false)
+                CalendarPrefs.updateShowReminderRotation(false)
+            }
+            val hidden = render()
+            compose.runOnUiThread {
+                hosts.forEachIndexed { index, host ->
+                    host.removeAllViews()
+                    host.addView(hidden[index].apply(activity, host))
+                    val labels = host.descendants.filterIsInstance<android.widget.TextView>()
+                        .map { it.text.toString() }.toList()
+                    assertFalse(labels.any { it in expected || it in listOf("주간", "야간", "비번", "휴무") })
+                }
+            }
+            instrumentation.waitForIdleSync()
+            compose.waitUntil(5_000) { compose.runOnUiThread { hosts.all { it.isLaidOut } } }
+            capture("widgets_without_rotation")
         } finally {
+            compose.runOnUiThread {
+                CalendarPrefs.updateShowWeeklyRotation(oldWeekly)
+                CalendarPrefs.updateShowReminderRotation(oldReminder)
+            }
             cache.publishTasks(oldTasks)
             cache.publishLists(oldLists)
         }
@@ -4358,6 +4457,88 @@ class EditorImeRegressionTest {
         }
     }
 
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+    @Test fun diaryStampsKeepDateAndTabControlsAccessibleAcrossSkins() {
+        val month = java.time.YearMonth.of(2031, 6)
+        val weeks = (0L..34L).map(month.atDay(1)::plusDays).chunked(7)
+        val entries = mapOf(2 to "책방", 5 to "수영", 9 to "장보기", 14 to "전시회", 17 to "산책",
+            20 to "요가", 22 to "피크닉", 25 to "독서", 26 to "운동", 28 to "영화")
+        val lookup = TaskDateLookup(entries.entries.associate { (number, title) ->
+            val day = month.atDay(number)
+            day to listOf(Task(id = "plan-$number", title = title,
+                dueDate = Timestamp(Date.from(day.atStartOfDay(ZoneId.systemDefault()).toInstant()))))
+        })
+        val tabs = listOf("할 일" to BottomNavItem.Tasks.icon, "달력" to BottomNavItem.Calendar.icon,
+            "일기" to BottomNavItem.Diary.icon, "근무자용" to com.bettertick.ui.screens.custom.customTabIcon("work"),
+            "설정" to BottomNavItem.More.icon)
+        var tabTapped = ""
+        val selected = mutableStateOf(month.atDay(17))
+        val today = month.atDay(8)
+        val skin = ThemeState.styleSkin
+        val dark = ThemeState.darkTheme
+        val follow = ThemeState.followSystemDark
+        val theme = ThemeState.themeName
+        val accent = ThemeState.colorThemeAccent
+        try {
+            compose.runOnUiThread {
+                ThemeState.updateFollowSystemDark(false)
+                ThemeState.applyTheme(ThemeState.DARK_THEME_NAME, TickBlue, true)
+                ThemeState.applyStyleSkin(StyleSkin.LAVENDER)
+            }
+            compose.setContent {
+                BetterTickTheme {
+                    Column(Modifier.fillMaxSize().background(ThemeState.palette.background)
+                        .statusBarsPadding().navigationBarsPadding()) {
+                        androidx.compose.material3.TopAppBar(
+                            modifier = Modifier.skinHeader(),
+                            windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                            colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                            title = { PlannerTitle("${month.monthValue}월", year = month.year) },
+                            actions = {
+                                com.bettertick.ui.screens.calendar.CalendarHeaderActions(today, {}, {}, {})
+                            }
+                        )
+                        com.bettertick.ui.screens.calendar.components.CalendarWeekdays()
+                        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                            weeks.forEachIndexed { index, week ->
+                                WeekRow(week, index, weeks, today, selected.value, lookup, { selected.value = it },
+                                    height = 96.dp)
+                            }
+                        }
+                        androidx.compose.foundation.layout.Row(Modifier.fillMaxWidth().background(ThemeState.palette.surface)) {
+                            for ((label, icon) in tabs) {
+                                BottomNavTab(Modifier.weight(1f).testTag("planner-$label"), icon, label,
+                                    label == "달력", ThemeState.accentColor) { tabTapped = label }
+                            }
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithTag("planner-달력").assertIsSelected()
+            compose.onNodeWithText("17").assertIsSelected()
+            capture("planner_lavender")
+            compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.PEACH) }
+            compose.onNodeWithTag("planner-근무자용").assertIsNotSelected().performClick()
+            compose.runOnIdle { assertEquals("근무자용", tabTapped) }
+            compose.onNodeWithText("14").performClick().assertIsSelected()
+            capture("planner_peach_dark")
+            compose.runOnUiThread { ThemeState.applyTheme("진주색", TickBlue, false) }
+            compose.onNodeWithText("14").assertIsSelected()
+            capture("planner_peach_light")
+            compose.runOnUiThread { ThemeState.applyStyleSkin(StyleSkin.SAGE) }
+            compose.onNodeWithTag("planner-달력").assertIsSelected()
+            compose.onNodeWithText("8").performClick().assertIsSelected()
+            capture("planner_sage")
+        } finally {
+            compose.runOnUiThread {
+                ThemeState.applyTheme(theme, accent, dark)
+                ThemeState.applyStyleSkin(skin)
+                ThemeState.updateFollowSystemDark(follow)
+            }
+        }
+    }
+
     @Test fun monthSwipesFollowTheVisibleMonthAcrossNewYear() {
         val december = java.time.YearMonth.of(2026, 12)
         val months = (-3L..5L).map(december::plusMonths)
@@ -4784,6 +4965,7 @@ class EditorImeRegressionTest {
         val context = compose.activity.applicationContext
         val prefs = context.getSharedPreferences("calendar_view_prefs", 0)
         val oldFlag = prefs.getBoolean("rotation_only", false).takeIf { prefs.contains("rotation_only") }
+        val oldDisplay = prefs.getBoolean("show_rotation", false).takeIf { prefs.contains("show_rotation") }
         val oldHidden = prefs.getStringSet("hidden_lists", null)?.toSet()
         val oldTags = prefs.getStringSet("tag_filter", null)?.toSet()
         val calendar = com.bettertick.ui.screens.calendar.CalendarPrefs
@@ -4797,7 +4979,7 @@ class EditorImeRegressionTest {
             dayShifts = mapOf(last.toString() to "주"), leaves = mapOf(last.toString() to "전반차"))
         try {
             compose.runOnUiThread {
-                prefs.edit().putBoolean("rotation_only", true)
+                prefs.edit().putBoolean("rotation_only", true).remove("show_rotation")
                     .putStringSet("hidden_lists", setOf("hide"))
                     .putStringSet("tag_filter", setOf("keep")).commit()
                 calendar.init(context)
@@ -4805,6 +4987,10 @@ class EditorImeRegressionTest {
                 assertEquals(setOf("hide"), calendar.hiddenListIds)
                 assertEquals(setOf("keep"), calendar.tagFilter)
                 assertTrue(calendar.passesFilter(Task(title = "운동", tagIds = listOf("keep")), last))
+                assertFalse(calendar.showRotation)
+                assertFalse(calendar.passesFilter(legacy, last))
+                assertFalse(calendar.passesFilter(basic, last))
+                calendar.updateShowRotation(true)
                 assertFalse(calendar.passesFilter(basic.copy(listId = "hide"), last))
                 assertTrue(calendar.passesFilter(legacy, last))
                 assertTrue(calendar.passesFilter(basic, last))
@@ -4821,6 +5007,7 @@ class EditorImeRegressionTest {
             compose.runOnUiThread {
                 prefs.edit().apply {
                     if (oldFlag == null) remove("rotation_only") else putBoolean("rotation_only", oldFlag)
+                    if (oldDisplay == null) remove("show_rotation") else putBoolean("show_rotation", oldDisplay)
                     putStringSet("hidden_lists", oldHidden)
                     putStringSet("tag_filter", oldTags)
                 }.commit()
@@ -5050,7 +5237,7 @@ class EditorImeRegressionTest {
         field.performTextReplacement("고무장갑")
         compose.onNodeWithText("날짜별 메모 · 2026년 12월 13일").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(task.id to day.minusWeeks(1), opened) }
-        field.performTextReplacement("주말 운동")
+        field.performTextReplacement("주말")
         compose.onNodeWithText("주말 운동").assertIsDisplayed().performClick()
         compose.runOnIdle { assertEquals(task.id, regular) }
     }

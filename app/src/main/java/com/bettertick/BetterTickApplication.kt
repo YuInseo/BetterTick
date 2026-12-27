@@ -86,10 +86,13 @@ class BetterTickApplication : Application() {
         WidgetServiceLocator.init(taskRepository, habitRepository, focusRepository, listRepository)
         // Refresh inactive Glance sessions and the XML quick-add widget on a skin switch.
         // The initial emission also updates widgets already on the home screen after an upgrade.
-        snapshotFlow { Triple(ThemeState.styleSkin, ThemeState.isDark, ThemeState.accentColor) }
+        val skin = { Triple(ThemeState.styleSkin, ThemeState.isDark, ThemeState.accentColor) }
+        snapshotFlow { skin() to CalendarPrefs.showWeeklyRotation }
+            .onEach { runCatching { WeeklyCalendarWidget().updateAll(this@BetterTickApplication) } }
+            .launchIn(appScope)
+        snapshotFlow { skin() }
             .onEach {
                 val context = this@BetterTickApplication
-                runCatching { WeeklyCalendarWidget().updateAll(context) }
                 runCatching { DiaryWidget().updateAll(context) }
                 runCatching { FocusDistributionWidget().updateAll(context) }
                 runCatching {
@@ -100,7 +103,7 @@ class BetterTickApplication : Application() {
             }
             .launchIn(appScope)
         // Reordering writes calendar preferences without changing repository tasks.
-        snapshotFlow { CalendarPrefs.dayOrders to Triple(ThemeState.styleSkin, ThemeState.isDark, ThemeState.accentColor) }
+        snapshotFlow { Triple(CalendarPrefs.dayOrders, skin(), CalendarPrefs.showReminderRotation) }
             .onEach { runCatching { ReminderWidget().updateAll(this@BetterTickApplication) } }
             .launchIn(appScope)
         // Schedule periodic widget updates

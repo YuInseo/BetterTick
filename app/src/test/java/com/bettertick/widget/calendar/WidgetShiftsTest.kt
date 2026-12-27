@@ -13,6 +13,7 @@ import com.bettertick.ui.theme.TickBlue
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.workShiftColor
 import com.bettertick.ui.theme.workShiftDefault
+import com.bettertick.widget.WidgetServiceLocator.ReminderSettings
 import com.bettertick.widget.theme.WidgetPalette
 import com.google.firebase.Timestamp
 import java.time.LocalDate
@@ -59,7 +60,7 @@ class WidgetShiftsTest {
             start, start.plusDays(7), emptyMap(), emptyMap())
         val actual = (-1L..8L).map { offset ->
             val day = start.plusDays(offset)
-            weeklyWidgetTasks(series, day).singleOrNull()?.widgetShiftKind(day)
+            weeklyWidgetTasks(series, day, showRotation = true).singleOrNull()?.widgetShiftKind(day)
         }
         assertEquals(listOf(null, "주", "야", "비", "휴", "주", "야", "비", "휴", null), actual)
     }
@@ -83,14 +84,14 @@ class WidgetShiftsTest {
             completedDates = listOf(abandonedKey(start.plusDays(1)), start.plusDays(2).toString()))
         assertNull(duty.widgetShiftKind(start))
         assertNull(duty.widgetShiftKind(start.plusDays(1)))
-        for (offset in 0L..2L) assertTrue(weeklyWidgetTasks(listOf(duty), start.plusDays(offset)).isEmpty())
-        assertEquals("당직", weeklyWidgetTasks(listOf(duty), start.plusDays(3)).single().widgetShiftKind(start.plusDays(3)))
+        for (offset in 0L..2L) assertTrue(weeklyWidgetTasks(listOf(duty), start.plusDays(offset), false).isEmpty())
+        assertEquals("당직", weeklyWidgetTasks(listOf(duty), start.plusDays(3), false).single().widgetShiftKind(start.plusDays(3)))
     }
 
     @Test fun busyDayKeepsTheShiftAndFirstTwoTasksWithoutPromotingSubtasks() {
         val plain = listOf(task("운동"), task("독서"), task("야간").copy(parentId = "운동"))
         val duty = task("일근")
-        assertEquals(listOf(duty, plain[0], plain[1]), weeklyWidgetTasks(plain + duty, start))
+        assertEquals(listOf(duty, plain[0], plain[1]), weeklyWidgetTasks(plain + duty, start, showRotation = false))
         assertNull(plain.last().widgetShiftKind(start))
         assertNull(task("주").copy(dueDate = null).widgetShiftKind(start))
         assertNull(task("휴무일 계획").widgetShiftKind(start))
@@ -106,9 +107,52 @@ class WidgetShiftsTest {
                 dayShifts = mapOf(start.toString() to label))
             val busy = rows + switched
             assertEquals(code, reminderShiftKind(busy, start))
-            assertEquals(listOf(switched, duty, regular), weeklyWidgetTasks(busy, start))
+            assertEquals(listOf(switched, duty, regular), weeklyWidgetTasks(busy, start, showRotation = true))
+            assertEquals(listOf(duty, regular, rows.last()), weeklyWidgetTasks(busy, start, showRotation = false))
             assertEquals("당직", reminderShiftKind(rows + switched.copy(exceptions = listOf(start.toString())), start))
         }
+    }
+
+    @Test fun hidingRotationFreesAllThreeWeeklySlotsWithoutDroppingOrdinaryTasksAndChildren() {
+        val plans = listOf(task("휴무일 준비"), task("야간").copy(parentId = "work"), task("산책"))
+        for (label in listOf("주", "야간", "비번", "휴")) {
+            val shift = task(label).copy(id = "work")
+            val rows = plans + shift
+            assertEquals(plans, weeklyWidgetTasks(rows, start, showRotation = false))
+            assertEquals(listOf(shift) + plans.take(2), weeklyWidgetTasks(rows, start, showRotation = true))
+            assertEquals(plans + shift, rows)
+        }
+    }
+
+    @Test fun changingOneOccurrenceAffectsOnlyThatDatesReminderRowsAndChip() {
+        val tomorrow = start.plusDays(1)
+        val day = task("주간").copy(repeatRule = "DAILY", dayShifts = mapOf(tomorrow.toString() to "일근"))
+        val duty = task("당직").copy(repeatRule = "DAILY", dayShifts = mapOf(tomorrow.toString() to "휴무"))
+        val tasks = listOf(day, duty)
+        val now = widgetTasksOnDay(tasks, start, showRotation = false, showCompleted = true)
+        val next = widgetTasksOnDay(tasks, tomorrow, showRotation = false, showCompleted = true)
+        assertEquals(listOf(duty), now)
+        assertEquals("당직", reminderShiftKind(now, start))
+        assertEquals(listOf(day), next)
+        assertEquals("일근", reminderShiftKind(next, tomorrow))
+        assertEquals("휴", reminderShiftKind(widgetTasksOnDay(tasks, tomorrow, true, true), tomorrow))
+    }
+
+    @Test fun rotationOptInStillRespectsReminderFiltersAndPerDayCompletion() {
+        val settings = ReminderSettings(lists = setOf("work"), tags = setOf("team"), minPriority = 2, showCompleted = false)
+        val shift = task("야간").copy(listId = "work", tagIds = listOf("team"), priority = 2,
+            repeatRule = "DAILY", completedDates = listOf(start.toString()))
+        val tasks = listOf(shift, shift.copy(listId = "other"), shift.copy(tagIds = emptyList()), shift.copy(priority = 1))
+        val filtered = tasks.filter(settings::accepts)
+        val next = start.plusDays(1)
+        assertTrue(widgetTasksOnDay(filtered, start, true, settings.showCompleted).isEmpty())
+        assertTrue(widgetTasksOnDay(filtered, start, true, showCompleted = true).single().isCompleted)
+        val hidden = widgetTasksOnDay(filtered, next, false, settings.showCompleted)
+        assertTrue(hidden.isEmpty())
+        assertNull(reminderShiftKind(hidden, next))
+        val shown = widgetTasksOnDay(filtered, next, true, settings.showCompleted)
+        assertEquals(listOf(shift), shown)
+        assertEquals("야", reminderShiftKind(shown, next))
     }
 
     @Test fun allSixShiftTintsAreDistinctAndFollowTheWidgetsOwnSurface() {

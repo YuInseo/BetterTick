@@ -118,6 +118,9 @@ import com.bettertick.data.model.shiftKindOn
 import com.bettertick.data.model.shiftKindName
 import com.bettertick.data.model.shiftKind
 import com.bettertick.ui.theme.readableOn
+import com.bettertick.ui.theme.PlannerTitle
+import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.skinHeader
 import com.bettertick.ui.screens.tasks.HabitTodayItem
 import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.screens.tasks.MoneyPrefs
@@ -464,23 +467,38 @@ fun CustomTabScreen(
 
 @Composable
 internal fun CustomTabHeader(tab: CustomTab, editing: Boolean, onEditing: (Boolean) -> Unit, onPeriod: () -> Unit) {
+    var showRotationSheet by rememberSaveable(tab.id) { mutableStateOf(false) }
+    if (showRotationSheet) com.bettertick.ui.screens.calendar.RotationVisibilitySheet { showRotationSheet = false }
+    val cozy = ThemeState.styleSkin.isCozy
+    val header = if (cozy) ThemeState.palette.surfaceVariant else GroupedBackground
+    val action = TextSecondary.readableOn(header)
+    val accent = ThemeState.accentColor.readableOn(header)
+    val roster = tab.blocks.any { it.type == DashBlockType.WEEK_SHIFTS }
     Row(
-        Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 8.dp),
+        Modifier.fillMaxWidth().padding(bottom = if (cozy) 12.dp else 0.dp)
+            .skinHeader().height(if (cozy) 64.dp else 56.dp)
+            .padding(start = 20.dp, end = 8.dp, bottom = if (cozy) 6.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(customTabIcon(tab.icon), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(tab.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+        if (!cozy || !roster || tab.icon != "work") {
+            Icon(customTabIcon(tab.icon), null, tint = accent, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(10.dp))
+        }
+        if (cozy) PlannerTitle(tab.name, Modifier.weight(1f))
+        else Text(tab.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f))
         if (editing) {
-            TextButton(onClick = { onEditing(false) }) { Text("완료", fontWeight = FontWeight.SemiBold) }
+            TextButton(onClick = { onEditing(false) }) { Text("완료", color = accent, fontWeight = FontWeight.SemiBold) }
         } else {
-            if (tab.blocks.any { it.type == DashBlockType.WEEK_SHIFTS }) {
-                DashboardPeriodButton(onPeriod)
+            if (roster) {
+                DashboardPeriodButton(onPeriod, accent)
+                IconButton(onClick = { showRotationSheet = true }) {
+                    Icon(Icons.Outlined.Tune, "주야비휴 표시 설정", tint = action)
+                }
             }
             IconButton(onClick = { onEditing(true) }) {
-                Icon(Icons.Outlined.Edit, "편집", tint = TextSecondary)
+                Icon(Icons.Outlined.Edit, "편집", tint = action)
             }
         }
     }

@@ -96,6 +96,8 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.bettertick.data.model.Task
+import com.bettertick.data.model.showOnSchedule
+import androidx.compose.material.icons.outlined.Visibility
 import com.bettertick.ui.screens.tasks.components.TaskDetailSheet
 import com.bettertick.ui.screens.calendar.components.ActiveDrag
 import com.bettertick.ui.screens.calendar.components.ListCalendarView
@@ -222,21 +224,22 @@ fun CalendarScreen(
             kotlinx.coroutines.delay(java.time.Duration.between(now, midnight).toMillis().coerceAtLeast(1L))
         }
     }
+    val showRotation = CalendarPrefs.showRotation
     val filterKey = listOf<Any>(
-        CalendarPrefs.showCompleted, CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter
+        CalendarPrefs.showCompleted, CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter, showRotation
     )
     val repeatCycles = CalendarPrefs.showRepeatCycles
     val checkItems = CalendarPrefs.showCheckItems
     // The "current cycle" of each recurring task: its first occurrence from
     // today on (or its last one when the series has ended). Used when
     // 반복 주기 표시 is off so a repeat shows up once instead of every day.
-    val currentCycle: Map<String, java.time.LocalDate> = remember(tasksByDate, todayDate, repeatCycles) {
+    val currentCycle: Map<String, java.time.LocalDate> = remember(tasksByDate, todayDate, repeatCycles, showRotation) {
         if (repeatCycles) return@remember emptyMap()
         val next = mutableMapOf<String, java.time.LocalDate>()
         val last = mutableMapOf<String, java.time.LocalDate>()
         tasksByDate.keys.sorted().forEach { d ->
             tasksByDate[d].orEmpty().forEach { t ->
-                if (!t.repeatRule.isNullOrBlank()) {
+                if (!t.repeatRule.isNullOrBlank() && t.showOnSchedule(d, showRotation)) {
                     if (!d.isBefore(todayDate) && t.id !in next) next[t.id] = d
                     last[t.id] = d
                 }
@@ -247,8 +250,8 @@ fun CalendarScreen(
     }
     val occurrenceFilter: (Task, java.time.LocalDate) -> Boolean = remember(currentCycle, repeatCycles, filterKey) {
         { t, d ->
-            repeatCycles || t.repeatRule.isNullOrBlank() ||
-                (currentCycle[parentTaskId(t.id)]?.let { it == d } ?: true)
+            t.showOnSchedule(d, showRotation) && (repeatCycles || t.repeatRule.isNullOrBlank() ||
+                (currentCycle[t.id]?.let { it == d } ?: true))
         }
     }
     val dayOrders = CalendarPrefs.dayOrders
@@ -272,6 +275,7 @@ fun CalendarScreen(
     }
 
     var showFilterSheet by remember { mutableStateOf(false) }
+    var showRotationSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var planAnchor by remember { mutableStateOf<java.time.LocalDate?>(null) }
     var showArrange by remember { mutableStateOf(false) }
     var arrangeTask by remember { mutableStateOf<Task?>(null) }
@@ -445,6 +449,11 @@ fun CalendarScreen(
                                 leadingIcon = { Icon(Icons.Outlined.FilterList, null, modifier = Modifier.size(20.dp)) }
                             )
                             DropdownMenuItem(
+                                text = { Text("주야비휴 표시") },
+                                onClick = { showMoreMenu = false; showRotationSheet = true },
+                                leadingIcon = { Icon(Icons.Outlined.Visibility, null, modifier = Modifier.size(20.dp)) }
+                            )
+                            DropdownMenuItem(
                                 text = { Text("옵션 보기") },
                                 onClick = { showMoreMenu = false; onOpenViewOptions() },
                                 leadingIcon = { Icon(Icons.Outlined.Settings, null, modifier = Modifier.size(20.dp)) }
@@ -469,7 +478,7 @@ fun CalendarScreen(
                                             (1..selectedMonth.lengthOfMonth()).map { selectedMonth.atDay(it) }
                                     }
                                     val shareTasks = viewModel.allTasks.value.filter { CalendarPrefs.passesFilter(it) }
-                                    shareCalendarText(context, buildCalendarShareText(title, dates, shareTasks))
+                                    shareCalendarText(context, buildCalendarShareText(title, dates, shareTasks, showRotation))
                                 },
                                 leadingIcon = { Icon(Icons.Outlined.Share, null, modifier = Modifier.size(20.dp)) }
                             )
@@ -489,6 +498,11 @@ fun CalendarScreen(
                     val base = weekTasks.filter { CalendarPrefs.passesFilter(it) }
                     if (!checkItems) base
                     else base.flatMap { listOf(it) + it.checkItemEntries() }.filter { CalendarPrefs.passesFilter(it) }
+                }
+                // A synthetic checklist row has a new title. It must follow the source
+                // shift on this date, including overrides, even on a multi-day timeline.
+                val timelineFilter = remember(weekTasks, checkItems, occurrenceFilter) {
+                    if (checkItems) includingCheckItemParents(weekTasks, occurrenceFilter) else occurrenceFilter
                 }
                 val secondaryZone = CalendarPrefs.secondaryZones.firstOrNull()
                     ?.takeIf { CalendarPrefs.secondaryTzEnabled }
@@ -523,7 +537,7 @@ fun CalendarScreen(
                             secondaryZoneId = secondaryZone,
                             initialScrollPx = timelineScroll[0].takeIf { it >= 0 },
                             onScrollChanged = { timelineScroll[0] = it },
-                            occurrenceFilter = occurrenceFilter,
+                            occurrenceFilter = timelineFilter,
                             modifier = Modifier.fillMaxSize()
                         )
                     }
@@ -755,10 +769,11 @@ fun CalendarScreen(
     }
     }
 
+    if (showRotationSheet) RotationVisibilitySheet { showRotationSheet = false }
     planAnchor?.let { day ->
         WeeklyPlanSheet(
             day, todayDate, flatTasks.value, calLists,
-            WeeklyPlanFilter(CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter, CalendarPrefs.showCompleted),
+            WeeklyPlanFilter(CalendarPrefs.hiddenListIds, CalendarPrefs.tagFilter, CalendarPrefs.showCompleted, showRotation),
             onDismiss = { planAnchor = null }
         )
     }

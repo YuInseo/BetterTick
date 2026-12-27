@@ -40,10 +40,12 @@ internal fun PlannerTitle(title: String, modifier: Modifier = Modifier, year: In
     val sticker = ThemeState.styleSkin.stickerRes
     val headline = MaterialTheme.typography.headlineMedium
     BoxWithConstraints(modifier) {
-        val stickerRoom = if (sticker == null) 0 else with(LocalDensity.current) { 40.dp.roundToPx() }
-        val compact = year != null && rememberTextMeasurer().measure(
+        val minStickerRoom = with(LocalDensity.current) { 44.dp.roundToPx() }
+        val labelWidth = if (sticker != null || year != null) rememberTextMeasurer().measure(
             label, style = headline, maxLines = 1
-        ).size.width > constraints.maxWidth - stickerRoom
+        ).size.width else 0
+        val spare = constraints.maxWidth - labelWidth
+        val compact = year != null && spare < if (sticker == null) 0 else minStickerRoom
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (compact) {
                 // Keep the entire month visible even beside all three calendar actions.
@@ -56,7 +58,7 @@ internal fun PlannerTitle(title: String, modifier: Modifier = Modifier, year: In
             } else {
                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = headline, color = SkinHeaderInk)
             }
-            if (sticker != null) {
+            if (sticker != null && (compact || spare >= minStickerRoom)) {
                 Image(painterResource(sticker), null, Modifier.padding(start = 6.dp).size(64.dp, 32.dp))
             }
         }
@@ -71,4 +73,5 @@ fun Modifier.skinHeader(
     if (!skin.isCozy) return this
     return clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
         .background(skin.palette(dark).surfaceVariant)
+        .stitchedEdge(skin.palette(dark))
 }

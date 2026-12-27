@@ -4,6 +4,7 @@ import com.bettertick.data.model.Task
 import com.bettertick.data.model.abandonedOn
 import com.bettertick.data.model.completedOn
 import com.bettertick.data.model.occursOn
+import com.bettertick.data.model.showOnSchedule
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
@@ -13,7 +14,8 @@ import java.time.ZoneId
 internal data class WeeklyPlanFilter(
     val hiddenLists: Set<String> = emptySet(),
     val tags: Set<String> = emptySet(),
-    val showCompleted: Boolean = true
+    val showCompleted: Boolean = true,
+    val showRotation: Boolean = false
 )
 
 internal data class WeeklyPlanList(val id: String, val minutes: Long, val count: Int)
@@ -51,7 +53,7 @@ internal fun calculateWeeklyPlan(
         var day = maxOf(dueDay, earliest)
         val limit = if (repeated) endDate else minOf(endDate, dueDay.plusDays(1))
         while (day < limit) {
-            if (task.occursOn(day) && !task.abandonedOn(day) &&
+            if (task.occursOn(day) && task.showOnSchedule(day, filter.showRotation) && !task.abandonedOn(day) &&
                 (filter.showCompleted || !task.completedOn(day))) {
                 val begins = if (day == dueDay) due.toInstant() else day.atTime(time).atZone(zone).toInstant()
                 val finishes = begins.plusSeconds(seconds)

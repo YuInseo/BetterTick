@@ -85,6 +85,10 @@ import com.bettertick.data.model.Tag
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.occursOn
+import com.bettertick.data.model.showOnSchedule
+import com.bettertick.data.model.abandonedOn
+import com.bettertick.data.model.completedOn
+import com.bettertick.data.model.calendarEntryTitle
 import com.bettertick.ui.theme.DividerColor
 import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.GroupedCard
@@ -271,8 +275,12 @@ fun CalendarViewOptionsScreen(
     onOpenTimeZone: () -> Unit
 ) {
     var focusHelp by remember { mutableStateOf(false) }
+    var showRotationSheet by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (showRotationSheet) RotationVisibilitySheet { showRotationSheet = false }
     OptionPage(title = "옵션 보기", onBack = onBack) {
         OptionCard {
+            OptionNavRow("주야비휴 표시", value = if (CalendarPrefs.showRotation) "달력에 표시" else "달력에서 숨김",
+                onClick = { showRotationSheet = true })
             OptionNavRow("색상", value = CalendarPrefs.colorBy.label, onClick = onOpenColors)
             OptionNavRow("스타일", value = CalendarPrefs.chipStyle.label, onClick = onOpenStyle)
         }
@@ -1007,18 +1015,20 @@ fun ArrangeTasksPanel(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Plain-text agenda for [dates], one block per day that has tasks. */
-fun buildCalendarShareText(title: String, dates: List<LocalDate>, tasks: List<Task>): String {
+fun buildCalendarShareText(
+    title: String, dates: List<LocalDate>, tasks: List<Task>, showRotation: Boolean = CalendarPrefs.showRotation
+): String {
     val dayFmt = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
     val sb = StringBuilder(title).append("\n")
     dates.forEach { d ->
-        val day = tasks.filter { it.occursOn(d) && !it.isAbandoned }
+        val day = tasks.filter { it.occursOn(d) && !it.abandonedOn(d) && it.showOnSchedule(d, showRotation) }
         if (day.isEmpty()) return@forEach
         sb.append("\n").append(d.format(dayFmt)).append("\n")
         day.sortedBy { it.dueDate?.toDate()?.time ?: Long.MAX_VALUE }.forEach { t ->
             val time = t.dueDate?.toDate()?.toInstant()?.atZone(ZoneId.systemDefault())?.toLocalTime()
                 ?.takeIf { it != LocalTime.MIDNIGHT }
                 ?.let { " %02d:%02d".format(it.hour, it.minute) } ?: ""
-            sb.append(if (t.isCompleted) "☑ " else "☐ ").append(t.title).append(time).append("\n")
+            sb.append(if (t.completedOn(d)) "☑ " else "☐ ").append(t.calendarEntryTitle(d)).append(time).append("\n")
         }
     }
     if (sb.lines().size <= 2) sb.append("\n일정이 없습니다.\n")
@@ -1037,6 +1047,16 @@ fun shareCalendarText(context: Context, text: String) {
 fun parentTaskId(id: String): String = id.substringBefore(CHECK_ITEM_SEP)
 
 const val CHECK_ITEM_SEP = "#ci"
+
+internal fun includingCheckItemParents(
+    sources: List<Task>, passes: (Task, LocalDate) -> Boolean
+): (Task, LocalDate) -> Boolean {
+    val byId = sources.associateBy { it.id }
+    return { row, day ->
+        if (CHECK_ITEM_SEP in row.id) byId[parentTaskId(row.id)]?.let { passes(it, day) } ?: false
+        else passes(row, day)
+    }
+}
 
 /**
  * "검사 대상 항목 표시": expands a task's `- [ ]` checklist lines into

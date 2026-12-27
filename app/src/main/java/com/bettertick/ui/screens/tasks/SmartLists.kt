@@ -11,6 +11,7 @@ import com.bettertick.data.model.forDay
 import com.bettertick.data.model.isPastShift
 import com.bettertick.data.model.TaskList
 import com.bettertick.data.model.occursOn
+import com.bettertick.data.model.showOnSchedule
 import com.bettertick.util.DateUtils.toLocalDate
 import java.time.LocalDate
 
@@ -146,7 +147,7 @@ fun TaskFilter.matches(task: Task, lists: List<TaskList>, today: LocalDate = Loc
 }
 
 /** One row per series. Prefer the first unfinished occurrence within the visible week. */
-private fun TaskFilter.occurrenceDay(task: Task, today: LocalDate): LocalDate? {
+private fun TaskFilter.occurrenceDay(task: Task, today: LocalDate, showRotation: Boolean): LocalDate? {
     if (task.repeatRule.isNullOrBlank()) return null
     return when (this) {
         TaskFilter.Today -> today.takeIf(task::occursOn)
@@ -155,7 +156,7 @@ private fun TaskFilter.occurrenceDay(task: Task, today: LocalDate): LocalDate? {
             var first: LocalDate? = null
             for (offset in 0L..6L) {
                 val day = today.plusDays(offset)
-                if (!task.occursOn(day)) continue
+                if (!task.occursOn(day) || !task.showOnSchedule(day, showRotation)) continue
                 if (first == null) first = day
                 if (!task.completedOn(day) && !task.abandonedOn(day)) return day
             }
@@ -184,17 +185,46 @@ internal class TaskListEntry(val source: Task, val day: LocalDate?) {
     ).also { it.editorOriginal = source }
 }
 
+/** Lists without a date scope display the series anchor, including its own shift override. */
+internal fun Task.showInTaskList(today: LocalDate, showRotation: Boolean): Boolean =
+    showOnSchedule(dueDate?.toLocalDate() ?: today, showRotation)
+
+/** Keep the source stream intact. A mixed series can have a hidden rotation today
+ * and a visible ordinary duty later this week. The drawer must use the same day. */
+private inline fun <T> TaskFilter.forVisibleRow(
+    task: Task, today: LocalDate, showRotation: Boolean, row: (LocalDate?) -> T
+): T? {
+    // Avoid expanding seven occurrences of an entirely hidden series.
+    if (!showRotation && task.dayShifts.isEmpty() && !task.showOnSchedule(today, false)) return null
+    val day = occurrenceDay(task, today, showRotation)
+    if (!showRotation && task.dayShifts.isNotEmpty()) {
+        if (day == null) {
+            // Do not fall back to the series anchor when every occurrence is hidden.
+            if (this == TaskFilter.Next7Days && !task.repeatRule.isNullOrBlank() && task.isOpen()) return null
+            if (!task.showInTaskList(today, false)) return null
+        } else if (!task.showOnSchedule(day, false)) return null
+    }
+    return row(day)
+}
+
+internal fun TaskFilter.entryFor(task: Task, today: LocalDate, showRotation: Boolean): TaskListEntry? =
+    forVisibleRow(task, today, showRotation) { day -> TaskListEntry(task, day) }
+
 internal fun TaskFilter.entryFor(task: Task, today: LocalDate) =
-    TaskListEntry(task, occurrenceDay(task, today))
+    checkNotNull(entryFor(task, today, showRotation = true))
 
 /** Open-task count shown next to a smart list in the drawer. */
-fun smartListCount(list: SmartList, tasks: List<Task>, lists: List<TaskList>, today: LocalDate = LocalDate.now()): Int {
+fun smartListCount(
+    list: SmartList, tasks: List<Task>, lists: List<TaskList>, today: LocalDate = LocalDate.now(),
+    showRotation: Boolean = false
+): Int {
     val f = list.toFilter()
     return tasks.count { task ->
         if (!f.matches(task, lists, today)) return@count false
-        val day = f.occurrenceDay(task, today)
-        if (day == null) f.isArchive || task.isOpen()
-        else !task.completedOn(day) && !task.abandonedOn(day)
+        f.forVisibleRow(task, today, showRotation) { day ->
+            if (day == null) f.isArchive || task.isOpen()
+            else !task.completedOn(day) && !task.abandonedOn(day)
+        } ?: false
     }
 }
 
