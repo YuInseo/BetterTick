@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -30,7 +31,10 @@ import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.theme.GroupedBackground
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.TextSecondary
+import java.time.Duration
 import java.time.LocalDate
+import java.time.ZonedDateTime
+import kotlinx.coroutines.delay
 
 internal val LeaveKinds = listOf("지휴", "특휴", "연차", "병가")
 private val DangerRed = Color(0xFFE5483F)
@@ -44,27 +48,40 @@ fun WorkplacesScreen(
 ) {
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
-    var scheduleOpen by rememberSaveable { mutableStateOf(false) }
+    var scheduleId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val screens = rememberSaveableStateHolder()
-    detailId?.let { id ->
-        val company = LeavePrefs.workplaces.firstOrNull { it.id == id }
-        BackHandler { if (scheduleOpen) scheduleOpen = false else detailId = null }
-        if (scheduleOpen && company != null) {
-            screens.SaveableStateProvider("schedule-$id") {
-                WorkplaceScheduleScreen(company, LeavePrefs.workplaces, tasks,
-                    onBack = { scheduleOpen = false }, onRegister = onRegisterShifts)
-            }
+    val workplaces = LeavePrefs.workplaces
+    val today by produceState(LocalDate.now()) {
+        while (true) {
+            val now = ZonedDateTime.now()
+            value = now.toLocalDate()
+            val tomorrow = value.plusDays(1).atStartOfDay(now.zone)
+            delay(Duration.between(now, tomorrow).toMillis().coerceAtLeast(1L))
+        }
+    }
+    scheduleId?.let { id ->
+        val company = workplaces.firstOrNull { it.id == id }
+        if (company == null) {
+            LaunchedEffect(id) { scheduleId = null }
         } else {
-            screens.SaveableStateProvider(id) {
-                WorkplaceDetailScreen(id = id, onBack = { detailId = null; scheduleOpen = false },
-                    onSchedule = { scheduleOpen = true })
+            BackHandler { scheduleId = null }
+            screens.SaveableStateProvider("schedule-$id") {
+                WorkplaceScheduleScreen(company, workplaces, tasks,
+                    onBack = { scheduleId = null }, onRegister = onRegisterShifts, today = today)
             }
         }
         return
     }
+    detailId?.let { id ->
+        BackHandler { detailId = null }
+        screens.SaveableStateProvider(id) {
+            WorkplaceDetailScreen(id = id, onBack = { detailId = null }, onSchedule = { scheduleId = id })
+        }
+        return
+    }
 
-    val current = LeavePrefs.workplaceOn(LocalDate.now())
+    val current = workplaceForSchedule(workplaces, today)
     val others = LeavePrefs.workplaces.filterNot { it.id == current?.id }.sortedByDescending { it.start ?: LocalDate.MIN }
     screens.SaveableStateProvider("workplace-list") {
         OptionPage(title = SettingsCategory.WORKPLACES.title, onBack = onBack) {
@@ -72,6 +89,10 @@ fun WorkplacesScreen(
                 SettingsSectionLabel("현재 근무지")
                 OptionCard {
                     OptionNavRow(current.name, subtitle = current.rangeLabel) { detailId = current.id }
+                    val summary = remember(current, workplaces, today, tasks) {
+                        currentRosterSummary(current, workplaces, today, tasks)
+                    }
+                    OptionNavRow("근무표 바로 보기", subtitle = summary) { scheduleId = current.id }
                 }
             }
             if (others.isNotEmpty()) {

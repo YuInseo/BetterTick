@@ -1,12 +1,12 @@
 package com.bettertick.ui.screens.tasks.components
 
-import com.bettertick.ui.theme.TextPrimary
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,346 +17,262 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.IconButton
-import com.bettertick.ui.components.DropdownMenu
-import com.bettertick.data.model.SHIFT_KINDS
-import com.bettertick.data.model.shiftKindName
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.bettertick.data.model.ShiftDetection
 import com.bettertick.data.model.matchedPrefixLength
-import com.bettertick.data.model.shiftLabelOn
+import com.bettertick.data.model.shiftKind
+import com.bettertick.data.model.shiftKindName
+import com.bettertick.ui.components.DropdownMenu
+import com.bettertick.ui.screens.more.WorkStartPickerDialog
+import com.bettertick.ui.screens.more.workplaceRotationKinds
 import com.bettertick.ui.theme.DarkCard
 import com.bettertick.ui.theme.DarkSurface
+import com.bettertick.ui.theme.TextPrimary
 import com.bettertick.ui.theme.TextSecondary
-import com.bettertick.ui.theme.TextTertiary
+import com.bettertick.ui.theme.readableOn
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private enum class ShiftRepeatEnd(val label: String, val months: Long?) {
-    Forever("끝없이", null),
-    ThreeMonths("3개월", 3),
-    SixMonths("6개월", 6),
-    OneYear("1년", 12)
+private enum class ShiftRepeatEnd(val label: String, val months: Long? = null) {
+    Forever("끝없이"), ThreeMonths("3개월", 3), SixMonths("6개월", 6), OneYear("1년", 12), Custom("날짜 선택")
 }
 
-private val DEFAULT_PATTERN = listOf("주", "야간", "비", "휴")
+private val shiftPresets = mapOf(
+    "주야비휴" to listOf("주", "야", "비", "휴"),
+    "주주야야비비" to listOf("주", "주", "야", "야", "비", "비"),
+    "당비휴" to listOf("당직", "비", "휴")
+)
 private const val MAX_SLOTS = 31
+private val shortDay = DateTimeFormatter.ofPattern("M/d (E)", Locale.KOREAN)
+private val fullDay = DateTimeFormatter.ofPattern("yyyy년 M월 d일", Locale.KOREAN)
 
-/**
- * 근무 패턴 반복 설정. 달력에 입력된 근무에서 찾은 패턴을 보여주고,
- * 사용자가 칸을 고치거나 더한 뒤 적용하면 그 주기대로 자동 반복된다.
- *
- * @param onApply (시작일, 패턴, 종료일) — 종료일 null = 끝없이
- */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ShiftRotationDialog(
     detection: ShiftDetection,
     onDismiss: () -> Unit,
+    workplaceEnd: LocalDate? = null,
+    existingDays: Set<LocalDate> = emptySet(),
     onApply: (start: LocalDate, pattern: List<String>, end: LocalDate?) -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    val detected = detection.pattern.isNotEmpty()
-    val slots = remember(detection) {
-        mutableStateListOf<String>().apply {
-            addAll(if (detected) detection.pattern else DEFAULT_PATTERN)
-        }
+    // Use a saved list of strings and replace it on edit so rotation preserves empty slots too.
+    var slots by rememberSaveable(detection) {
+        mutableStateOf(ArrayList(detection.pattern.ifEmpty { shiftPresets.values.first() }))
     }
-    var repeatEnd by remember { mutableStateOf(ShiftRepeatEnd.Forever) }
+    var repeatEnd by rememberSaveable(detection) { mutableStateOf(ShiftRepeatEnd.Forever) }
+    var customEndKey by rememberSaveable(detection) { mutableStateOf<String?>(null) }
+    var choosingEnd by rememberSaveable(detection) { mutableStateOf(false) }
 
     val start = detection.start
-    val pattern = slots.map { it.trim() }
-    val canApply = pattern.any { it.isNotBlank() }
-    val from = start.plusDays(matchedPrefixLength(detection.run, pattern).toLong())
-    val dateFmt = DateTimeFormatter.ofPattern("M월 d일 (E)", Locale.KOREAN)
+    val skip = matchedPrefixLength(detection.run, slots)
+    val from = start.plusDays(skip.toLong())
+    val customEnd = customEndKey?.let { LocalDate.parse(it) }
+    val requestedEnd = if (repeatEnd == ShiftRepeatEnd.Custom) customEnd
+        else repeatEnd.months?.let { from.plusMonths(it).minusDays(1) }
+    val kinds = slots.map(::shiftKind)
+    val preview = remember(from, kinds, requestedEnd, workplaceEnd, existingDays, skip) {
+        previewShiftPattern(from, kinds, requestedEnd, workplaceEnd, existingDays, skip)
+    }
+    val secondary = TextSecondary.readableOn(DarkSurface)
+    val accent = MaterialTheme.colorScheme.primary.readableOn(DarkSurface)
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .heightIn(max = 640.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(DarkSurface)
-                .padding(horizontal = 20.dp, vertical = 20.dp)
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = 680.dp)
+                .clip(RoundedCornerShape(24.dp)).background(DarkSurface)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
         ) {
-            Text(
-                text = "근무 패턴 반복",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (detected) {
-                    "${start.format(dateFmt)}부터 입력된 ${detection.run.size}일에서 " +
-                        "${detection.pattern.size}일 주기를 찾았어요."
-                } else {
-                    "${start.format(dateFmt)}부터 시작해요. 입력된 근무가 없어 기본 패턴을 넣어뒀어요."
-                },
-                fontSize = 13.sp,
-                color = TextSecondary,
-                lineHeight = 19.sp
-            )
+            Text("근무 패턴 반복", style = MaterialTheme.typography.titleLarge, color = TextPrimary)
+            Spacer(Modifier.height(10.dp))
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                Text("${start.format(fullDay)} 시작 · ${slots.size}일 주기",
+                    style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    shiftPresets.forEach { (name, preset) ->
+                        FilterChip(selected = kinds == preset, onClick = { slots = ArrayList(preset) },
+                            label = { Text(name) })
+                    }
+                }
 
-            Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(8.dp))
+                Text("반복 종료", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ShiftRepeatEnd.entries.forEach { option ->
+                        val label = if (option == ShiftRepeatEnd.Forever && workplaceEnd != null) "재직 기간" else option.label
+                        FilterChip(
+                            selected = option == repeatEnd,
+                            onClick = {
+                                if (option == ShiftRepeatEnd.Custom) choosingEnd = true
+                                else repeatEnd = option
+                            },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+                if (preview.end != null) {
+                    val limited = workplaceEnd != null && (requestedEnd == null || requestedEnd > workplaceEnd)
+                    Text(if (limited) "재직 기간에 맞춰 ${preview.end.format(fullDay)}까지 등록해요."
+                        else "${preview.end.format(fullDay)}까지 등록해요.",
+                        style = MaterialTheme.typography.bodySmall, color = secondary)
+                }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                SectionLabel("패턴 (${slots.size}일 주기)")
-                slots.forEachIndexed { index, label ->
+                if (preview.days.isNotEmpty()) {
+                    Spacer(Modifier.height(14.dp))
+                    Text("미리보기 · ${from.format(shortDay)} – ${preview.days.last().date.format(shortDay)}",
+                        style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Spacer(Modifier.height(6.dp))
+                    PreviewGrid(preview.days)
+                    if (preview.days.any { it.existing }) {
+                        Text("‘기존’으로 표시된 날은 직접 등록한 근무를 유지해요.",
+                            Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodySmall, color = secondary)
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text("근무 순서", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Text("‘일정 없음’을 고르면 그날은 비워 두고 다음 순서로 넘어가요.",
+                    Modifier.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = secondary)
+                kinds.forEachIndexed { index, kind ->
                     SlotRow(
                         index = index,
                         date = start.plusDays(index.toLong()),
-                        value = label,
+                        kind = kind,
                         canRemove = slots.size > 1,
-                        onValueChange = { slots[index] = it },
-                        onRemove = { slots.removeAt(index) }
+                        onValueChange = { slots = ArrayList(slots).apply { set(index, it) } },
+                        onRemove = { slots = ArrayList(slots).apply { removeAt(index) } }
                     )
                 }
                 if (slots.size < MAX_SLOTS) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { slots.add("") }
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    TextButton(onClick = { slots = ArrayList(slots).apply { add("") } }) {
                         Icon(Icons.Default.Add, null, tint = accent, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("하루 추가", fontSize = 14.sp, color = accent)
+                        Spacer(Modifier.width(6.dp))
+                        Text("하루 추가", color = accent)
                     }
                 }
-                Text(
-                    text = "비워 둔 칸은 일정 없이 지나가는 날이에요.",
-                    fontSize = 12.sp,
-                    color = TextTertiary
-                )
-
-                Spacer(Modifier.height(16.dp))
-                SectionLabel("반복 종료")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ShiftRepeatEnd.entries.forEach { option ->
-                        val selected = option == repeatEnd
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) accent.copy(alpha = 0.2f) else DarkCard)
-                                .border(
-                                    1.dp,
-                                    if (selected) accent else Color.Transparent,
-                                    RoundedCornerShape(16.dp)
-                                )
-                                .clickable { repeatEnd = option }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                option.label,
-                                fontSize = 13.sp,
-                                color = if (selected) accent else TextPrimary
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-                SectionLabel("${from.format(dateFmt)}부터 미리보기")
-                PreviewGrid(start = start, pattern = pattern, from = from, accent = accent)
             }
-
-            Spacer(Modifier.height(16.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "취소",
-                    fontSize = 15.sp,
-                    color = TextSecondary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onDismiss() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "반복 적용",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (canApply) accent else TextTertiary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = canApply) {
-                            val end = repeatEnd.months?.let { from.plusMonths(it).minusDays(1) }
-                            onApply(start, pattern, end)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                )
+            preview.error?.let {
+                Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error.readableOn(DarkSurface))
+            }
+            FlowRow(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onDismiss) { Text("취소", color = secondary) }
+                Button(enabled = preview.error == null, onClick = { onApply(start, slots, preview.end) }) {
+                    Text("반복 적용")
+                }
             }
         }
     }
-}
 
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = TextSecondary,
-        modifier = Modifier.padding(bottom = 6.dp)
-    )
+    if (choosingEnd) {
+        WorkStartPickerDialog(
+            initial = (customEnd ?: preview.end ?: from).coerceIn(LocalDate.of(1900, 1, 1), LocalDate.of(2100, 12, 31)),
+            title = "반복 종료일",
+            onDismiss = { choosingEnd = false },
+            onPick = {
+                customEndKey = it.toString()
+                repeatEnd = ShiftRepeatEnd.Custom
+                choosingEnd = false
+            }
+        )
+    }
 }
 
 @Composable
 private fun SlotRow(
     index: Int,
     date: LocalDate,
-    value: String,
+    kind: String,
     canRemove: Boolean,
     onValueChange: (String) -> Unit,
     onRemove: () -> Unit
 ) {
     var showKinds by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.width(64.dp)) {
-            Text("${index + 1}일차", fontSize = 13.sp, color = TextPrimary)
-            Text(
-                date.format(DateTimeFormatter.ofPattern("M/d (E)", Locale.KOREAN)),
-                fontSize = 11.sp,
-                color = TextTertiary
-            )
-        }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .clip(RoundedCornerShape(8.dp))
-                .background(DarkCard)
-                .padding(horizontal = 12.dp, vertical = 10.dp)
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 15.sp, color = TextPrimary),
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (value.isEmpty()) {
-                Text("(일정 없음)", fontSize = 15.sp, color = TextTertiary)
-            }
-        }
-        Box {
-            IconButton(onClick = { showKinds = true }) {
-                Icon(Icons.Default.ArrowDropDown, contentDescription = "근무 타입 선택", tint = TextSecondary)
+    val label = shiftKindName(kind).ifEmpty { "일정 없음" }
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(DarkCard)
+                    .clickable(role = Role.Button, onClickLabel = "근무 종류 선택") { showKinds = true }
+                    .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("${index + 1}일차", style = MaterialTheme.typography.labelLarge, color = TextPrimary)
+                    Text(date.format(shortDay), style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary.readableOn(DarkCard))
+                }
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                    color = (shiftColor(kind) ?: TextSecondary).readableOn(DarkCard))
+                Icon(Icons.Default.ArrowDropDown, null, tint = TextSecondary.readableOn(DarkCard))
             }
             DropdownMenu(expanded = showKinds, onDismissRequest = { showKinds = false }) {
-                SHIFT_KINDS.forEach { kind ->
+                (workplaceRotationKinds + "").forEach { value ->
                     DropdownMenuItem(
-                        text = { Text(shiftKindName(kind)) },
-                        onClick = {
-                            onValueChange(shiftKindName(kind))
-                            showKinds = false
-                        }
+                        text = { Text(shiftKindName(value).ifEmpty { "일정 없음" }) },
+                        onClick = { showKinds = false; onValueChange(value) }
                     )
                 }
-                DropdownMenuItem(
-                    text = { Text("일정 없음") },
-                    onClick = { onValueChange(""); showKinds = false }
-                )
             }
         }
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .clickable(enabled = canRemove) { onRemove() },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                Icons.Default.Close,
-                contentDescription = "삭제",
-                tint = if (canRemove) TextSecondary else Color.Transparent,
-                modifier = Modifier.size(18.dp)
-            )
+        IconButton(enabled = canRemove, onClick = onRemove) {
+            Icon(Icons.Default.Close, "${index + 1}일차 삭제", Modifier.size(20.dp))
         }
     }
 }
 
-/** 생성 시작일부터 2주치를 7칸 × 2줄로 보여준다. */
 @Composable
-private fun PreviewGrid(start: LocalDate, pattern: List<String>, from: LocalDate, accent: Color) {
+private fun PreviewGrid(days: List<ShiftPreviewDay>) {
+    val columns = if (LocalDensity.current.fontScale > 1.3f) 4 else 7
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        repeat(2) { week ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                repeat(7) { col ->
-                    val day = from.plusDays((week * 7 + col).toLong())
-                    val label = shiftLabelOn(start, pattern, day)
+        days.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                row.forEach { day ->
+                    val ink = if (day.existing) TextSecondary else shiftColor(day.kind) ?: TextSecondary
+                    val background = ink.copy(alpha = .12f).compositeOver(DarkSurface)
+                    val label = if (day.existing) "기존" else day.kind.ifBlank { "–" }
+                    val description = if (day.existing) "기존 근무 유지" else shiftKindName(day.kind).ifBlank { "일정 없음" }
                     Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(DarkCard)
+                        Modifier.weight(1f).background(background, RoundedCornerShape(8.dp))
+                            .clearAndSetSemantics { contentDescription = "${day.date.format(fullDay)} $description" }
                             .padding(vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            "${day.dayOfMonth}",
-                            fontSize = 11.sp,
-                            color = TextTertiary
-                        )
-                        Text(
-                            label ?: "-",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (label != null) accent else TextTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
+                        Text(day.date.dayOfMonth.toString(), style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary.readableOn(background))
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = ink.readableOn(background))
                     }
                 }
+                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

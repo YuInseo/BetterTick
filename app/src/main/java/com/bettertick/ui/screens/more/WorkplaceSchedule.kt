@@ -6,12 +6,14 @@ import com.bettertick.data.model.buildShiftTasks
 import com.bettertick.data.model.isShiftTask
 import com.bettertick.data.model.occursOn
 import com.bettertick.data.model.shiftKind
-
 import com.bettertick.data.model.shiftKindName
+import com.bettertick.data.model.shiftLabelOn
 import com.bettertick.ui.screens.tasks.Workplace
 import com.bettertick.util.DateUtils.toLocalDate
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 internal val workplaceRotationKinds = setOf("주", "야", "비", "휴", "일근", "당직")
 
@@ -23,7 +25,36 @@ internal fun workplaceScheduleEnd(workplace: Workplace, workplaces: List<Workpla
     listOfNotNull(workplace.end, workplaces.asSequence().filter { it.id != workplace.id }
         .mapNotNull { it.start }.filter { it.isAfter(start) }.minOrNull()?.minusDays(1)).minOrNull()
 
+/** A previous employer may have no explicit end even after the next job has started. */
+internal fun rosterReferenceDay(workplace: Workplace, workplaces: List<Workplace>, today: LocalDate): LocalDate {
+    val first = workplace.start ?: LocalDate.MIN
+    val reference = today.coerceAtLeast(first).coerceAtMost(workplace.end ?: LocalDate.MAX)
+    if (workplaceForSchedule(workplaces, reference)?.id == workplace.id) return reference
+    // Look at employment boundaries, not every day since the user's first job.
+    return workplaces.asSequence().mapNotNull { it.start }
+        .filter { it > first && it <= reference }
+        .map { it.minusDays(1) }
+        .filter { workplaceForSchedule(workplaces, it)?.id == workplace.id }
+        .maxOrNull() ?: reference
+}
+
 internal data class WorkplaceScheduleDay(val date: LocalDate, val shifts: List<Task>)
+
+private fun shiftsOn(shifts: List<Task>, date: LocalDate): List<Task> =
+    shifts.filter { it.occursOn(date) && !it.abandonedOn(date) }
+        .sortedBy { it.dueDate?.toDate()?.toInstant()?.atZone(ZoneId.systemDefault())?.toLocalTime() }
+
+internal fun currentRosterSummary(
+    workplace: Workplace, workplaces: List<Workplace>, today: LocalDate, tasks: List<Task>
+): String {
+    val shifts = tasks.filter { it.parentId.isBlank() && it.isShiftTask() }
+    return listOf(today, today.plusDays(1)).mapNotNull { date ->
+        if (workplaceForSchedule(workplaces, date)?.id != workplace.id) return@mapNotNull null
+        val kinds = shiftsOn(shifts, date).map { it.rosterKind(date) }.distinct()
+        val label = kinds.joinToString("·", transform = ::shiftKindName).ifEmpty { "일정 없음" }
+        if (date == today) "오늘 $label" else "내일 $label"
+    }.joinToString("  /  ")
+}
 
 internal fun workplaceScheduleDays(
     workplace: Workplace, workplaces: List<Workplace>, month: YearMonth, tasks: List<Task>
@@ -32,8 +63,7 @@ internal fun workplaceScheduleDays(
     return (1..month.lengthOfMonth()).mapNotNull { day ->
         val date = month.atDay(day)
         if (workplaceForSchedule(workplaces, date)?.id != workplace.id) return@mapNotNull null
-        val onDate = shifts.filter { it.occursOn(date) && !it.abandonedOn(date) }
-            .sortedBy { it.dueDate?.toDate()?.time }
+        val onDate = shiftsOn(shifts, date)
         if (onDate.isEmpty()) null else WorkplaceScheduleDay(date, onDate)
     }
 }
@@ -41,6 +71,60 @@ internal fun workplaceScheduleDays(
 internal sealed interface WorkplaceRotationPlan {
     data class Ready(val tasks: List<Task>) : WorkplaceRotationPlan
     data class Blocked(val message: String) : WorkplaceRotationPlan
+}
+
+internal fun manualShiftDays(tasks: List<Task>): Set<LocalDate> =
+    tasks.asSequence()
+        .filter { it.parentId.isBlank() && it.repeatRule.isNullOrBlank() && !it.isAbandoned && it.isShiftTask() }
+        .mapNotNull { it.dueDate?.toLocalDate() }
+        .toSet()
+
+// A single pass covers the presets and a leap year cycle. If we cannot prove that
+// the dates are disjoint within this bound, keep the existing series protected.
+private const val MAX_OVERLAP_DAYS = 1461
+
+private fun Task.mayOverlapRotation(
+    start: LocalDate, end: LocalDate?, pattern: List<String>, manual: Set<LocalDate>
+): Boolean {
+    val rule = repeatRule?.takeIf { it.isNotBlank() } ?: return false
+    if (parentId.isNotBlank() || (checkWholeSeries && isAbandoned) || !isShiftTask()) return false
+    val first = dueDate?.toLocalDate() ?: return false
+    val last = repeatEnd?.takeIf { it.startsWith("DATE:") }
+        ?.removePrefix("DATE:")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val through = listOfNotNull(end, last).minOrNull()
+    val from = maxOf(first, start)
+    if (through != null && through < from) return false
+
+    // occursOn falls back to a single day for unknown rules. That is not proof
+    // that a future or imported recurrence really ends after its first day.
+    if (rule.startsWith("CUSTOM|")) {
+        val fields = rule.split('|')
+        if (fields.getOrNull(1) !in setOf("ByDueDate", "ByCompletionDate", "BySpecificDates") ||
+            fields.getOrNull(3)?.uppercase() !in setOf("DAY", "WEEK", "MONTH", "YEAR") ||
+            fields.getOrNull(2)?.toIntOrNull() == null) return true
+    } else if (rule.substringBefore(':') !in setOf("DAILY", "WEEKDAYS", "WEEKLY", "MONTHLY", "YEARLY")) {
+        return true
+    }
+
+    val cap = repeatEnd?.takeIf { it.startsWith("COUNT:") }?.removePrefix("COUNT:")?.toIntOrNull()
+    if (cap != null && cap <= 0) return false
+    if (cap == null && through == null) return true
+    // COUNT consumes skipped dates too. Remove the cap and exceptions while
+    // counting nominal matches once, avoiding occursOn's repeated prefix scans.
+    val nominal = copy(repeatEnd = null, exceptions = emptyList())
+    val skipped = exceptions.toSet()
+    var day = if (cap == null) from else first
+    var count = 0
+    repeat(MAX_OVERLAP_DAYS) {
+        if (nominal.occursOn(day)) {
+            if (day >= from && day !in manual && day.toString() !in skipped && !abandonedOn(day) &&
+                shiftLabelOn(start, pattern, day) != null) return true
+            if (cap != null && ++count >= cap) return false
+        }
+        if (day == through) return false
+        day = day.plusDays(1)
+    }
+    return true
 }
 
 internal fun planWorkplaceRotation(
@@ -56,25 +140,23 @@ internal fun planWorkplaceRotation(
         kinds.any { it.isNotBlank() && it !in workplaceRotationKinds }) {
         return WorkplaceRotationPlan.Blocked("주·야·비·휴 같은 근무 종류를 한 칸 이상 선택해주세요.")
     }
-    val existing = tasks.filter { it.parentId.isBlank() && it.isShiftTask() && !it.isAbandoned }
+    val manual = manualShiftDays(tasks)
     // Never edit, end, or delete another series just because its title looks like a shift.
-    // An open or count-limited series is treated conservatively; it may still reach this range.
-    if (existing.any { task ->
-        val first = task.dueDate?.toLocalDate() ?: return@any false
-        if (task.repeatRule.isNullOrBlank() || end?.isBefore(first) == true) return@any false
-        val last = task.repeatEnd?.takeIf { it.startsWith("DATE:") }
-            ?.removePrefix("DATE:")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        last?.isBefore(start) != true
-    }) return WorkplaceRotationPlan.Blocked("겹칠 수 있는 반복 근무가 있어요. 기존 일정은 그대로 뒀어요. 종료 이후 날짜를 골라주세요.")
+    if (tasks.any { it.mayOverlapRotation(start, end, kinds, manual) }) {
+        return WorkplaceRotationPlan.Blocked("겹칠 수 있는 반복 근무가 있어요. 기존 일정은 그대로 뒀어요. 종료 이후 날짜를 골라주세요.")
+    }
 
     val names = kinds.map { if (it.isBlank()) "" else shiftKindName(it) }
-    val manual = existing.filter { it.repeatRule.isNullOrBlank() && it.dueDate != null }
-        .groupBy { it.dueDate!!.toLocalDate() }
     // New series come only from the selected date and pattern, never a title-matched task.
-    val created = buildShiftTasks(start, names, start, end, emptyMap(), emptyMap()).mapIndexed { index, task ->
+    val created = buildShiftTasks(start, names, start, end, emptyMap(), emptyMap()).mapIndexedNotNull { index, task ->
+        val exceptions = manual.filter(task::occursOn).sorted().map(LocalDate::toString)
+        if (end != null) {
+            val occurrences = ChronoUnit.DAYS.between(task.dueDate!!.toLocalDate(), end) / names.size + 1
+            if (exceptions.size.toLong() == occurrences) return@mapIndexedNotNull null
+        }
         task.copy(
             sortOrder = System.currentTimeMillis() + index,
-            exceptions = manual.keys.filter(task::occursOn).sorted().map(LocalDate::toString)
+            exceptions = exceptions
         )
     }
     return if (created.isEmpty()) WorkplaceRotationPlan.Blocked("선택한 기간에 등록할 근무가 없어요.")
