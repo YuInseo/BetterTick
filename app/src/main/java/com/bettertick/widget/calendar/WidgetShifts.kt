@@ -75,12 +75,12 @@ internal fun WidgetShiftChip(kind: String, palette: WidgetPalette, scale: Float)
     val tint = palette.shiftTint(kind)
     val fill = tint.copy(alpha = .24f).compositeOver(palette.background)
     Box(
-        modifier = GlanceModifier.fillMaxWidth().height(15.dp).background(ColorProvider(fill)).cornerRadius(5.dp),
+        modifier = GlanceModifier.fillMaxWidth().height(SHIFT_CHIP_HEIGHT.dp).background(ColorProvider(fill)).cornerRadius(5.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = kind.take(1),
-            style = TextStyle(color = ColorProvider(tint.readableOn(fill, 4.6f)), fontSize = (10 * scale).sp,
+            style = TextStyle(color = ColorProvider(tint.readableOn(fill, 4.6f)), fontSize = (12 * scale).sp,
                 fontWeight = FontWeight.Bold),
             maxLines = 1
         )

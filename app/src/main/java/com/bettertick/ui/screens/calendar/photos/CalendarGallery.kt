@@ -1,5 +1,8 @@
 package com.bettertick.ui.screens.calendar.photos
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,10 +15,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MoreVert
@@ -32,7 +39,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -44,12 +53,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.bettertick.ui.theme.ThemeState
 import com.bettertick.ui.theme.labelFill
 import com.bettertick.ui.theme.readableOn
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -59,12 +67,29 @@ private val galleryMonth = DateTimeFormatter.ofPattern("yyyy년 M월", Locale.KO
 private val galleryDate = DateTimeFormatter.ofPattern("M월 d일", Locale.KOREAN)
 private val galleryWeekday = DateTimeFormatter.ofPattern("EEEE", Locale.KOREAN)
 
+private enum class GalleryLayout { MONTH, DATE, ALBUM }
+
+/** Both layouts use the same descending photo list, with month and optional day headers. */
+private fun galleryScrollIndex(photos: List<CalendarPhoto>, id: String, dates: Boolean): Int {
+    var index = 0
+    var previous: LocalDate? = null
+    for (photo in photos) {
+        val day = photo.date
+        if (previous == null || previous.month != day.month || previous.year != day.year) index++
+        if (dates && previous != day) index++
+        if (photo.id == id) return index
+        index++
+        previous = day
+    }
+    return 0
+}
+
 /** The grid and the pager share date order, preserving Drive's newest-first order within each day. */
 @Composable
 internal fun CalendarGallery(
     album: CalendarAlbum, connected: Boolean, progress: String?, message: String?,
     onRefresh: () -> Unit, onClose: () -> Unit, editsFor: (LocalDate) -> PhotoEdits,
-    onRemove: (CalendarPhoto) -> Unit
+    onRemove: (CalendarPhoto) -> Unit, addDate: LocalDate? = null
 ) {
     val photos = remember(album.byDay) { album.byDay.toSortedMap(reverseOrder()).values.flatten() }
     val indices = remember(album.byDay) {
@@ -96,97 +121,137 @@ internal fun CalendarGallery(
     val palette = ThemeState.palette
     val accent = ThemeState.accentColor.readableOn(palette.background)
     val secondary = palette.textSecondary.readableOn(palette.background)
-    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val keyboard = LocalSoftwareKeyboardController.current
-        val openPhoto: (CalendarPhoto) -> Unit = { keyboard?.hide(); preview = it.id }
-        Column(Modifier.fillMaxSize().background(palette.background).safeDrawingPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
+    BackHandler(enabled = preview == null && !menu, onBack = back)
+    val layout = when {
+        albumTab && !search -> GalleryLayout.ALBUM
+        details -> GalleryLayout.DATE
+        else -> GalleryLayout.MONTH
+    }
+    val monthState = rememberLazyGridState()
+    val dateState = rememberLazyGridState()
+    val albumState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    fun switchTo(next: GalleryLayout) {
+        // Keep the same picture in view when moving between the two grid densities.
+        if (next != layout && next != GalleryLayout.ALBUM && layout != GalleryLayout.ALBUM) {
+            val from = if (details) dateState else monthState
+            val target = if (details) monthState else dateState
+            val first = from.layoutInfo.visibleItemsInfo.firstNotNullOfOrNull {
+                (it.key as? String)?.takeIf { key -> key.startsWith("photo-") }?.removePrefix("photo-")
+            }
+            val index = if (first == null || from.firstVisibleItemIndex == 0) 0
+                else galleryScrollIndex(visible, first, next == GalleryLayout.DATE)
+            scope.launch { target.scrollToItem(index) }
+        }
+        if (next == layout || next == GalleryLayout.ALBUM) selectedKey = null
+        albumTab = next == GalleryLayout.ALBUM
+        if (!albumTab) details = next == GalleryLayout.DATE
+    }
+
+    val keyboard = LocalSoftwareKeyboardController.current
+    val openPhoto: (CalendarPhoto) -> Unit = { keyboard?.hide(); preview = it.id }
+    Column(Modifier.fillMaxSize().background(palette.background).safeDrawingPadding().imePadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (addDate != null && !search && selectedKey == null && !albumTab) {
+                IconButton(onClick = { album.open(addDate, null) }) {
+                    Icon(Icons.Outlined.AddPhotoAlternate, "${addDate.format(galleryDate)} 사진 추가 및 관리", tint = accent)
+                }
+            } else {
                 IconButton(onClick = back) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack,
                         if (search || selectedKey != null || albumTab) "뒤로 가기" else "전체 사진 닫기", tint = palette.textPrimary)
                 }
-                if (search) {
-                    val focus = remember { FocusRequester() }
-                    LaunchedEffect(Unit) { focus.requestFocus() }
-                    OutlinedTextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
-                        singleLine = true, placeholder = { Text("날짜, 설명, 앨범 검색") },
-                        trailingIcon = {
-                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Outlined.Close, "검색어 지우기")
-                            }
-                        })
-                } else {
-                    Text(selected?.title ?: if (albumTab) "앨범" else "전체 사진",
-                        Modifier.weight(1f).semantics { heading() },
-                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
-                        color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (connected) IconButton(onClick = onRefresh, enabled = progress == null) {
-                        Icon(Icons.Outlined.Refresh, "Drive 사진 새로고침",
-                            tint = if (progress == null) accent else secondary.copy(alpha = .55f))
-                    }
-                    if (photos.isNotEmpty()) {
-                        IconButton(onClick = { search = true }) {
-                            Icon(Icons.Outlined.Search, "사진 검색", tint = palette.textPrimary)
+            }
+            if (search) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                OutlinedTextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus),
+                    singleLine = true, placeholder = { Text("날짜, 설명, 앨범 검색") },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Outlined.Close, "검색어 지우기")
                         }
-                        if (!albumTab) Box {
-                            IconButton(onClick = { menu = true }) {
-                                Icon(Icons.Outlined.MoreVert, "사진 보기 옵션", tint = palette.textPrimary)
-                            }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                                DropdownMenuItem(text = { Text(if (details) "월별로 보기" else "날짜별로 보기") },
-                                    onClick = { details = !details; menu = false })
-                            }
+                    })
+            } else {
+                Text(selected?.title ?: if (albumTab) "앨범" else "전체 사진",
+                    Modifier.weight(1f).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+                    color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (connected) IconButton(onClick = onRefresh, enabled = progress == null) {
+                    Icon(Icons.Outlined.Refresh, "Drive 사진 새로고침",
+                        tint = if (progress == null) accent else secondary.copy(alpha = .55f))
+                }
+                if (photos.isNotEmpty()) {
+                    IconButton(onClick = { search = true }) {
+                        Icon(Icons.Outlined.Search, "사진 검색", tint = palette.textPrimary)
+                    }
+                    if (!albumTab) Box {
+                        IconButton(onClick = { menu = true }) {
+                            Icon(Icons.Outlined.MoreVert, "사진 보기 옵션", tint = palette.textPrimary)
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(text = { Text(if (details) "월별로 보기" else "날짜별로 보기") },
+                                onClick = {
+                                    switchTo(if (details) GalleryLayout.MONTH else GalleryLayout.DATE)
+                                    menu = false
+                                })
                         }
                     }
                 }
             }
-            HorizontalDivider(color = palette.divider)
-            if (progress != null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = accent)
-            if (photos.isEmpty()) {
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
-                    ThemeState.styleSkin.stickerRes?.let {
-                        Image(painterResource(it), null, Modifier.size(140.dp, 76.dp))
+        }
+        HorizontalDivider(color = palette.divider)
+        if (progress != null) LinearProgressIndicator(Modifier.fillMaxWidth(), color = accent)
+        if (photos.isEmpty()) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                ThemeState.styleSkin.stickerRes?.let {
+                    Image(painterResource(it), null, Modifier.size(140.dp, 76.dp))
+                }
+                val empty = if (connected) "달력에 올린 사진이 아직 없어요" else "Google Drive에서 달력 사진을 불러와요"
+                if (progress == null && message != null) {
+                    Text(message, Modifier.padding(vertical = 8.dp), textAlign = TextAlign.Center,
+                        color = secondary, style = MaterialTheme.typography.bodyMedium)
+                } else {
+                    Text(progress ?: empty, textAlign = TextAlign.Center,
+                        color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
+                }
+                if (progress == null && (!connected || message != null)) {
+                    TextButton(onClick = onRefresh) {
+                        Text(if (connected) "다시 시도" else "Google Drive 연결", color = accent)
                     }
-                    val empty = if (connected) "달력에 올린 사진이 아직 없어요" else "Google Drive에서 달력 사진을 불러와요"
-                    if (progress == null && message != null) {
-                        Text(message, Modifier.padding(vertical = 8.dp), textAlign = TextAlign.Center,
-                            color = secondary, style = MaterialTheme.typography.bodyMedium)
-                    } else {
-                        Text(progress ?: empty, textAlign = TextAlign.Center,
-                            color = palette.textPrimary, style = MaterialTheme.typography.titleMedium)
-                    }
-                    if (progress == null && (!connected || message != null)) {
-                        TextButton(onClick = onRefresh) {
-                            Text(if (connected) "다시 시도" else "Google Drive 연결", color = accent)
-                        }
-                    } else if (progress == null) {
-                        Text("달력에서 + 위의 사진 버튼을 눌러 추가하세요.", Modifier.padding(top = 8.dp),
-                            textAlign = TextAlign.Center, color = secondary, style = MaterialTheme.typography.bodyMedium)
+                } else if (progress == null) {
+                    if (addDate != null) TextButton(onClick = { album.open(addDate, null) }) {
+                        Text("${addDate.format(galleryDate)} 사진 추가", color = accent)
                     }
                 }
-            } else {
-                if (message != null) Text(message, Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium, color = secondary)
+            }
+        } else {
+            if (message != null) Text(message, Modifier.padding(16.dp),
+                style = MaterialTheme.typography.bodyMedium, color = secondary)
+            val pages = Modifier.weight(1f).fillMaxWidth().testTag("gallery-pages")
+            Crossfade(targetState = layout, animationSpec = tween(180), label = "photo layout",
+                modifier = if (search) pages else pages.photoPageSwipe { direction ->
+                    val next = GalleryLayout.entries.getOrNull(layout.ordinal + direction)
+                    if (next != null) switchTo(next)
+                    else if (direction < 0) back()
+                }) { page ->
                 when {
-                    albumTab && !search -> GalleryAlbumGrid(collections, album, Modifier.weight(1f)) {
+                    page == GalleryLayout.ALBUM -> GalleryAlbumGrid(collections, album, albumState, Modifier.fillMaxSize()) {
                         selectedKey = it.key
                         albumTab = false
                     }
-                    visible.isEmpty() -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    visible.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text("검색 결과가 없어요", color = secondary)
                     }
-                    details -> GalleryDateGrid(visible, indices, album, Modifier.weight(1f), openPhoto)
-                    else -> GalleryMosaic(visible, indices, album, Modifier.weight(1f), openPhoto)
-                }
-                if (!search) GalleryTabs(albumTab) { next ->
-                    albumTab = next
-                    selectedKey = null
+                    page == GalleryLayout.DATE -> GalleryDateGrid(visible, indices, album, dateState, Modifier.fillMaxSize(), openPhoto)
+                    else -> GalleryMosaic(visible, indices, album, monthState, Modifier.fillMaxSize(), openPhoto)
                 }
             }
+            if (!search) GalleryTabs(layout, addDate != null, ::switchTo)
         }
     }
     // Leave the grid mounted so closing the viewer returns to the same scroll position.
@@ -202,13 +267,14 @@ internal fun CalendarGallery(
 @Composable
 private fun GalleryDateGrid(
     visible: List<CalendarPhoto>, indices: Map<String, Int>, album: CalendarAlbum,
-    modifier: Modifier, openPhoto: (CalendarPhoto) -> Unit
+    state: LazyGridState, modifier: Modifier, openPhoto: (CalendarPhoto) -> Unit
 ) {
     val palette = ThemeState.palette
     val secondary = palette.textSecondary.readableOn(palette.background)
     val days = remember(visible) { visible.groupBy { it.date } }
     val months = remember(days) { days.keys.groupBy { YearMonth.from(it) } }
     LazyVerticalGrid(
+        state = state,
         columns = GridCells.Adaptive(76.dp),
         modifier = modifier,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
@@ -261,11 +327,11 @@ private fun GalleryDateGrid(
 @Composable
 private fun GalleryMosaic(
     photos: List<CalendarPhoto>, indices: Map<String, Int>, album: CalendarAlbum,
-    modifier: Modifier, open: (CalendarPhoto) -> Unit
+    state: LazyGridState, modifier: Modifier, open: (CalendarPhoto) -> Unit
 ) {
     val palette = ThemeState.palette
     val months = remember(photos) { photos.groupBy { YearMonth.from(it.date) } }
-    LazyVerticalGrid(columns = GridCells.Adaptive(52.dp), modifier = modifier.fillMaxWidth(),
+    LazyVerticalGrid(columns = GridCells.Adaptive(52.dp), state = state, modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         months.forEach { (month, entries) ->
@@ -278,7 +344,7 @@ private fun GalleryMosaic(
                         style = MaterialTheme.typography.labelMedium)
                 }
             }
-            items(entries, key = { it.id }) { photo ->
+            items(entries, key = { "photo-${it.id}" }) { photo ->
                 val ordinal = (indices[photo.id] ?: 0) + 1
                 GalleryCover(photo, album, "${photo.date.monthValue}월 ${photo.date.dayOfMonth}일 사진 $ordinal 크게 보기",
                     Modifier.aspectRatio(1f).clickable { open(photo) })
@@ -302,11 +368,11 @@ private fun GalleryCover(photo: CalendarPhoto, album: CalendarAlbum, label: Stri
 
 @Composable
 private fun GalleryAlbumGrid(
-    albums: List<GalleryCollection>, album: CalendarAlbum, modifier: Modifier, open: (GalleryCollection) -> Unit
+    albums: List<GalleryCollection>, album: CalendarAlbum, state: LazyGridState, modifier: Modifier, open: (GalleryCollection) -> Unit
 ) {
     val palette = ThemeState.palette
     val groups = remember(albums) { albums.groupBy { it.key.startsWith("group-") } }
-    LazyVerticalGrid(columns = GridCells.Adaptive(136.dp), modifier = modifier.fillMaxWidth(),
+    LazyVerticalGrid(columns = GridCells.Adaptive(136.dp), state = state, modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         groups.forEach { (named, entries) ->
@@ -331,23 +397,34 @@ private fun GalleryAlbumGrid(
 }
 
 @Composable
-private fun GalleryTabs(albumSelected: Boolean, onSelect: (Boolean) -> Unit) {
+private fun GalleryTabs(layout: GalleryLayout, inCalendar: Boolean, onSelect: (GalleryLayout) -> Unit) {
     val p = ThemeState.palette
     val accent = ThemeState.accentColor
     HorizontalDivider(color = p.divider)
     Row(Modifier.fillMaxWidth().background(p.surface).padding(horizontal = 18.dp, vertical = 6.dp).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(false to "사진", true to "앨범").forEach { (albums, label) ->
-            val selected = albums == albumSelected
+        GalleryLayout.entries.forEach { page ->
+            val selected = page == layout
+            val label = when (page) {
+                GalleryLayout.MONTH -> if (inCalendar) "월별" else "사진"
+                GalleryLayout.DATE -> "날짜별"
+                GalleryLayout.ALBUM -> "앨범"
+            }
             val fill = if (selected) p.labelFill(accent) else p.surface
             val ink = (if (selected) accent else p.textSecondary).readableOn(fill)
             Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(24.dp))
-                .background(fill).selectable(selected = selected, role = Role.Tab, onClick = { onSelect(albums) })
+                .background(fill).selectable(selected = selected, role = Role.Tab, onClick = { onSelect(page) })
                 .padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically) {
-                Icon(if (albums) Icons.Outlined.PhotoLibrary else Icons.Outlined.Photo, null,
-                    Modifier.size(20.dp), tint = ink)
-                Spacer(Modifier.width(6.dp))
+                val glyph = when (page) {
+                    GalleryLayout.MONTH -> Icons.Outlined.Photo
+                    GalleryLayout.DATE -> Icons.Outlined.CalendarMonth
+                    GalleryLayout.ALBUM -> Icons.Outlined.PhotoLibrary
+                }
+                if (LocalDensity.current.fontScale <= 1.1f) {
+                    Icon(glyph, null, Modifier.size(20.dp), tint = ink)
+                    Spacer(Modifier.width(6.dp))
+                }
                 Text(label, color = ink, style = MaterialTheme.typography.labelLarge)
             }
         }

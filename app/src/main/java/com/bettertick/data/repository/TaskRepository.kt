@@ -19,6 +19,7 @@ import com.bettertick.data.model.commonNoteText
 import com.bettertick.data.model.noteAttachments
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import kotlinx.coroutines.sync.Mutex
@@ -49,6 +50,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
@@ -92,14 +95,94 @@ class TaskRepository @Inject constructor(
     private val noteDrafts = NoteDraftStore(appContext.getSharedPreferences("pending_note_edits_v1", Context.MODE_PRIVATE))
     private val sendNotes = Mutex()
 
-    private fun Flow<List<Task>>.withNoteDrafts(): Flow<List<Task>> = flow {
-        val collection = firestoreProvider.tasksCollection().path
+    private fun Flow<List<Task>>.withNoteDrafts(ownerPath: String? = null): Flow<List<Task>> = flow {
+        val collection = ownerPath ?: firestoreProvider.tasksCollection().path
         emitAll(combine(this@withNoteDrafts, noteDrafts.drafts) { tasks, drafts ->
             if (drafts.isEmpty()) tasks else tasks.map { task ->
                 drafts["$collection/${task.id}"]?.applyTo(task) ?: task
             }
         })
     }
+
+    private val memoWrites = Mutex()
+
+    private fun memoCollection(ownerId: String) = firestoreProvider.tasksCollection().also {
+        requireMemoOwner(ownerId, it.path)
+    }
+
+    internal fun observeMemoPages(ownerId: String): Flow<List<Task>> = flow {
+        val collection = memoCollection(ownerId)
+        val pages = callbackFlow<List<DocumentSnapshot>> {
+            val registration = collection.whereEqualTo("listId", MEMO_PAGE_LIST)
+                .addSnapshotListener(cacheOptions) { snapshot, error ->
+                    if (error != null) { close(error); return@addSnapshotListener }
+                    trySend(snapshot?.documents.orEmpty())
+                }
+            awaitClose { registration.remove() }
+        }.map { docs -> docs.mapNotNull { it.toMemoPage() } }
+            .withNoteDrafts(collection.path)
+            .map { rows ->
+                memoCollection(ownerId)
+                rows.sortedByDescending { it.updatedAt }
+            }
+        emitAll(pages)
+    }.flowOn(Dispatchers.Default)
+
+    internal suspend fun createMemoPage(ownerId: String, database: Boolean = false): Task =
+        memoWrites.withLock {
+            val page = newMemoPage(database)
+            val ref = memoCollection(ownerId).document(page.id)
+            val pending = ref.set(page.memoPageFields())
+            // A second edit can follow immediately, including while disconnected.
+            val local = ref.get(Source.CACHE).await()
+            if (pending.isComplete) pending.await()
+            memoCollection(ownerId)
+            checkNotNull(local.toMemoPage()) { "페이지를 기기에 저장하지 못했어요." }
+        }
+
+    // Only createMemoPage allocates a document. Never recreate a deleted page from an old editor.
+    private suspend fun editMemoPage(
+        ownerId: String,
+        page: Task,
+        patch: suspend (DocumentReference, Task) -> Map<String, Any?>
+    ) {
+        memoWrites.withLock {
+            page.requireMemoPage()
+            val ref = memoCollection(ownerId).document(page.id)
+            val current = checkNotNull(ref.get(Source.CACHE).await().toMemoPage()) {
+                "페이지를 찾지 못했어요. 다시 열어 주세요."
+            }
+            memoCollection(ownerId)
+            val fields = patch(ref, current)
+            if (fields.isNotEmpty()) {
+                memoCollection(ownerId)
+                val pending = ref.update(fields)
+                val local = ref.get(Source.CACHE).await()
+                if (pending.isComplete) pending.await()
+                checkNotNull(local.toMemoPage()) { "페이지 변경 사항을 저장하지 못했어요." }
+            }
+        }
+    }
+
+    internal suspend fun saveMemoPage(ownerId: String, before: Task, after: Task) =
+        editMemoPage(ownerId, before) { ref, current ->
+            val fields = current.memoTitlePatch(before, after, Timestamp.now())
+            if (before.memos != after.memos) {
+                withContext(Dispatchers.IO) { noteDrafts.save(ref.path, before.noteBlocks(), after.memos) }
+                widgetScope.launch(Dispatchers.IO) { flushNoteDrafts(ref.parent) }
+            }
+            fields
+        }
+
+    internal suspend fun setMemoPagePinned(ownerId: String, page: Task, pinned: Boolean) =
+        editMemoPage(ownerId, page) { _, current ->
+            if (current.isPinned == pinned) emptyMap() else memoPinPatch(pinned, Timestamp.now())
+        }
+
+    internal suspend fun setMemoPageArchived(ownerId: String, page: Task, archived: Boolean) =
+        editMemoPage(ownerId, page) { _, current ->
+            if (current.isAbandoned == archived) emptyMap() else memoArchivePatch(archived, Timestamp.now())
+        }
 
     // Optimistic UI overrides — toggleComplete/setAbandoned가 Firestore round-trip
     // 결과에 의존하지 않고 즉시 시각 반영되도록 한다. snapshot listener의 cache
@@ -135,9 +218,7 @@ class TaskRepository @Inject constructor(
             .orderBy("sortOrder", Query.Direction.ASCENDING)
             .addSnapshotListener(cacheOptions) { snapshot, error ->
                 if (error != null) { close(error); return@addSnapshotListener }
-                trySend(snapshot?.documents?.map { doc ->
-                    doc.toTask() ?: Task()
-                } ?: emptyList())
+                trySend(snapshot?.documents?.mapNotNull { it.toTask() } ?: emptyList())
             }
         awaitClose { registration.remove() }
     }
@@ -154,9 +235,7 @@ class TaskRepository @Inject constructor(
             .orderBy("sortOrder", Query.Direction.ASCENDING)
             .addSnapshotListener(cacheOptions) { snapshot, error ->
                 if (error != null) { close(error); return@addSnapshotListener }
-                trySend(snapshot?.documents?.map { doc ->
-                    doc.toTask() ?: Task()
-                } ?: emptyList())
+                trySend(snapshot?.documents?.mapNotNull { it.toTask() } ?: emptyList())
             }
         awaitClose { registration.remove() }
     }
@@ -166,9 +245,7 @@ class TaskRepository @Inject constructor(
             .orderBy("sortOrder", Query.Direction.ASCENDING)
             .addSnapshotListener(cacheOptions) { snapshot, error ->
                 if (error != null) { close(error); return@addSnapshotListener }
-                trySend(snapshot?.documents?.map { doc ->
-                    doc.toTask() ?: Task()
-                } ?: emptyList())
+                trySend(snapshot?.documents?.mapNotNull { it.toTask() } ?: emptyList())
             }
         awaitClose { registration.remove() }
     }.withNoteDrafts()
@@ -188,9 +265,7 @@ class TaskRepository @Inject constructor(
             .whereLessThan("dueDate", endTs)
             .addSnapshotListener(cacheOptions) { snapshot, error ->
                 if (error != null) { close(error); return@addSnapshotListener }
-                trySend(snapshot?.documents?.map { doc ->
-                    doc.toTask() ?: Task()
-                } ?: emptyList())
+                trySend(snapshot?.documents?.mapNotNull { it.toTask() } ?: emptyList())
             }
         awaitClose { registration.remove() }
     }
@@ -260,7 +335,9 @@ class TaskRepository @Inject constructor(
             val snapshot = collection.get(Source.CACHE).await()
             check(!snapshot.metadata.hasPendingWrites()) { wait }
             val tasks = withContext(Dispatchers.Default) {
-                plan(snapshot.documents.map { checkNotNull(it.toTask()) { wait } })
+                plan(snapshot.documents.mapNotNull {
+                    if (it.hasMemoPageMarker()) null else checkNotNull(it.toTask()) { wait }
+                })
             }
             check(syncSnapshot.value === sync && collection.path == firestoreProvider.tasksCollection().path) { wait }
             collection.putWorkplaceShifts(tasks)
@@ -396,8 +473,14 @@ class TaskRepository @Inject constructor(
             if (!path.startsWith(prefix)) continue
             val ref = collection.document(path.removePrefix(prefix))
             try {
-                collection.firestore.runTransaction { tx ->
-                    tx.get(ref).toTask()?.let { latest ->
+                val saved = collection.firestore.runTransaction { tx ->
+                    val record = tx.get(ref)
+                    // A new offline page might not have reached the server yet. Preserve
+                    // its draft until this exact page exists, even if a different record does.
+                    val latest = if (isMemoPageId(ref.id)) {
+                        record.toMemoPage() ?: return@runTransaction false
+                    } else record.toTask()
+                    if (latest != null) {
                         val merged = pending.applyTo(latest)
                         tx.update(ref, mapOf("memos" to merged.memos, "notes" to merged.notes,
                             "attachments" to merged.attachments, "dayNotes" to merged.dayNotes,
@@ -405,7 +488,7 @@ class TaskRepository @Inject constructor(
                     }
                     true
                 }.await()
-                noteDrafts.acknowledge(path, pending.revision)
+                if (saved) noteDrafts.acknowledge(path, pending.revision)
             } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
                 // The draft stays visible locally. Reconnect and the background worker retry it.
                 if (e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE) return@withLock
@@ -1062,12 +1145,20 @@ internal suspend fun DocumentReference.putOverlayTask(task: Task) {
     check(local.exists() && local.getString("title") == task.title)
 }
 
+private fun DocumentSnapshot.hasMemoPageMarker() = isMemoPageId(id) && get("listId") == MEMO_PAGE_LIST
+
+private fun DocumentSnapshot.toMemoPage(): Task? =
+    if (isMemoPageRecord(id, get("id"), get("listId"),
+            contains("sortOrder") || contains("dueDate") || contains("parentId"))) readTask() else null
+
+private fun DocumentSnapshot.toTask(): Task? = if (hasMemoPageMarker()) null else readTask()
+
 /**
  * Firestore's mapper turns Kotlin `isCompleted` into a "completed" field on
  * write but can't map it back onto the `val`, so Boolean `is*` flags read
  * as false. Read them from the document directly (either field name).
  */
-private fun com.google.firebase.firestore.DocumentSnapshot.toTask(): Task? =
+private fun DocumentSnapshot.readTask(): Task? =
     toObject(Task::class.java)?.copy(
         id = id,
         isCompleted = getBoolean("completed") ?: getBoolean("isCompleted") ?: false,

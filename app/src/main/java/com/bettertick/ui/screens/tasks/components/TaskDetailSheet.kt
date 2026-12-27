@@ -936,7 +936,7 @@ private fun NotionCard(
 // ── Bottom toolbar ───────────────────────────────────────────────────────
 
 @Composable
-private fun BottomToolbar(
+internal fun BottomToolbar(
     onTagClick: () -> Unit,
     onListClick: () -> Unit,
     onDone: () -> Unit,

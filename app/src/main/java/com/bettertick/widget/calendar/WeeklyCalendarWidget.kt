@@ -25,6 +25,7 @@ import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
 import com.bettertick.overlay.QuickOverlayReceiver
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.background
@@ -45,7 +46,6 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.bettertick.MainActivity
-import com.bettertick.QuickAddActivity
 import com.bettertick.data.model.Task
 import com.bettertick.data.model.TaskList
 import com.bettertick.ui.screens.calendar.CalendarPrefs
@@ -66,6 +66,7 @@ import java.time.ZoneId
  * day, or background opens the main app.
  */
 class WeeklyCalendarWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         Log.i("WeeklyCalendarWidget", "provideGlance start id=$id")
@@ -112,7 +113,8 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
         listById: Map<String, TaskList>
     ) {
         val scale = LocalContext.current.resources.configuration.fontScale
-        val compact = LocalSize.current.height < 135.dp
+        val layout = WeeklyGridLayout(LocalSize.current.height.value)
+        val palette = WidgetPalette.current()
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
@@ -123,13 +125,14 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
             Column(
                 modifier = GlanceModifier
                     .fillMaxSize()
-                    .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 10.dp)
+                    .padding(horizontal = 10.dp, vertical = layout.edge.dp)
             ) {
                 HeaderRow(anchorDate)
-                Spacer(GlanceModifier.height(if (compact) 2.dp else 6.dp))
-                if (!compact || scale <= 1.35f) DayOfWeekRow()
-                Spacer(GlanceModifier.height(2.dp))
-                WeekRow(today, weekDates, tasksByDate, listById)
+                Spacer(GlanceModifier.height(layout.headerGap.dp))
+                DayOfWeekRow(palette, layout, scale)
+                DatesRow(today, weekDates, palette, layout, scale)
+                WidgetDateDivider(palette, layout.dividerGap)
+                WeekRow(weekDates, tasksByDate, listById, layout)
             }
         }
     }
@@ -236,8 +239,10 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
     }
 
     @androidx.compose.runtime.Composable
-    private fun DayOfWeekRow() {
-        Row(modifier = GlanceModifier.fillMaxWidth()) {
+    private fun DayOfWeekRow(palette: WidgetPalette, layout: WeeklyGridLayout, scale: Float) {
+        val ink = palette.text2.readableOn(palette.background)
+        Row(modifier = GlanceModifier.fillMaxWidth().height(layout.weekday.dp),
+            verticalAlignment = Alignment.CenterVertically) {
             for (i in 0..6) {
                 Box(
                     modifier = GlanceModifier.defaultWeight(),
@@ -246,8 +251,9 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
                     Text(
                         text = WidgetDateUtils.dayOfWeekKoreanSunFirst(i),
                         style = TextStyle(
-                            color = WidgetColors.textTertiary,
-                            fontSize = 10.sp
+                            color = ColorProvider(ink),
+                            fontSize = (12 * minOf(1f, (if (layout.compact) 1.02f else 1.12f) / scale)).sp,
+                            fontWeight = FontWeight.Medium
                         )
                     )
                 }
@@ -256,11 +262,41 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
     }
 
     @androidx.compose.runtime.Composable
+    private fun DatesRow(
+        today: LocalDate, weekDates: List<LocalDate>, palette: WidgetPalette,
+        layout: WeeklyGridLayout, scale: Float
+    ) {
+        val fontSize = (15 * minOf(1f, 1.08f / scale)).sp
+        Row(GlanceModifier.fillMaxWidth()) {
+            weekDates.forEach { date ->
+                Box(GlanceModifier.defaultWeight(), contentAlignment = Alignment.Center) {
+                    val tile = GlanceModifier.width(28.dp).height(layout.date.dp)
+                    Box(
+                        if (date == today) tile.background(ColorProvider(palette.calendarSelection)).cornerRadius(8.dp)
+                        else tile,
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = date.dayOfMonth.toString(),
+                            style = TextStyle(
+                                color = ColorProvider(if (date == today) palette.calendarSelectionInk else palette.text),
+                                fontSize = fontSize,
+                                fontWeight = if (date == today) FontWeight.Bold else FontWeight.Medium
+                            ),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @androidx.compose.runtime.Composable
     private fun WeekRow(
-        today: LocalDate,
         weekDates: List<LocalDate>,
         tasksByDate: Map<LocalDate, List<Task>>,
-        listById: Map<String, TaskList>
+        listById: Map<String, TaskList>,
+        layout: WeeklyGridLayout
     ) {
         Row(
             modifier = GlanceModifier
@@ -270,7 +306,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
             weekDates.forEach { date ->
                 DayCell(
                     date = date,
-                    isToday = date == today,
+                    layout = layout,
                     tasks = tasksByDate[date].orEmpty(),
                     listById = listById,
                     modifier = GlanceModifier.defaultWeight().fillMaxHeight()
@@ -282,77 +318,70 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
     @androidx.compose.runtime.Composable
     private fun DayCell(
         date: LocalDate,
-        isToday: Boolean,
+        layout: WeeklyGridLayout,
         tasks: List<Task>,
         listById: Map<String, TaskList>,
         modifier: GlanceModifier
     ) {
+        val shown = tasks.take(layout.rows)
+        var clocks = layout.clockLines(shown.size)
+        val scale = LocalContext.current.resources.configuration.fontScale
+        val palette = WidgetPalette.current()
+        val clockSize = (10 * minOf(1f, 1.04f / scale)).sp
+        val description = tasks.joinToString(", ") { task ->
+            val name = task.widgetShiftKind(date)?.let { task.widgetShiftTitle(it) } ?: task.title
+            listOfNotNull(name, formatTimeRange(task)).joinToString(" ")
+        }
         Column(
-            modifier = modifier.padding(horizontal = 1.dp),
+            modifier = modifier.padding(horizontal = 1.dp).semantics {
+                contentDescription = "${date.monthValue}월 ${date.dayOfMonth}일 $description"
+            },
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
-                modifier = GlanceModifier
-                    .width(20.dp)
-                    .height(20.dp)
-                    .let {
-                        if (isToday) it
-                            .background(WidgetColors.today)
-                            .cornerRadius(10.dp)
-                        else it
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = date.dayOfMonth.toString(),
-                    style = TextStyle(
-                        color = if (isToday) WidgetColors.onToday else WidgetColors.textPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal
-                    )
-                )
-            }
-            Spacer(GlanceModifier.height(2.dp))
-            tasks.forEach { task ->
+            shown.forEachIndexed { index, task ->
+                if (index > 0) Spacer(GlanceModifier.height(2.dp))
                 val kind = task.widgetShiftKind(date)
+                // A 24-hour start fits even a 250dp widget. TalkBack keeps the complete range.
+                val time = task.dueDate?.toDate()?.toInstant()?.atZone(ZoneId.systemDefault())?.toLocalTime()
+                val clock = if (clocks > 0 && time != null && time != LocalTime.MIDNIGHT) {
+                    clocks--
+                    "%02d:%02d".format(time.hour, time.minute)
+                } else null
                 if (kind != null) {
-                    val scale = LocalContext.current.resources.configuration.fontScale
-                    val palette = WidgetPalette.current()
                     WidgetShiftChip(kind, palette, minOf(1f, 1.04f / scale))
-                    // On taller widgets keep the shift start without displacing the chip.
-                    val time = task.dueDate?.toDate()?.toInstant()?.atZone(ZoneId.systemDefault())?.toLocalTime()
-                    if (LocalSize.current.height >= 135.dp && time != null && time != LocalTime.MIDNIGHT) {
+                    if (clock != null) {
                         Text(
-                            text = "%02d:%02d".format(time.hour, time.minute),
+                            text = clock,
                             style = TextStyle(color = ColorProvider(palette.text2.readableOn(palette.background)),
-                                fontSize = (9 * minOf(1f, 1.08f / scale)).sp),
+                                fontSize = clockSize),
                             maxLines = 1
                         )
                     }
-                } else TaskChip(task, listById)
-                Spacer(GlanceModifier.height(2.dp))
+                } else TaskChip(task, listById, clock, scale)
             }
         }
     }
 
     @androidx.compose.runtime.Composable
-    private fun TaskChip(task: Task, listById: Map<String, TaskList>) {
+    private fun TaskChip(task: Task, listById: Map<String, TaskList>, timeLabel: String?, scale: Float) {
         val list = listById[task.listId]
         val color = parseColor(list?.color, fallback = WidgetColorValues.blue)
-        val timeLabel = formatTimeRange(task)
         val chipText = ColorProvider(if (color.luminance() > .18f) Color.Black else Color.White)
         Column(
             modifier = GlanceModifier
                 .fillMaxWidth()
+                .height(if (timeLabel == null) 20.dp else 35.dp)
                 .background(ColorProvider(color))
-                .cornerRadius(3.dp)
-                .padding(horizontal = 3.dp, vertical = 2.dp)
+                .cornerRadius(5.dp)
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
                 text = task.title,
                 style = TextStyle(
                     color = chipText,
-                    fontSize = 9.sp,
+                    fontSize = (12 * minOf(1f, 1.08f / scale)).sp,
                     fontWeight = FontWeight.Medium
                 ),
                 maxLines = 1
@@ -362,7 +391,7 @@ class WeeklyCalendarWidget : GlanceAppWidget() {
                     text = timeLabel,
                     style = TextStyle(
                         color = chipText,
-                        fontSize = 8.sp,
+                        fontSize = (10 * minOf(1f, 1.04f / scale)).sp,
                         fontWeight = FontWeight.Normal
                     ),
                     maxLines = 1

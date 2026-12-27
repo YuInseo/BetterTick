@@ -64,7 +64,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import coil.compose.SubcomposeAsyncImage
@@ -104,8 +103,14 @@ internal fun ObserveDriveConnection(model: CalendarPhotoViewModel, storageAccoun
     }
 }
 
+internal fun CalendarPhotoViewModel.editsFor(date: LocalDate) = PhotoEdits(
+    groups.filter { it.date == date }, progress, message, this::savePhoto,
+    { original, details, done -> saveGroup(date, original, details, done) },
+    this::dissolve, this::collect
+)
+
 @Composable
-internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel()): CalendarAlbum {
+internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel, onOpenGallery: () -> Unit): CalendarAlbum {
     ObserveDriveConnection(model)
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(MAX_PHOTOS), model::picked
@@ -121,13 +126,7 @@ internal fun rememberCalendarAlbum(model: CalendarPhotoViewModel = hiltViewModel
                 picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             } catch (_: android.content.ActivityNotFoundException) { model.pickerUnavailable() }
         },
-        editsFor = { date ->
-            PhotoEdits(
-                model.groups.filter { it.date == date }, model.progress, model.message, model::savePhoto,
-                { original, details, done -> model.saveGroup(date, original, details, done) },
-                model::dissolve, model::collect
-            )
-        }
+        editsFor = model::editsFor, onOpenGallery = onOpenGallery
     )
 }
 
@@ -138,15 +137,20 @@ internal fun rememberPhotoAlbum(
     email: String?, connected: Boolean, progress: String?, message: String?,
     uploadGuide: PhotoUploadGuide, onRefresh: () -> Unit, onDisconnect: () -> Unit,
     onRemove: (CalendarPhoto) -> Unit, onPick: (LocalDate, String?) -> Unit,
-    editsFor: (LocalDate) -> PhotoEdits
+    editsFor: (LocalDate) -> PhotoEdits, onOpenGallery: () -> Unit = {}
 ): CalendarAlbum {
     var openDay by rememberSaveable { mutableStateOf<String?>(null) }
     var activeGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by rememberSaveable { mutableStateOf<String?>(null) }
-    var gallery by rememberSaveable { mutableStateOf(false) }
+    val showGallery by rememberUpdatedState(onOpenGallery)
     val album = remember(image, photos, groups) {
         CalendarAlbum(photos.groupBy { it.date }, image, groups.associateBy { it.id },
-            openGallery = { gallery = true }) { date, id ->
+            openGallery = {
+                openDay = null
+                activeGroupId = null
+                preview = null
+                showGallery()
+            }) { date, id ->
             if (openDay != date.toString()) activeGroupId = null
             // Only the photo button opens the day sheet. An agenda thumbnail opens the viewer directly.
             if (id == null) openDay = date.toString()
@@ -154,11 +158,7 @@ internal fun rememberPhotoAlbum(
         }
     }
     val date = openDay?.let(LocalDate::parse) ?: preview?.let { id -> photos.find { it.id == id }?.date }
-    if (gallery) {
-        CalendarGallery(album, connected, progress, message,
-            onRefresh = onRefresh, onClose = { gallery = false },
-            editsFor = editsFor, onRemove = onRemove)
-    } else if (date != null) {
+    if (date != null) {
         val dayPhotos = album.byDay[date].orEmpty()
         val edits = editsFor(date)
         val group = edits.groups.find { it.id == activeGroupId }
