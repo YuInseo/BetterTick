@@ -80,6 +80,12 @@ class CalendarViewModel @Inject constructor(
         (first..last).toList()
     }
 
+    // The grid and the flat list both subscribe while the calendar is visible.
+    // Keep one cache listener and apply optimistic task updates once per snapshot.
+    private val dateRangeSnapshots = taskRepository.observeTasksForDateRange(
+        monthsList.first().atDay(1), monthsList.last().atEndOfMonth()
+    ).shareCalendarSnapshots(viewModelScope)
+
     /**
      * Tasks across the full visible range (±MONTHS_RANGE months around today),
      * grouped by date. Loaded once; continuously updated from Firestore snapshot.
@@ -87,7 +93,7 @@ class CalendarViewModel @Inject constructor(
     val tasksByDate: StateFlow<Map<LocalDate, List<Task>>> = run {
         val startDate = monthsList.first().atDay(1)
         val endDate = monthsList.last().atEndOfMonth()
-        taskRepository.observeTasksForDateRange(startDate, endDate).map { tasks ->
+        dateRangeSnapshots.map { tasks ->
             // Partition into one-shot vs recurring. One-shots group by due
             // date (cheap). Recurring tasks get expanded into every visible
             // date they apply to so calendar dots + the per-day list include
@@ -166,12 +172,8 @@ class CalendarViewModel @Inject constructor(
 
     /** Flat list of all tasks in the visible range — used by WEEK timeline
      *  which does its own per-day partitioning (including recurring expansion). */
-    val allTasks: StateFlow<List<Task>> = run {
-        val startDate = monthsList.first().atDay(1)
-        val endDate = monthsList.last().atEndOfMonth()
-        taskRepository.observeTasksForDateRange(startDate, endDate)
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    }
+    val allTasks: StateFlow<List<Task>> = dateRangeSnapshots
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     /** Called by the scrollable calendar when the visible month changes. */
     fun onVisibleMonthChanged(month: YearMonth) {

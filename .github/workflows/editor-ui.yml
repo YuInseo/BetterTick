@@ -8,6 +8,8 @@ on:
       - 'app/src/main/java/com/bettertick/ui/theme/**'
       - 'app/src/main/java/com/bettertick/widget/calendar/**'
       - 'app/src/main/java/com/bettertick/data/model/TaskRecurrence.kt'
+      - 'app/src/main/java/com/bettertick/ui/screens/calendar/CalendarViewModel.kt'
+      - 'app/src/main/java/com/bettertick/ui/screens/calendar/CalendarSnapshots.kt'
       - 'app/src/main/java/com/bettertick/widget/theme/**'
       - 'app/src/androidTest/**'
       - 'app/build.gradle.kts'
