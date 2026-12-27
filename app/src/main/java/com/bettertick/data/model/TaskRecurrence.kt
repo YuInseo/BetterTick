@@ -69,6 +69,9 @@ fun Task.occursOn(target: LocalDate): Boolean {
     if (!end.isNullOrBlank() && end.startsWith("COUNT:")) {
         val cap = runCatching { end.removePrefix("COUNT:").toInt() }.getOrNull()
         if (cap != null) {
+            // These rules have a direct occurrence index. Avoid walking the
+            // series from its start for every calendar cell or widget date.
+            regularOccurrenceNumber(start, target, rule)?.let { return it <= cap.toLong() }
             var count = 0
             var d = start
             while (!d.isAfter(target)) {
@@ -95,6 +98,33 @@ fun Task.occursOn(target: LocalDate): Boolean {
     }
 
     return true
+}
+
+/**
+ * One-based index of a target already known to match. Skipped dates still
+ * consume a count slot, as in the scan for irregular rules below this check.
+ */
+private fun regularOccurrenceNumber(start: LocalDate, target: LocalDate, rule: String): Long? {
+    val days = ChronoUnit.DAYS.between(start, target)
+    return when (rule.substringBefore(':')) {
+        "DAILY" -> days + 1
+        "WEEKLY" -> days / 7 + 1
+        "WEEKDAYS" -> {
+            val inclusiveDays = days + 1
+            val startWeekday = start.dayOfWeek.value - 1
+            inclusiveDays / 7 * 5 + (0 until (inclusiveDays % 7).toInt()).count { offset ->
+                (startWeekday + offset) % 7 < 5
+            }
+        }
+        else -> {
+            if (!rule.startsWith("CUSTOM|")) return null
+            val parts = rule.split("|")
+            if (!parts.getOrNull(3).equals("DAY", ignoreCase = true) ||
+                !parts.getOrNull(5).isNullOrBlank()
+            ) return null // Explicit dates take precedence over the interval.
+            parts.getOrNull(2)?.toIntOrNull()?.coerceAtLeast(1)?.let { days / it + 1 }
+        }
+    }
 }
 
 /**
