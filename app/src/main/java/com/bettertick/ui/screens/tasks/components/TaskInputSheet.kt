@@ -59,6 +59,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -137,7 +138,8 @@ fun TaskInputSheet(
     // 설명 = 노트 블록 (same editor as the task page: /, - , [] , # …).
     val noteBlocks = editorState.noteBlocks
     var showBlockActions by remember { mutableStateOf(false) }
-    var noteFocus by remember { mutableStateOf<String?>(null) }
+    var noteFocus by remember(editorState) { mutableStateOf<String?>(null) }
+    val editing = remember(editorState) { NoteEditingState() }
 
     // Manual picks; a manual pick always wins over smart recognition.
     var dateTouched by editorState.dateTouched
@@ -236,6 +238,7 @@ fun TaskInputSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focusRequester)
+                .onFocusChanged { if (it.isFocused) editing.clear() }
         )
 
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
@@ -257,7 +260,10 @@ fun TaskInputSheet(
                 },
                 // Pictures and files are added from the task page after saving.
                 onAttach = {},
-                onFocusBlock = { noteFocus = it }
+                onFocusBlock = { noteFocus = it },
+                onActiveBlock = editing::onFocus,
+                formatRequest = editing.formatRequest,
+                formatTick = editing.formatTick
             )
         }
 
@@ -301,10 +307,10 @@ fun TaskInputSheet(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        if (!editing.visible) Spacer(modifier = Modifier.height(8.dp))
 
         // ── Toolbar ─────────────────────────────────────────────────────
-        QuickAddToolbar(effDate, effTime, effRepeat != null, { showDatePicker = true }) {
+        QuickAddToolbar(effDate, effTime, effRepeat != null, editing.visible, { showDatePicker = true }) {
             Box {
                 ToolbarIcon(
                     icon = if (effPriority > 0) Icons.Filled.Flag else Icons.Outlined.Flag,
@@ -423,6 +429,11 @@ fun TaskInputSheet(
                 )
             }
         }
+        // Keep date and Send accessible while editing. The formatting row touches the IME.
+        NoteEditingToolbar(
+            state = editing, blocks = noteBlocks, sidePadding = 16.dp,
+            onFocusBlock = { noteFocus = it }
+        )
     }
 
     if (showDatePicker) {
@@ -487,11 +498,11 @@ private fun sheetFieldColors() = TextFieldDefaults.colors(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuickAddToolbar(
-    date: LocalDate?, time: LocalTime?, repeating: Boolean, onDate: () -> Unit,
+    date: LocalDate?, time: LocalTime?, repeating: Boolean, editingNote: Boolean, onDate: () -> Unit,
     actions: @Composable RowScope.() -> Unit
 ) {
     FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = if (editingNote) 0.dp else 16.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {

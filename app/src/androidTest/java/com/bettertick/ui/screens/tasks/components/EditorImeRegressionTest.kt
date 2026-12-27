@@ -351,6 +351,38 @@ class EditorImeRegressionTest {
         }
     }
 
+    @Test fun upcomingWorkAndRestOpenTheExactDateAcrossYearsAndClearFilters() {
+        val today = LocalDate.of(2026, 12, 31)
+        val company = com.bettertick.ui.screens.tasks.Workplace("upcoming", "달빛 출판사", today.withDayOfMonth(1))
+        fun shift(day: LocalDate, title: String) = Task(id = day.toString(), title = title,
+            dueDate = Timestamp(Date.from(day.atStartOfDay(ZoneId.systemDefault()).toInstant())))
+        val shifts = mutableStateOf(listOf(shift(today, "주간"), shift(today.plusDays(2), "야간"),
+            shift(today.plusDays(3), "휴무")))
+        compose.setContent {
+            BetterTickTheme {
+                com.bettertick.ui.screens.more.WorkplaceScheduleScreen(
+                    company, listOf(company), shifts.value, onBack = {}, onRegister = null, today = today
+                )
+            }
+        }
+        fun row(label: String) = compose.onNodeWithText(label).performScrollTo().assertIsDisplayed()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("다음 근무").fetchSemanticsNodes().isNotEmpty() }
+        row("주간 1일").performClick().assertIsSelected()
+        row("다음 근무").performClick()
+        row("2027년 1월")
+        capture("workplace_upcoming")
+        row("1월 2일 근무")
+        row("선택 일정 복사")
+        row("다음 비번·휴무").performClick()
+        row("1월 3일 근무")
+        row("이번 달").performClick()
+        row("전체 1일").assertIsSelected()
+        row("근무표 복사")
+        compose.runOnIdle { shifts.value = shifts.value.take(1) }
+        compose.onNodeWithText("다음 근무").assertDoesNotExist()
+        compose.onNodeWithText("다음 비번·휴무").assertDoesNotExist()
+    }
+
     @Test fun workplaceRosterFiltersDaysAndCopiesOnlyVisibleShifts() {
         val start = LocalDate.of(2026, 12, 1)
         val company = com.bettertick.ui.screens.tasks.Workplace("roster", "달빛 출판사", start)
@@ -1640,6 +1672,78 @@ class EditorImeRegressionTest {
         compose.onNodeWithText("미분류").performClick()
         compose.onNodeWithText("창문 청소").assertIsDisplayed()
         assertEquals("검토", cards.first().kanbanColumn)
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun quickAddMemoSharesFormattingWithDetailsAndSavesStyledBlocks() {
+        observeKeyboardWindows()
+        val draft = QuickAddEditorState(null, 60)
+        val date = LocalDate.of(2026, 12, 27)
+        val sent = mutableListOf<com.bettertick.ui.screens.tasks.QuickAddDraft>()
+        compose.setContent {
+            BetterTickTheme {
+                com.bettertick.ui.navigation.QuickAddDialog(onDismiss = {}) {
+                    TaskInputSheet(initialDate = date, editorState = draft, onAddTask = { sent += it }, onDismiss = {})
+                }
+            }
+        }
+        fun tool(label: String) = compose.onNode(SemanticsMatcher("toolbar action $label") {
+            it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+        })
+        val title = compose.onNode(hasImeAction(androidx.compose.ui.text.input.ImeAction.Done))
+        val bar = compose.onNodeWithTag("block-keyboard-bar")
+        bar.assertDoesNotExist()
+        title.performTextInput("독서 모임")
+        compose.onNodeWithText("메모 추가").performClick()
+        val id = compose.runOnIdle { draft.noteBlocks.single().id }
+        val body = compose.onNodeWithTag("note-block-$id")
+        val density = compose.activity.resources.displayMetrics.density
+        val deadline = System.currentTimeMillis() + 20_000
+        while (imeBounds() == null && System.currentTimeMillis() < deadline) {
+            body.performTouchInput { click() }
+            runCatching { compose.waitUntil(4_000) { imeBounds() != null } }
+        }
+        body.assertIsFocused().performTextInput("준비물")
+        compose.waitUntil(10_000) {
+            val ime = imeBounds() ?: return@waitUntil false
+            val bounds = bar.fetchSemanticsNode().boundsInRoot
+            abs(ime.top - (appBounds().top + bounds.bottom)) <= 3f * density
+        }
+        compose.onNodeWithContentDescription("날짜").assertIsDisplayed()
+        compose.onNodeWithContentDescription("추가").assertIsDisplayed()
+        capture("quick_note_keyboard")
+        // The invisible first character supports Backspace between blocks.
+        body.performTextInputSelection(androidx.compose.ui.text.TextRange(1, 4))
+        tool("굵게").performClick()
+        compose.runOnIdle { assertEquals("**준비물**", draft.noteBlocks.single().text) }
+        tool("실행 취소").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("준비물", draft.noteBlocks.single().text) }
+        tool("다시 실행").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals("**준비물**", draft.noteBlocks.single().text) }
+        tool("블록 추가").performScrollTo().performClick()
+        compose.waitUntil(10_000) { imeBounds() == null }
+        compose.onNodeWithText("기본 블록").assertIsDisplayed()
+        compose.onNodeWithText("페이지").assertDoesNotExist()
+        tool("블록 종류 바꾸기").performClick()
+        compose.onNodeWithText("제목1").performClick()
+        compose.waitUntil(10_000) {
+            imeBounds() != null && compose.onAllNodesWithTag("block-picker-panel").fetchSemanticsNodes().isEmpty()
+        }
+        tool("키보드 닫기").performClick()
+        compose.waitUntil(10_000) { imeBounds() == null }
+        bar.assertDoesNotExist()
+        body.performClick()
+        bar.assertIsDisplayed()
+        title.performClick()
+        bar.assertDoesNotExist()
+        compose.onNodeWithContentDescription("추가").performClick()
+        compose.runOnIdle {
+            val saved = sent.single()
+            assertEquals("독서 모임", saved.title)
+            assertEquals(date, saved.date)
+            assertEquals("# **준비물**", saved.notes)
+            assertEquals("**준비물**", saved.memos.single().text)
+        }
     }
 
     @Test fun quickAddKeepsSendAndDateVisibleWithTimeAndList() {
@@ -3514,10 +3618,14 @@ class EditorImeRegressionTest {
 
     @Test fun photosAndArrowExpandAgendaAndHorizontalSwipesChangeOneDay() {
         val start = LocalDate.of(2026, 12, 31)
-        val selected = mutableStateOf(start)
+        val selected = mutableStateOf(start.minusDays(1))
         val photos = List(7) { CalendarPhoto("thumb-$it", start, "1") }
         var opened: String? = null
-        val album = CalendarAlbum(mapOf(start to photos), { com.bettertick.R.drawable.skin_peach_kitten }) { _, id ->
+        val byDay = mapOf(start to photos) + (1L..2L).associate { offset ->
+            val day = start.minusDays(offset)
+            day to List(3) { CalendarPhoto("short-$day-$it", day, "1") }
+        }
+        val album = CalendarAlbum(byDay, { com.bettertick.R.drawable.skin_peach_kitten }) { _, id ->
             opened = id
         }
         val december = java.time.YearMonth.from(start)
@@ -3547,6 +3655,23 @@ class EditorImeRegressionTest {
             compose.runOnIdle { assertTrue(actions.single { it.label == "주 보기" }.action()) }
         }
         val arrow = compose.onNodeWithContentDescription("하루 일정 펼치기")
+        // The week remains visible. Three fitting thumbnails should allow both day swipes.
+        fun swipePhotos(day: Int, left: Boolean) {
+            val photo = compose.onNodeWithContentDescription("12월 ${day}일 사진 2 크게 보기")
+            val center = photo.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center
+            compose.onRoot().performTouchInput {
+                swipe(center, Offset(width * (if (left) .02f else .95f), center.y))
+            }
+            arrow.assertIsDisplayed()
+            compose.runOnIdle { assertNull(opened) }
+        }
+        capture("calendar_short_strip")
+        swipePhotos(30, left = false)
+        compose.runOnIdle { assertEquals(start.minusDays(2), selected.value) }
+        swipePhotos(29, left = true)
+        compose.runOnIdle { assertEquals(start.minusDays(1), selected.value) }
+        swipePhotos(30, left = true)
+        compose.runOnIdle { assertEquals(start, selected.value) }
         val first = compose.onNodeWithContentDescription("12월 31일 사진 1 크게 보기")
         first.performClick()
         compose.runOnIdle { assertEquals("thumb-0", opened) }

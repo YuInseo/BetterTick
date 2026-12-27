@@ -2,11 +2,17 @@ package com.bettertick.ui.screens.more
 
 import android.os.Build
 import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -19,18 +25,26 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.bettertick.data.model.ShiftDetection
 import com.bettertick.data.model.Task
@@ -50,7 +64,9 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun WorkplaceScheduleScreen(
@@ -69,8 +85,21 @@ internal fun WorkplaceScheduleScreen(
     val rows = remember(workplace, workplaces, month, tasks) {
         workplaceScheduleDays(workplace, workplaces, month, tasks).map { it.toRosterDay() }
     }
-    var selectedKind by rememberSaveable(workplace.id, monthKey) { mutableStateOf<String?>(null) }
-    var dateKey by rememberSaveable(workplace.id, monthKey) { mutableStateOf<String?>(null) }
+    // A new lookup owns a fresh state, so a previous employer's shortcut is never tappable during refresh.
+    val lookupKey = remember(workplace, workplaces, today, tasks) { Any() }
+    val upcoming by key(lookupKey) {
+        produceState(UpcomingRoster()) {
+            value = withContext(Dispatchers.Default) { upcomingRoster(workplace, workplaces, today, tasks) }
+        }
+    }
+    var selectedKind by rememberSaveable(workplace.id, workplace.start, workplace.end) { mutableStateOf<String?>(null) }
+    var dateKey by rememberSaveable(workplace.id, workplace.start, workplace.end) { mutableStateOf<String?>(null) }
+    fun showMonth(target: YearMonth, selected: LocalDate? = null) {
+        monthKey = target.toString()
+        selectedKind = null
+        dateKey = selected?.toString()
+    }
+
     // Never widen a filtered copy if sync removes the selected shift while this screen is open.
     val kind = selectedKind
     val date = dateKey?.let { LocalDate.parse(it) }
@@ -98,17 +127,18 @@ internal fun WorkplaceScheduleScreen(
                     color = ThemeState.palette.textSecondary.readableOn(GroupedBackground))
             }
             if (month != YearMonth.from(reference)) {
-                TextButton(onClick = { monthKey = YearMonth.from(reference).toString() }) {
+                TextButton(onClick = { showMonth(YearMonth.from(reference)) }) {
                     Text(if (reference == today) "이번 달" else "재직 기간으로", color = actionInk)
                 }
             }
         }
+        UpcomingRosterCards(upcoming) { target -> showMonth(YearMonth.from(target), target) }
         OptionCard {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     colors = arrowColors,
                     enabled = month > (workplace.start?.let { YearMonth.from(it) } ?: YearMonth.of(1900, 1)),
-                    onClick = { monthKey = month.minusMonths(1).toString() }
+                    onClick = { showMonth(month.minusMonths(1)) }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "이전 달")
                 }
@@ -117,7 +147,7 @@ internal fun WorkplaceScheduleScreen(
                 IconButton(
                     colors = arrowColors,
                     enabled = month < (workplace.end?.let { YearMonth.from(it) } ?: YearMonth.of(2100, 12)),
-                    onClick = { monthKey = month.plusMonths(1).toString() }
+                    onClick = { showMonth(month.plusMonths(1)) }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "다음 달")
                 }
@@ -200,9 +230,7 @@ internal fun WorkplaceScheduleScreen(
                         scope.launch {
                             try {
                                 onRegister(plan.tasks)
-                                monthKey = YearMonth.from(start).toString()
-                                selectedKind = null
-                                dateKey = null
+                                showMonth(YearMonth.from(start))
                                 notice = "근무 스케줄을 달력에 등록했어요."
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
@@ -223,4 +251,48 @@ internal fun WorkplaceScheduleScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UpcomingRosterCards(upcoming: UpcomingRoster, onDay: (LocalDate) -> Unit) {
+    val cards = listOfNotNull(
+        upcoming.work?.let { "다음 근무" to it },
+        upcoming.rest?.let { "다음 비번·휴무" to it }
+    )
+    if (cards.isEmpty()) return
+    val primary = ThemeState.palette.textPrimary.readableOn(GroupedCard)
+    val secondary = ThemeState.palette.textSecondary.readableOn(GroupedCard)
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.25f) 1 else 2,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        cards.forEach { (title, day) ->
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(GroupedCard)
+                    .clickable(role = Role.Button, onClickLabel = "해당 날짜 보기") { onDay(day.date) }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = secondary)
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(18.dp), tint = secondary)
+                }
+                Text(
+                    buildAnnotatedString {
+                        append(day.date.format(upcomingDateFormat))
+                        day.kinds.forEachIndexed { index, kind ->
+                            append(if (index == 0) " · " else "·")
+                            val ink = (shiftColor(kind) ?: primary).readableOn(GroupedCard)
+                            withStyle(SpanStyle(color = ink)) { append(shiftKindName(kind)) }
+                        }
+                    },
+                    style = MaterialTheme.typography.titleSmall, color = primary
+                )
+            }
+        }
+    }
+}
+
+private val upcomingDateFormat = DateTimeFormatter.ofPattern("M/d (E)", Locale.KOREAN)
 private val scheduleDateFormat = DateTimeFormatter.ofPattern("M월 d일 EEEE", Locale.KOREAN)
