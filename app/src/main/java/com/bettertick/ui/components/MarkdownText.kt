@@ -3,6 +3,7 @@ package com.bettertick.ui.components
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -29,8 +30,12 @@ fun MarkdownText(
     fontWeight: FontWeight? = null,
     lineBreak: androidx.compose.ui.text.style.LineBreak = MaterialTheme.typography.bodyLarge.lineBreak
 ) {
+    val codeBackground = if ('`' in text) DarkSurfaceVariant else Color.Unspecified
+    val annotated = remember(text, codeBackground) {
+        parseMarkdownWithBackground(text, codeBackground)
+    }
     Text(
-        text = parseMarkdown(text, color),
+        text = annotated,
         modifier = modifier,
         fontSize = fontSize,
         fontWeight = fontWeight,
@@ -44,7 +49,11 @@ fun MarkdownText(
     )
 }
 
-fun parseMarkdown(text: String, defaultColor: Color): AnnotatedString {
+fun parseMarkdown(text: String, defaultColor: Color): AnnotatedString =
+    parseMarkdownWithBackground(text, if ('`' in text) DarkSurfaceVariant else Color.Unspecified)
+
+private fun parseMarkdownWithBackground(text: String, codeBackground: Color): AnnotatedString {
+    if (text.none { it == '*' || it == '~' || it == '`' }) return AnnotatedString(text)
     return buildAnnotatedString {
         var i = 0
         while (i < text.length) {
@@ -81,7 +90,7 @@ fun parseMarkdown(text: String, defaultColor: Color): AnnotatedString {
                     if (end != -1) {
                         withStyle(SpanStyle(
                             fontFamily = FontFamily.Monospace,
-                            background = DarkSurfaceVariant
+                            background = codeBackground
                         )) {
                             append(text.substring(i + 1, end))
                         }

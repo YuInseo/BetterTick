@@ -269,8 +269,9 @@ fun CalendarScreen(
             l.flatMap { listOf(it) + it.checkItemEntries() }.filter { CalendarPrefs.passesFilter(it) }
         })
     }
-    val taskColor: (Task) -> androidx.compose.ui.graphics.Color = remember(calLists, calTags) {
-        { t -> CalendarPrefs.colorFor(t, calLists, calTags) }
+    val colorIndex = remember(calLists, calTags) { CalendarColorIndex(calLists, calTags) }
+    val taskColor: (Task) -> androidx.compose.ui.graphics.Color = remember(colorIndex) {
+        { t -> CalendarPrefs.colorFor(t, colorIndex) }
     }
 
     var showFilterSheet by remember { mutableStateOf(false) }
