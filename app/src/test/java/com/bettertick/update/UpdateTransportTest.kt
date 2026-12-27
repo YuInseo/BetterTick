@@ -75,6 +75,15 @@ class UpdateTransportTest {
     private val tag = mapOf("ETag" to "\"asset-1\"")
     private fun interrupted() = Response(200, "abc", 6, tag, timeout = true)
 
+    @Test fun hotManifestCannotExceedItsByteLimit() {
+        val response = Response(200, "12345")
+        assertThrows(IOException::class.java) {
+            UpdateTransport { response }.text(url, maxBytes = 4)
+        }
+        assertTrue(response.closed)
+        assertEquals("1234", UpdateTransport { Response(200, "1234") }.text(url, maxBytes = 4))
+    }
+
     @Test fun freshProgressUsesTheAcceptedLengthAndThrottlesSmallReads() {
         val part = dir.newFile()
         val step = 256L * 1024

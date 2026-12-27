@@ -42,8 +42,25 @@ object AppUpdater {
         val versionName: String,
         val apkUrl: String,
         val apkName: String,
-        val sizeBytes: Long
+        val sizeBytes: Long,
+        val sha256: String? = null,
+        val delta: Delta? = null
     )
+
+    data class Delta(val name: String, val baseCode: Long, val baseHash: String,
+                     val hash: String, val size: Long)
+
+    private fun parseDelta(metadata: JSONObject, installedCode: Long, targetCode: Long, size: Long): Delta? {
+        val d = metadata.optJSONObject("delta") ?: return null
+        val name = "Daydrift-$installedCode-$targetCode.ddp"
+        val baseHash = d.optString("baseSha256")
+        val hash = d.optString("sha256")
+        val bytes = d.optLong("size")
+        if (d.optLong("baseVersionCode") != installedCode || d.optString("name") != name ||
+            !ApkDelta.validHash(baseHash) || !ApkDelta.validHash(hash) ||
+            bytes <= 0 || bytes >= size || size > ApkDelta.MAX_APK) return null
+        return Delta(name, installedCode, baseHash, hash, bytes)
+    }
 
     /** 마지막 fetchLatest 실패 사유. UI 진단용 — 성공 시 null. */
     @Volatile var lastFetchError: String? = null
@@ -86,8 +103,18 @@ object AppUpdater {
                         return@withContext null
                     }
                     coroutineContext.ensureActive()
-                    val size = if (isNewer(code, installedCode)) assetSize(client) else 0L
-                    return@withContext Release(code, name, APK_URL, "Daydrift.apk", size)
+                    val declaredSize = metadata.optLong("apkSize")
+                    val hash = metadata.optString("apkSha256").takeIf(ApkDelta::validHash)
+                    if ((metadata.has("apkSha256") || metadata.has("apkSize")) &&
+                        (hash == null || declaredSize !in 1..ApkDelta.MAX_APK)) {
+                        lastFetchError = "업데이트 무결성 정보가 올바르지 않아요."
+                        return@withContext null
+                    }
+                    val size = if (!isNewer(code, installedCode)) 0L
+                        else if (declaredSize in 1..ApkDelta.MAX_APK && hash != null) declaredSize
+                        else assetSize(client)
+                    val delta = if (hash != null) parseDelta(metadata, installedCode, code, size) else null
+                    return@withContext Release(code, name, APK_URL, "Daydrift.apk", size, hash, delta)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -205,6 +232,7 @@ object AppUpdater {
         if (!mutex.tryLock()) return Outcome.Busy
         try {
             if (status.value is UpdateStatus.Preparing) return Outcome.Busy
+            if (trigger != Trigger.APP_OPEN) HotUiUpdates.refresh(app, trigger)
             val ready = status.value as? UpdateStatus.Ready
             // An unattended check must never claim a manually requested install.
             if (ready != null && trigger != Trigger.USER && ready.apk.isFile) return Outcome.Busy
@@ -271,6 +299,21 @@ object AppUpdater {
             InstallWindow.mayCommit(automatic, manualActive())
         checkAllowed()
         if (mayInstall()) {
+            if (!app.packageManager.canRequestPackageInstalls()) {
+                if (!automatic && manualActive()) {
+                    withContext(Dispatchers.Main.immediate) {
+                        if (manualActive() && InstallWindow.mayCommit(false, true)) {
+                            runCatching {
+                                app.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    android.net.Uri.parse("package:${app.packageName}"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            }
+                        }
+                    }
+                }
+                status.value = prepared.copy(automatic = automatic || ready?.automatic == true)
+                return@withContext Outcome.Ready(version)
+            }
             status.value = UpdateStatus.Preparing(version)
             if (install(app, prepared.apk, version, automatic) {
                 coroutineContext.ensureActive()
@@ -308,6 +351,7 @@ object AppUpdater {
     // Keep Ready accessible in the app when a required background confirmation
     // would otherwise disappear into a disabled notification channel.
     private fun canInstallUnattended(context: Context): Boolean {
+        if (!context.packageManager.canRequestPackageInstalls()) return false
         if (canInstallSilently(context)) return true
         val notifications = context.getSystemService(android.app.NotificationManager::class.java)
         return notifications != null && notifications.areNotificationsEnabled() &&
@@ -342,6 +386,11 @@ object AppUpdater {
                 if (verify(context, file, release) == null) return@withContext file
             }
             file.delete()
+            val guard = {
+                coroutineContext.ensureActive()
+                checkAllowed()
+            }
+            if (tryDelta(context, release, file, guard)) return@withContext file
             repeat(3) { attempt ->
                 try {
                     val progress = UpdateStatus.Downloading(release.versionName, attempt = attempt + 1)
@@ -371,13 +420,51 @@ object AppUpdater {
             null
         }
 
+    /** A failed or unavailable delta never blocks a normal signed APK update. */
+    private fun tryDelta(context: Context, release: Release, file: File, checkAllowed: () -> Unit): Boolean {
+        val delta = release.delta ?: return false
+        val base = File(context.applicationInfo.sourceDir)
+        if (!context.applicationInfo.splitSourceDirs.isNullOrEmpty()) return false
+        val patch = File(file.parentFile, delta.name + ".part")
+        val rebuilt = File(file.parentFile, file.name + ".rebuilt")
+        try {
+            checkAllowed()
+            if (ApkDelta.sha256(base, checkAllowed) != delta.baseHash) return false
+            val progress = UpdateStatus.Downloading(release.versionName, delta = true)
+            transport.download("$RELEASE_URL/${delta.name}", patch, delta.size, onProgress = { bytes, total ->
+                status.value = progress.copy(bytes = bytes, total = total)
+            }, checkAllowed = checkAllowed)
+            status.value = UpdateStatus.Verifying(release.versionName)
+            if (ApkDelta.sha256(patch, checkAllowed) != delta.hash) return false
+            ApkDelta.apply(base, patch, rebuilt, release.sizeBytes, checkAllowed)
+            checkAllowed()
+            if (verify(context, rebuilt, release) != null) return false
+            return rebuilt.renameTo(file)
+        } catch (e: IOException) {
+            Log.w(TAG, "Delta unavailable; falling back to complete APK", e)
+            return false
+        } finally {
+            patch.delete()
+            transport.validatorFor(patch).delete()
+            rebuilt.delete()
+        }
+    }
+
     /** Null when [apk] is a complete APK of this app; else what is wrong. */
     private fun verify(context: Context, apk: File, release: Release): String? {
         if (release.sizeBytes > 0 && apk.length() != release.sizeBytes) {
             return "받은 파일 크기가 달라요 (${apk.length()} / ${release.sizeBytes} 바이트)"
         }
-        val info = context.packageManager.getPackageArchiveInfo(apk.path, 0)
+        if (release.sha256 != null && ApkDelta.sha256(apk) != release.sha256) {
+            return "APK 무결성 검증 실패"
+        }
+        val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+        val info = context.packageManager.getPackageArchiveInfo(apk.path, flags)
             ?: return "APK를 읽을 수 없어요 (파일 손상)"
+        val installed = context.packageManager.getPackageInfo(context.packageName, flags)
+        val expected = installed.signingInfo?.apkContentsSigners?.toSet()
+        val actual = info.signingInfo?.apkContentsSigners?.toSet()
+        if (expected.isNullOrEmpty() || actual != expected) return "APK 서명이 설치된 앱과 달라요."
         if (info.packageName != context.packageName) return "다른 앱의 APK예요 (${info.packageName})"
         val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode
         else @Suppress("DEPRECATION") info.versionCode.toLong()

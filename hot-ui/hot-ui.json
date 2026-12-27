@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "cozyCorners": [10, 14, 20, 26, 32],
+  "headerRadius": 20,
+  "stickerWidth": 64,
+  "stickerHeight": 32,
+  "stickers": {}
+}

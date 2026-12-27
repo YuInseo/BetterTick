@@ -20,6 +20,7 @@ import com.bettertick.ui.theme.BetterTickTheme
 import com.bettertick.update.AppUpdater
 import com.bettertick.update.AutoUpdates
 import com.bettertick.update.ForegroundUpdateSchedule
+import com.bettertick.update.HotUiUpdates
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -55,7 +56,8 @@ class MainActivity : ComponentActivity() {
                         // Stop polling on backgrounding, but let an existing download finish.
                         AppUpdater.checkWhileOpen(applicationContext)
                     }
-                    delay(ForegroundUpdateSchedule.INTERVAL_MS)
+                    HotUiUpdates.refresh(applicationContext, AppUpdater.Trigger.APP_OPEN)
+                    delay(HotUiUpdates.INTERVAL_MS)
                 }
             }
         }

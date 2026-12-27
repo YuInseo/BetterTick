@@ -15,6 +15,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.remember
+import com.bettertick.update.HotUiUpdates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -37,10 +40,12 @@ internal fun PlannerTitle(title: String, modifier: Modifier = Modifier, year: In
         }
         append(title)
     }
+    val hot = HotUiUpdates.current
     val sticker = ThemeState.styleSkin.stickerRes
+    val image = hot.stickers[ThemeState.styleSkin.key]
     val headline = MaterialTheme.typography.headlineMedium
     BoxWithConstraints(modifier) {
-        val minStickerRoom = with(LocalDensity.current) { 44.dp.roundToPx() }
+        val minStickerRoom = with(LocalDensity.current) { minOf(44, hot.stickerWidth).dp.roundToPx() }
         val labelWidth = if (sticker != null || year != null) rememberTextMeasurer().measure(
             label, style = headline, maxLines = 1
         ).size.width else 0
@@ -59,7 +64,9 @@ internal fun PlannerTitle(title: String, modifier: Modifier = Modifier, year: In
                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = headline, color = SkinHeaderInk)
             }
             if (sticker != null && (compact || spare >= minStickerRoom)) {
-                Image(painterResource(sticker), null, Modifier.padding(start = 6.dp).size(64.dp, 32.dp))
+                val modifier = Modifier.padding(start = 6.dp).size(hot.stickerWidth.dp, hot.stickerHeight.dp)
+                if (image != null) Image(remember(image) { image.asImageBitmap() }, null, modifier)
+                else Image(painterResource(sticker), null, modifier)
             }
         }
     }
@@ -71,7 +78,8 @@ fun Modifier.skinHeader(
     dark: Boolean = ThemeState.isDark
 ): Modifier {
     if (!skin.isCozy) return this
-    return clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))
+    val radius = HotUiUpdates.current.headerRadius.dp
+    return clip(RoundedCornerShape(bottomStart = radius, bottomEnd = radius))
         .background(skin.palette(dark).surfaceVariant)
         .stitchedEdge(skin.palette(dark))
 }

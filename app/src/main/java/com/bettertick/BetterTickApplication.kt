@@ -68,6 +68,7 @@ class BetterTickApplication : Application() {
         // Restore the user's TickTick-style appearance (light/dark + accent)
         // before any Compose content reads the palette.
         ThemeState.init(this)
+        com.bettertick.update.HotUiUpdates.init(this)
         ThemeState.systemInDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         com.bettertick.ui.theme.AppPrefs.init(this)
         com.bettertick.ui.theme.UserColors.init(this)

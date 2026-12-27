@@ -22,7 +22,7 @@ undo_args=()
 if [ "${BT_UNDO_FIRESTORE:-}" = 1 ]; then
   undo_args+=("-Pandroid.testInstrumentationRunnerArguments.undoFirestore=true")
 fi
-./gradlew connectedDebugAndroidTest "${undo_args[@]}" -Pandroid.testInstrumentationRunnerArguments.class=com.bettertick.ui.screens.tasks.components.EditorImeRegressionTest,com.bettertick.HomeLayoutTest --build-cache --console=plain
+./gradlew connectedDebugAndroidTest "${undo_args[@]}" -Pandroid.testInstrumentationRunnerArguments.class=com.bettertick.ui.screens.tasks.components.EditorImeRegressionTest,com.bettertick.HomeLayoutTest,com.bettertick.update.HotUpdateRegressionTest --build-cache --console=plain
 ui_result=$?
 mkdir -p app/build/reports/ui-regression
 # Diagnostic only: emulator frame timing varies with host load.

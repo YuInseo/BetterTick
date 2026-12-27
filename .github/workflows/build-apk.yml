@@ -14,6 +14,9 @@ on:
     paths-ignore:
       - 'build-logs/**'
       - '**/*.md'
+      - 'hot-ui/**'
+      - 'scripts/stage_hot_ui.py'
+      - '.github/workflows/hot-ui.yml'
   workflow_dispatch:
     inputs:
       small:
@@ -117,7 +120,20 @@ jobs:
           cat version.json
           ls -la Daydrift.apk
 
-      # gh stages both assets in a draft and publishes only after both uploads.
+      - name: Generate exact delta against the previous signed release
+        if: steps.candidate.outputs.run != '' || steps.build.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p previous-release
+          gh release download latest-debug --dir previous-release --pattern Daydrift.apk --pattern version.json || true
+          if ! python3 scripts/apk_delta.py version.json Daydrift.apk previous-release; then
+            rm -f Daydrift-*.ddp
+            mkdir -p empty-base
+            python3 scripts/apk_delta.py version.json Daydrift.apk empty-base
+          fi
+
+      # gh stages all assets in a draft and publishes only after all uploads.
       # Recreate the tag so the commit and publication date follow this build.
       - name: Publish APK and update metadata
         if: steps.candidate.outputs.run != '' || steps.build.outcome == 'success'
@@ -132,7 +148,9 @@ jobs:
           https://github.com/$GITHUB_REPOSITORY/releases/download/latest-debug/Daydrift.apk
           EOF
           gh release delete latest-debug --yes --cleanup-tag || echo "No previous release removed"
-          gh release create latest-debug Daydrift.apk version.json \
+          shopt -s nullglob
+          patches=(Daydrift-*.ddp)
+          gh release create latest-debug Daydrift.apk version.json "${patches[@]}" \
             --target "$GITHUB_SHA" --title "Latest Debug Build" --prerelease --latest=false \
             --notes-file release-notes.md
           echo "READY=$(date +%s)" >> "$GITHUB_ENV"

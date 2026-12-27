@@ -268,7 +268,7 @@ internal fun UpdateCard(current: String, status: UpdateStatus, onRequest: () -> 
             val label = if (status.attempt > 1) "다시 연결 중 (${status.attempt}/3)" else "다운로드 준비 중"
             if (percent == null) label to "v${status.version}" else {
                 fun mb(bytes: Long) = String.format(java.util.Locale.KOREA, "%.1f", bytes / 1_000_000.0)
-                "다운로드 중 · $percent%" to "v${status.version} · ${mb(status.bytes)} / ${mb(status.total)} MB"
+                (if (status.delta) "변경 부분 받는 중 · $percent%" else "다운로드 중 · $percent%") to "v${status.version} · ${mb(status.bytes)} / ${mb(status.total)} MB"
             }
         }
         is UpdateStatus.Verifying -> "파일 확인 중" to "v${status.version}"
@@ -296,7 +296,7 @@ internal fun UpdateCard(current: String, status: UpdateStatus, onRequest: () -> 
 internal fun AutomaticUpdateOptions(options: AutoUpdates, onUpdate: (AutoUpdates) -> Unit) {
     OptionSwitchRow(
         title = "자동 업데이트",
-        subtitle = if (options.enabled) "사용 중에도 새 버전을 받아요. 편집을 마치고 화면을 잠그거나 다른 앱으로 전환하면 설치해요. 기기에 따라 확인이 필요해요."
+        subtitle = if (options.enabled) "디자인 리소스는 사용 중 바로 반영해요. 앱 코드 변경은 가능한 경우 변경분만 받아 편집을 마치고 앱을 나가면 설치해요. 기기에 따라 확인이 필요해요."
             else "아래의 업데이트 확인을 눌러 직접 받을 수 있어요.",
         checked = options.enabled,
         onCheckedChange = { onUpdate(options.copy(enabled = it)) }
