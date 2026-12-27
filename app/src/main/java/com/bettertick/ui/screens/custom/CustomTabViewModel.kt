@@ -10,6 +10,8 @@ import com.bettertick.data.repository.HabitRepository
 import com.bettertick.data.repository.ListRepository
 import com.bettertick.data.repository.TaskRepository
 import com.bettertick.ui.screens.habits.isDueOn
+import com.bettertick.ui.screens.more.WorkplaceRotationPlan
+import com.bettertick.ui.screens.tasks.LeavePrefs
 import com.bettertick.ui.screens.tasks.HabitTodayItem
 import com.google.firebase.Timestamp
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -79,6 +81,17 @@ class CustomTabViewModel @Inject constructor(
                 repository.createDashboardShift(draft, day)
             } else {
                 repository.saveDashboardShift(original, draft, day)
+            }
+        }
+    }
+
+    internal suspend fun registerPeriod(start: LocalDate, pattern: List<String>, end: LocalDate) {
+        shiftEdits.withLock {
+            repository.addDashboardPeriod { latest ->
+                when (val plan = planDashboardPeriod(LeavePrefs.workplaces, latest, start, pattern, end)) {
+                    is WorkplaceRotationPlan.Ready -> plan.tasks
+                    is WorkplaceRotationPlan.Blocked -> error(plan.message)
+                }
             }
         }
     }
