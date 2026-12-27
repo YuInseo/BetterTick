@@ -3,6 +3,7 @@ package com.bettertick.ui.screens.tasks.components
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.descendants
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.compose
 import com.bettertick.widget.QuickAddWidget
 import com.bettertick.widget.calendar.ReminderWidget
+import com.bettertick.widget.calendar.WeeklyCalendarWidget
 import com.bettertick.widget.theme.WidgetPalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -2898,6 +2900,7 @@ class EditorImeRegressionTest {
             val bounds = bar.fetchSemanticsNode().boundsInRoot
             abs(ime.top - (appBounds().top + bounds.bottom)) <= 3f * density
         }
+        assertEditorWithinWindow()
         compose.onNodeWithContentDescription("날짜").assertIsDisplayed()
         compose.onNodeWithContentDescription("추가").assertIsDisplayed()
         capture("quick_note_keyboard")
@@ -2925,6 +2928,9 @@ class EditorImeRegressionTest {
         tool("키보드 닫기").performClick()
         compose.waitUntil(10_000) { imeBounds() == null }
         bar.assertDoesNotExist()
+        compose.waitForIdle()
+        assertEditorWithinWindow()
+        compose.onNodeWithContentDescription("추가").assertIsDisplayed()
         body.performClick()
         bar.assertIsDisplayed()
         title.performClick()
@@ -3148,21 +3154,21 @@ class EditorImeRegressionTest {
             }
             cache.publishLists(listOf(TaskList("test-work", "근무")))
             cache.publishTasks(plain + shifts)
-            val sizes = listOf(360 to 300, 250 to 110, 360 to 190)
-            fun render() = runBlocking {
+            data class Sample(val width: Int, val height: Int, val weekly: Boolean = false, val menu: Boolean = false)
+            val sizes = listOf(Sample(360, 300), Sample(250, 110), Sample(360, 190, weekly = true))
+            fun render(samples: List<Sample>) = runBlocking {
                 withTimeout(30_000) {
-                    sizes.map { (width, height) ->
-                        val widget = if (height == 190) com.bettertick.widget.calendar.WeeklyCalendarWidget()
-                            else ReminderWidget()
+                    samples.map { (width, height, weekly, menu) ->
+                        val widget = if (weekly) WeeklyCalendarWidget() else ReminderWidget()
                         val prefs = androidx.datastore.preferences.core.mutablePreferencesOf()
                         ReminderWidget.selectDate(prefs, monday.toString())
-                        prefs[com.bettertick.widget.calendar.WeeklyCalendarWidget.ANCHOR_DATE_KEY] = monday.toString()
+                        prefs[ReminderWidget.MENU_OPEN_KEY] = menu
+                        prefs[WeeklyCalendarWidget.ANCHOR_DATE_KEY] = monday.toString()
                         widget.compose(activity.applicationContext, size = DpSize(width.dp, height.dp), state = prefs)
                     }
                 }
             }
-            val views = render()
-            val hosts = compose.runOnUiThread {
+            fun show(samples: List<Sample>, views: List<android.widget.RemoteViews>) = compose.runOnUiThread {
                 val column = android.widget.LinearLayout(activity).apply {
                     orientation = android.widget.LinearLayout.VERTICAL
                     gravity = android.view.Gravity.CENTER
@@ -3171,7 +3177,7 @@ class EditorImeRegressionTest {
                 activity.setContentView(column)
                 views.mapIndexed { index, remote ->
                     val host = android.appwidget.AppWidgetHostView(activity)
-                    val (w, h) = sizes[index]
+                    val (w, h) = samples[index]
                     column.addView(host, android.widget.LinearLayout.LayoutParams(
                         (w * density).toInt(), (h * density).toInt()
                     ).apply { bottomMargin = (12 * density).toInt() })
@@ -3179,6 +3185,33 @@ class EditorImeRegressionTest {
                     host
                 }
             }
+            fun assertFits(view: View, label: String) {
+                val visible = Rect()
+                assertTrue("$label clipped", view.getGlobalVisibleRect(visible) &&
+                    visible.width() >= view.width - 1 && visible.height() >= view.height - 1)
+                if (view is android.widget.TextView) {
+                    assertTrue("$label truncated", view.lineCount == 1 && view.layout?.getEllipsisCount(0) == 0 &&
+                        visible.height() + 2 >= view.paint.fontMetrics.run { descent - ascent })
+                }
+            }
+            fun assertHeader(host: ViewGroup, sample: Sample) {
+                val actions = listOf("이전 주", "다음 주", "할 일 추가",
+                    if (sample.weekly) "이번 주로 돌아가기" else "오늘로 이동",
+                    if (sample.weekly) "Daydrift 열기" else "위젯 메뉴")
+                for (label in actions) {
+                    val button = host.descendants.firstOrNull { it.contentDescription?.toString() == label }
+                    assertFits(checkNotNull(button) { "Missing $label on $sample" }, label)
+                }
+                val texts = host.descendants.filterIsInstance<android.widget.TextView>()
+                val labels = listOf("오늘", if (sample.weekly) "12월–1월" else "12월") +
+                    if (sample.menu) listOf("새로 고침", "설정") else emptyList()
+                for (label in labels) {
+                    // The long reminder may also have a day summary named 오늘.
+                    val matches = texts.filter { it.text.toString() == label }
+                    assertFits(if (sample.weekly) matches.single() else matches.first(), label)
+                }
+            }
+            val hosts = show(sizes, render(sizes))
             instrumentation.waitForIdleSync()
             compose.waitUntil(5_000) { compose.runOnUiThread { hosts.all { it.isLaidOut } } }
             capture("widgets_shift_week")
@@ -3193,21 +3226,14 @@ class EditorImeRegressionTest {
                             rect.centerX() to text.text.toString()
                         }.sortedBy { it.first }.toList()
                     assertEquals("Sunday through Saturday at ${sizes[index]}", expected, labels.map { it.second })
-                    if (sizes[index].second == 190) {
-                        val texts = host.descendants.filterIsInstance<android.widget.TextView>().toList()
-                        for (label in listOf("오늘", "12월–1월")) {
-                            val text = texts.single { it.text.toString() == label }
-                            assertTrue("$label must fit the week header", text.getGlobalVisibleRect(Rect()) &&
-                                text.layout?.getEllipsisCount(0) == 0)
-                        }
-                    }
+                    assertHeader(host, sizes[index])
                 }
             }
             compose.runOnUiThread {
                 CalendarPrefs.updateShowWeeklyRotation(false)
                 CalendarPrefs.updateShowReminderRotation(false)
             }
-            val hidden = render()
+            val hidden = render(sizes)
             compose.runOnUiThread {
                 hosts.forEachIndexed { index, host ->
                     host.removeAllViews()
@@ -3220,6 +3246,12 @@ class EditorImeRegressionTest {
             instrumentation.waitForIdleSync()
             compose.waitUntil(5_000) { compose.runOnUiThread { hosts.all { it.isLaidOut } } }
             capture("widgets_without_rotation")
+            val small = listOf(Sample(250, 110, menu = true), Sample(250, 110, weekly = true))
+            val compact = show(small, render(small))
+            instrumentation.waitForIdleSync()
+            compose.waitUntil(5_000) { compose.runOnUiThread { compact.all { it.isLaidOut } } }
+            capture("widgets_menu_small")
+            compose.runOnUiThread { compact.forEachIndexed { i, host -> assertHeader(host, small[i]) } }
         } finally {
             compose.runOnUiThread {
                 CalendarPrefs.updateShowWeeklyRotation(oldWeekly)
@@ -5837,6 +5869,14 @@ class EditorImeRegressionTest {
 
     }
 
+    private fun assertEditorWithinWindow() {
+        if (android.os.Build.VERSION.SDK_INT < 35) return
+        val host = compose.runOnUiThread { compose.activity.windowManager.currentWindowMetrics.bounds }
+        val editor = appBounds()
+        assertTrue("Editor exceeds available window: editor=$editor host=$host",
+            !editor.isEmpty && host.contains(editor))
+    }
+
     private fun checkKeyboard(page: Boolean) {
         showEditor(page)
         val density = compose.activity.resources.displayMetrics.density
@@ -5883,6 +5923,7 @@ class EditorImeRegressionTest {
         println("UI_GEOMETRY $geometry")
         capture("${if (page) "page" else "drawer"}_keyboard")
         assertTrue("block bar must sit right above the keyboard: $geometry", settled)
+        assertEditorWithinWindow()
         val ime = requireNotNull(imeBounds())
         val windowBounds = appBounds()
         assertTrue("dialog must not pan above the display: $windowBounds", windowBounds.top >= 0)

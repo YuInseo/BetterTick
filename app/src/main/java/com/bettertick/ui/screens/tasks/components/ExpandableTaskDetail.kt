@@ -35,8 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.bettertick.ui.components.FullScreenDialog
 import androidx.compose.ui.window.DialogWindowProvider
 import com.bettertick.ui.theme.DarkSurface
 import com.bettertick.ui.theme.TextPrimary
@@ -85,8 +84,7 @@ internal fun ExpandableTaskDetail(
     // first; the window itself then goes without an animation of its own — its
     // exit fade over a still-dark dim was the black flash after closing.
     var closeRequested by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = { closeRequested = true },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    FullScreenDialog(onDismissRequest = { closeRequested = true }) {
         val view = LocalView.current
         // Draw our own scrim so it fades continuously with the sheet instead of swapping windows.
         DisposableEffect(view) {
@@ -128,7 +126,7 @@ internal fun ExpandableTaskDetail(
             val closeFade = (1f - position.dismissOffset / sheetTravel.coerceAtLeast(1f)).coerceIn(0f, 1f)
             Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.42f * (1f - expansion) * closeFade))
                 .clickable(enabled = expansion < 0.99f) { closeRequested = true })
-            BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+            BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().displayCutoutPadding()) {
                 val heightPx = with(density) { maxHeight.toPx() }
                 sheetTravel = heightPx * 0.78f
                 val collapsedHeight = maxHeight * 0.78f

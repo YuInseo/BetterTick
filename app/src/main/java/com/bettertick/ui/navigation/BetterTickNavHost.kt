@@ -83,8 +83,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.bettertick.ui.components.FullScreenDialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -999,13 +998,7 @@ internal fun QuickAddDialog(onDismiss: () -> Unit, content: @Composable () -> Un
     val threshold = with(LocalDensity.current) { 44.dp.toPx() }
     var distance by remember { mutableFloatStateOf(0f) }
     val drag = rememberDraggableState { delta -> distance = (distance + delta).coerceAtLeast(0f) }
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
-        )
-    ) {
+    FullScreenDialog(onDismissRequest = onDismiss) {
         Box(
             modifier = Modifier
                 .fillMaxSize()

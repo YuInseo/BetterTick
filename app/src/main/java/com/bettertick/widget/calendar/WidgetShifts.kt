@@ -2,7 +2,6 @@ package com.bettertick.widget.calendar
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,14 +72,14 @@ internal fun WidgetPalette.shiftTint(kind: String): Color =
 @Composable
 internal fun WidgetShiftChip(kind: String, palette: WidgetPalette, scale: Float) {
     val tint = palette.shiftTint(kind)
-    val fill = tint.copy(alpha = .24f).compositeOver(palette.background)
+    val fill = palette.chipFill(tint)
     Box(
-        modifier = GlanceModifier.fillMaxWidth().height(SHIFT_CHIP_HEIGHT.dp).background(ColorProvider(fill)).cornerRadius(5.dp),
+        modifier = GlanceModifier.fillMaxWidth().height(SHIFT_CHIP_HEIGHT.dp).background(ColorProvider(fill)).cornerRadius(9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = kind.take(1),
-            style = TextStyle(color = ColorProvider(tint.readableOn(fill, 4.6f)), fontSize = (12 * scale).sp,
+            style = TextStyle(color = ColorProvider(tint.readableOn(fill, 4.6f)), fontSize = (13 * scale).sp,
                 fontWeight = FontWeight.Bold),
             maxLines = 1
         )

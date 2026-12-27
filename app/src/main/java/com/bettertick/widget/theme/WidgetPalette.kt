@@ -1,10 +1,13 @@
 package com.bettertick.widget.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import com.bettertick.ui.theme.StyleSkin
 import com.bettertick.ui.theme.ThemeState
+import com.bettertick.ui.theme.controlOn
+import com.bettertick.ui.theme.swatchInk
 import com.bettertick.ui.theme.readableOn
 import com.bettertick.ui.theme.saturdayInk
 import com.bettertick.ui.theme.sundayInk
@@ -25,6 +28,13 @@ internal data class WidgetPalette(
     val calendarSelection: Color get() = lerp(background, accent, .19f)
     val calendarSelectionInk: Color get() = accent.readableOn(calendarSelection)
     val calendarTodayInk: Color get() = accent.readableOn(background)
+    val dateFill: Color get() = accent.controlOn(background)
+    val dateInk: Color get() = dateFill.swatchInk.readableOn(dateFill)
+
+    /** Preserve category hues without a wall of saturated blocks on the home screen. */
+    fun chipFill(tint: Color): Color = tint.copy(
+        alpha = if (background.luminance() < text.luminance()) .20f else .13f
+    ).compositeOver(background)
 
     fun backdrop(opacity: Int) = background.copy(alpha = opacity.coerceIn(0, 100) / 100f)
 
